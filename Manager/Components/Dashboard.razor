@@ -1,0 +1,126 @@
+@attribute [Authorize]
+
+@if (!Toolchain.Current.Ready)
+{
+    <ToolStatus />
+}
+@if (readError is not null)
+{
+    <div class="error" role="alert">@readError <a href="/" data-enhance-nav="false">Reload</a></div>
+}
+@if (!loaded)
+{
+    <p role="status">Loading workspace…</p>
+}
+else if (view == View.Connection)
+{
+    <div class="intro">
+        <h1>vCenter settings</h1>
+        @if (lostKeys)
+        {
+            <p class="warning">Cannot decrypt saved credentials. Restore your original keys first if possible. Saving replaces the unreadable connection after checking the original vCenter inventory. Recover downloads separately from a talosconfig backup.</p>
+        }
+        <p>Credentials are encrypted and used by background deployments.</p>
+    </div>
+    <div class="columns">
+        <ConnectionForm Saved="@saved" Locked="@(jobs.Length > 0 && !lostKeys)" OnSaved="Saved" OnCancel="Back" />
+        <aside class="well">
+            <h2>Before you deploy</h2>
+            @if (Toolchain.Current.Ready) { <ToolStatus /> }
+            <p>Enable DHCP on the node network and reserve a Kubernetes virtual IP on the control-plane network. A failed ping does not establish that an IP is available.</p>
+            <p>The default cluster uses 5 virtual machines, 14 vCPUs, 28 GiB of RAM and 250 GiB of disk space.</p>
+        </aside>
+    </div>
+}
+else if (saved is not null)
+{
+    <nav class="workspace-nav" aria-label="Workspace">
+        <button type="button" aria-current="@(view == View.Clusters ? "page" : null)" @onclick="() => view = View.Clusters">Clusters</button>
+        <button type="button" aria-current="@(view == View.Machines ? "page" : null)" @onclick="() => view = View.Machines">Machines</button>
+        <button type="button" aria-current="@(view == View.Vips ? "page" : null)" @onclick="() => view = View.Vips">VIP pool</button>
+        <button type="button" aria-current="@(view == View.Recovery ? "page" : null)" @onclick="() => view = View.Recovery">Recovery</button>
+        @if (Active != null)
+        {
+            <button type="button" aria-current="@(view == View.Status ? "page" : null)" @onclick="() => view = View.Status">Deployment details</button>
+        }
+        <span>Updated @checkedAt.ToString("HH:mm:ss") UTC</span>
+    </nav>
+    <div class="intro row">
+        <div>
+            <h1>@Heading</h1>
+            <p>@saved.Url</p>
+        </div>
+        <div class="actions">
+            <button type="button" @onclick="() => view = View.Connection">Edit vCenter</button>
+            @if (view != View.Create)
+            {
+                <button type="button" class="primary" @onclick="() => view = View.Create"><Icon Name="plus" /> New cluster</button>
+            }
+        </div>
+    </div>
+    @if (jobs.Any(j => j.Status == "Complete" && failedChecks.Contains(j.Id)))
+    {
+        <p class="warning">Some VM details could not be verified. Check vCenter access and placement. Last known addresses are shown.</p>
+    }
+    @if (view == View.Recovery)
+    {
+        <Recovery Entries="Entries" Imported="Deployed" />
+    }
+    else if (view == View.Vips)
+    {
+        <VipManager Entries="Entries" Unchecked="Unchecked" Changed="Refresh" />
+    }
+    else if (view is View.Clusters or View.Machines)
+    {
+        <Fleet @key="view" Jobs="jobs" Samples="samples" Machines="@(view == View.Machines)" Selected="Select" />
+    }
+    else
+    {
+        <div class="columns">
+            @if (view == View.Create)
+            {
+                <ClusterForm Entries="Entries" Unchecked="Unchecked" PoolChanged="Refresh" Endpoint="@saved.Url" OnDeployed="Deployed" />
+            }
+            else if (Active is { } job)
+            {
+                <Progress @key="job.Id" Job="job" Sample="samples.GetValueOrDefault(job.Id)" Changed="Refresh" />
+            }
+            else
+            {
+                <p role="status">Loading deployment…</p>
+            }
+            <aside class="well stack">
+                <h2>Deployments</h2>
+                @if (jobs.Length == 0)
+                {
+                    <p>No deployments yet. After you deploy, work continues even if you close this tab.</p>
+                }
+                else
+                {
+                    <ul class="jobs" role="list">
+                        @foreach (var item in jobs)
+                        {
+                            <li @key="item.Id">
+                                <button type="button" class="row" aria-current="@(item.Id == selected && view == View.Status ? "true" : null)" @onclick="() => Select(item.Id)">
+                                    @item.Plan.Name
+                                    <span class="badge" data-status="@item.Status">@item.Status</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                    <p>Deployment updates every @interval seconds.</p>
+                    @if (Active is { } active && view == View.Status)
+                    {
+                        <h2>Latest activity</h2>
+                        <ol class="events" role="list">
+                            @foreach (var entry in active.History.TakeLast(3).Reverse())
+                            {
+                                <li>@entry</li>
+                            }
+                        </ol>
+                    }
+                }
+            </aside>
+        </div>
+    }
+}

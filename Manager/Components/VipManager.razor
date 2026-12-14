@@ -1,0 +1,115 @@
+@inject ConsoleService Service
+
+<div class="stack">
+    <div>
+        <FieldTitle For="vip-list" Title="Network-approved VIPs">Reserve the Kubernetes API address on the control-plane network outside DHCP. Optional Gateway and F5 reservations track application traffic addresses separately. Adding it here records that reservation in the manager only. It does not configure DHCP, DNS or vCenter.</FieldTitle>
+        <p>Add only addresses allocated by your network team for Talos clusters. The manager never adds discovered or historical IPs to this list.</p>
+        <textarea id="vip-list" rows="3" maxlength="8192" placeholder="192.0.2.10, 192.0.2.11" @bind="input" @bind:event="oninput" disabled="@busy"></textarea>
+        <p>Enter up to 256 addresses, separated by commas or new lines. Duplicates are skipped.</p>
+    </div>
+    <div>
+        <button type="button" class="primary" disabled="@(busy || string.IsNullOrWhiteSpace(input))" @onclick="Add">Add VIPs</button>
+    </div>
+    @if (message != null)
+    {
+        <p role="status">@message</p>
+    }
+    @if (error != null)
+    {
+        <p class="error" role="alert">@error</p>
+    }
+    <div>
+        <h2>@Entries.Count(e => e.Available) available · @Entries.Count(e => !e.Available) in use</h2>
+        <p>Available means approved and unassigned in this manager. Check the selected network and your DHCP reservations before deploying. A failed ping does not establish availability.</p>
+        <p>Checks include recorded VIPs, retained VM addresses and the latest Kubernetes node addresses. Removed VMs do not hold addresses. Paused and cancelled deployments keep their VIPs.</p>
+        @if (Unchecked > 0)
+        {
+            <p class="warning" role="status">Some completed clusters have no current node data. Recorded addresses remain blocked. Check for DHCP changes before using a VIP.</p>
+        }
+    </div>
+    @if (Entries.Length > 0)
+    {
+        <div class="scroll">
+            <table>
+                <thead><tr><th>VIP</th><th>Status</th><th>Used by</th><th>Pool action</th></tr></thead>
+                <tbody>
+                    @foreach (var entry in Entries)
+                    {
+                        <tr @key="entry.Address">
+                            <td>@entry.Address</td>
+                            <td><span class="badge" data-status="@(entry.Available ? "Available" : "Assigned")">@(entry.Available ? "Available" : "In use")</span></td>
+                            <td>@(entry.Available ? "—" : string.Join(", ", entry.Uses))</td>
+                            <td>
+                                @if (entry.Available)
+                                {
+                                    <button type="button" disabled="@busy" aria-label="Remove @entry.Address from pool" @onclick="() => confirm = entry.Address">Remove</button>
+                                }
+                                else
+                                {
+                                    <span>Reserved</span>
+                                }
+                            </td>
+                        </tr>
+                        @if (confirm == entry.Address)
+                        {
+                            <tr><td colspan="4"><div class="well stack" role="group" aria-label="Confirm VIP removal">
+                                <p>Remove <strong>@entry.Address</strong> from the approved pool? This changes only the manager’s list. Your network reservation stays in place.</p>
+                                <div class="actions">
+                                    <button type="button" disabled="@busy" @onclick="() => confirm = null">Cancel</button>
+                                    <button type="button" class="danger" disabled="@busy" @onclick="() => Remove(entry.Address)">Remove VIP</button>
+                                </div>
+                            </div></td></tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public VipEntry[] Entries { get; set; } = [];
+    [Parameter] public int Unchecked { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private string input = "";
+    private string? error, message, confirm;
+
+    protected override void OnParametersSet()
+    {
+        if (confirm != null && !Entries.Any(e => e.Address == confirm && e.Available))
+            confirm = null;
+    }
+    private bool busy;
+
+    private Task Add() => Change(async () =>
+    {
+        var count = await Service.AddVips(input);
+        input = "";
+        message = count == 0 ? "All entries were already in the pool." : $"Added {count} to the VIP pool.";
+    });
+
+    private Task Remove(string address) => Change(async () =>
+    {
+        if (confirm != address) return;
+        confirm = null;
+        await Service.RemoveVip(address);
+        message = $"Removed {address} from the pool.";
+    });
+
+    private async Task Change(Func<Task> update)
+    {
+        if (busy) return;
+        busy = true;
+        message = error = null;
+        try
+        {
+            await update();
+            await Changed.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex is SafeError ? ex.Message : "Could not confirm the change. Check the VIP pool before retrying.";
+        }
+        finally { busy = false; }
+    }
+}

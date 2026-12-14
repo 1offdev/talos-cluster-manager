@@ -1,0 +1,116 @@
+@inject ConsoleService Service
+
+<form method="post" @onsubmit="Submit" @onsubmit:preventDefault>
+    <fieldset class="stack" disabled="@busy">
+        <div>
+            <StepTitle>Connect to vCenter</StepTitle>
+            <p>Use a dedicated vSphere account. Limit VM creation, configuration and deletion rights to a parent folder reserved for this manager.</p>
+        </div>
+        <div>
+            <AccountGuide />
+            <FieldTitle For="url" Title="vCenter URL">Use the HTTPS address of vCenter Server. Its certificate must cover the exact DNS name or IP address. A saved deployment stays bound to this endpoint.</FieldTitle>
+            <input type="url" placeholder="https://vcenter.example.com/" id="url" name="url" required @bind="url" @bind:event="oninput" @bind:after="Reset" readonly="@Locked" />
+            @if (Locked)
+            {
+                <p>Existing deployments use this endpoint.</p>
+            }
+        </div>
+        <div class="pair">
+            <div>
+                <FieldTitle For="username" Title="Username">Use a dedicated vSphere identity with access to the target inventory. Its permissions determine what you can discover, create and remove.</FieldTitle>
+                <input id="username" name="username" autocomplete="username" required @bind="username" @bind:event="oninput" @bind:after="Reset" />
+            </div>
+            <div>
+                <FieldTitle For="vc-password" Title="Password">The manager encrypts saved credentials for background work and retries. Rotating this password in vCenter requires updating it here too.</FieldTitle>
+                <input id="vc-password" name="password" type="password" autocomplete="current-password"
+                       required="@(Saved is null || username != Saved.Username || url != Saved.Url || pem != Saved.CaPem)"
+                       @bind="password" @bind:event="oninput" @bind:after="Reset" />
+                @if (Saved is not null && username == Saved.Username && url == Saved.Url && pem == Saved.CaPem)
+                {
+                    <p>Leave blank to keep the saved password.</p>
+                }
+            </div>
+        </div>
+        <details open="@(Saved?.CaPem.Length > 0)">
+            <summary>Certificate trust</summary>
+            <p>TLS verification is required. For a private certificate authority, paste its PEM certificate below. The server certificate must cover the host in the URL.</p>
+            <FieldTitle For="ca" Title="Trusted CA certificate (optional)">Paste the issuing CA certificate chain in PEM format for private PKI. This controls trust for vCenter only. Hostname and validity checks still apply. Never paste a private key.</FieldTitle>
+            <textarea id="ca" name="ca" spellcheck="false" rows="5" maxlength="20000" @bind="pem" @bind:event="oninput" @bind:after="Reset"></textarea>
+        </details>
+        @if (error is not null)
+        {
+            <div class="error" role="alert">@error</div>
+        }
+        else if (tested)
+        {
+            <div role="status" class="success">Connection verified. @count datacenter@(count == 1 ? "" : "s") visible.</div>
+        }
+        <div class="actions">
+            @if (Saved is not null)
+            {
+                <button type="button" @onclick="OnCancel">Cancel</button>
+            }
+            <button type="submit" class="primary">
+                @(busy ? (tested ? "Saving…" : "Testing…") : (tested ? "Save and continue" : "Test connection"))
+                <Icon Name="arrow-right" />
+            </button>
+        </div>
+    </fieldset>
+</form>
+
+@code {
+    [Parameter] public Connection? Saved { get; set; }
+    [Parameter] public bool Locked { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string url = "", username = "", password = "", pem = "";
+    private bool busy, tested;
+    private int count;
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        if (Saved is not null)
+            (url, username, pem) = (Saved.Url, Saved.Username, Saved.CaPem);
+    }
+
+    private void Reset() => (tested, error) = (false, null);
+
+    private async Task Submit()
+    {
+        if (busy) return;
+        busy = true;
+        var c = new Connection(url.Trim(), username.Trim(), password, pem.Trim());
+        try
+        {
+            if (tested)
+            {
+                await Service.Save(c);
+                password = "";
+                await OnSaved.InvokeAsync();
+            }
+            else
+            {
+                var inventory = await Service.Test(c);
+                count = inventory.Datacenters.Length;
+                if (count == 0) throw new SafeError("No datacenters are visible. Check inventory permissions.");
+                tested = true;
+                error = null;
+            }
+        }
+        catch (Exception e)
+        {
+            var operation = tested ? "Saving vCenter settings" : "Testing vCenter";
+            tested = false;
+            error = e switch
+            {
+                SafeError safe => safe.Message,
+                System.Text.Json.JsonException or KeyNotFoundException => "Could not read the govc inventory response. Verify govc 0.56.2 and the vCenter URL.",
+                IOException or UnauthorizedAccessException => $"{operation} failed. Check access to the local temporary and application data directories.",
+                _ => $"{operation} failed ({e.GetType().Name})."
+            };
+        }
+        finally { busy = false; }
+    }
+}

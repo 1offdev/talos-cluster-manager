@@ -1,0 +1,24 @@
+<div>
+    <label for="@id">@Title</label>
+    <div class="select">
+        <select id="@id" value="@Value" @onchange="e => ValueChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)">
+            <option value="">Use cluster default</option>
+            @foreach (var r in Options)
+            {
+                <option value="@r.Id">@r.Name · @r.Id</option>
+            }
+            @if (Value != "" && !Options.Any(r => r.Id == Value))
+            {
+                <option value="@Value">Unavailable · choose again</option>
+            }
+        </select>
+        <Icon Name="chevron-down" />
+    </div>
+</div>
+@code {
+    private readonly string id = "placement-" + Guid.NewGuid().ToString("N");
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public Resource[] Options { get; set; } = [];
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+}

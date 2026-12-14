@@ -1,0 +1,31 @@
+{
+  "Govc": "0.56.2",
+  "Talosctl": "1.14.8",
+  "Kubectl": "1.37.1",
+  "Platforms": {
+    "linux-arm64": {
+      "GovcArchive": "9c34a018300fbb02b943e48f277b9cee8f90ab7a6e6936427ef9f48c1e93af50",
+      "Govc": "e6c66a8f8a080b81fc2068c40aec0ac645fca7a0252ffacd3a2a40e9617f2876",
+      "Talosctl": "8ccbb38dce92262f72f1f520b19c64c1f74cae9f21e3419f86aaf170cb0083b0",
+      "Kubectl": "ff749f4b78d9c4f1ec87307df9b50119ed819e2094aa9810cb9acffc3286c8c7"
+    },
+    "linux-amd64": {
+      "GovcArchive": "12889f30e42e868487041f6628e9789606c80e13a194fb37c099abffc92d5a59",
+      "Govc": "730379a4a401d596050e0c413353016a35a5e1972b51d250e832587afec5d998",
+      "Talosctl": "cb13f4841d9c41763bf5e95a8a069bfac5d5e914bb99d4d0f3d53ce3b63a7ece",
+      "Kubectl": "65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8"
+    },
+    "darwin-arm64": {
+      "GovcArchive": "d5b85abf6e2d8ef602aedb35110567d58016edf5bc4ce13f25fb1a4af31957c3",
+      "Govc": "8c7e4c4f7024891fa2a64356b0154ac7ab9f2209211dad6d380feeb3bc0722f0",
+      "Talosctl": "36d7d40bed75ce03e9a8e78b782b7d56b75d819fe2fe27447388149e4ab83c84",
+      "Kubectl": "fd65982c97ddad3106754b69ffa196d0e543aa591930ae52aed1adfb92f8c77f"
+    },
+    "darwin-amd64": {
+      "GovcArchive": "665233e84940a659596c84e3ce8bb79ec7e1e142f55cb696974b37db45b2a188",
+      "Govc": "562c7bb2f39e0e5e90d66f572d5fb91d5a10efea622c07fe56644b6bc2e9d3b7",
+      "Talosctl": "45f25aa82328709acdc8e7533bce798a978dc3bcc04776a42f1662fedb33f983",
+      "Kubectl": "6851381c486ff6edd691623e3d65c87cb9a5b02887ff8fbbb38d8a031b748387"
+    }
+  }
+}

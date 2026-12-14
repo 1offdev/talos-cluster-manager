@@ -1,0 +1,86 @@
+# Running Talos Cluster Manager
+
+## Docker Compose
+
+Use Docker Engine with BuildKit and Compose v2 or later on a Linux AMD64 or ARM64 host. Docker Desktop can build the Linux image too. Run these commands in the repository root.
+
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+docker compose exec -T manager cat /state/data/setup-token
+```
+
+Open [the dashboard](http://localhost:5080). Read the setup token only on first run in a trusted terminal. It disappears after administrator setup. Sign in with the existing administrator on subsequent starts. Keep the same hostname for passkeys.
+
+The service listens on port 5080 and Compose publishes it only on host loopback. For a remote Docker host, use an authenticated SSH tunnel from your workstation, for example `ssh -N -L 5080:127.0.0.1:5080 operator@manager.example.org`. A shared HTTPS deployment needs a trusted TLS endpoint, correct origin and WebSocket support. See [passkeys](PASSKEYS.md) and [SSO](README.md#administrator-security). Never expose the plain HTTP listener on an untrusted network.
+
+A new Compose project starts with its own database and keys. Stop a native instance on port 5080 before switching. Starting Compose does not import a Mac installation or its Keychain. Keep the original installation and backups intact. Never run two managers against the same deployment records.
+
+The image contains the published .NET app and verified tools. The build needs HTTPS access to Microsoft Container Registry, NuGet, GitHub release assets and Kubernetes downloads. Runtime needs access to vCenter, ESXi upload endpoints, Image Factory, the cluster API VIP, Talos nodes and any configured identity provider. Check that the Docker network does not overlap infrastructure networks. No Docker socket, privileged mode or host tool mount is required.
+
+The app runs as UID and GID 1654 with a read-only root filesystem, no extra capabilities and temporary storage at `/tmp`. Run one replica. `/healthz` reports whether the server is responding with a verified toolset. It discloses no cluster data. It does not contact vCenter. Compose restart policy handles process exits. Investigate unhealthy status with `docker compose logs --tail 60 manager` and `docker compose exec -T manager dotnet Manager.dll --check-tools`.
+
+### Restart, updates and backups
+
+```sh
+docker compose restart manager
+docker compose up -d --wait
+```
+
+For an update, finish or pause deployments, back up the stopped service, then run `docker compose up -d --build --wait` with the reviewed source. The default tag is local. For published releases, pin a reviewed registry digest in your deployment.
+
+| Compose volume | Mount | Retention |
+|---|---|---|
+| data | `/state/data` | SQLite, setup state, job history and protected credentials. Back up the entire stopped volume. |
+| keys | `/state/keys` | ASP.NET Data Protection key ring. Back up separately with restricted access. |
+| cache | `/state/.cache` | Verified OVA cache. Rebuildable from Image Factory. |
+
+Use `docker compose stop manager` before taking a consistent backup. The default project name is `talos-manager`. Keep the same project name to reuse its named volumes. Encrypt backups and storage at rest. Linux file keys are access controlled and are not independently encrypted by the manager. Losing the key ring can make protected credentials and downloads unreadable. Restore the matching data and key volumes with their original ownership and restrictive permissions before starting. Verify sign-in and configuration downloads in isolation before reconnecting infrastructure. Avoid volume deletion during upgrades.
+
+## GitHub Container Registry
+
+The [release workflow](.github/workflows/publish-image.yml) runs on publication of a GitHub Release in a public repository. Ordinary commits, pushes, tags without a release and draft releases do not publish an image. Choose a release tag like `v0.1.0` or `v0.1.0-preview.1`. The workflow checks the source and approved toolset, builds on native Linux AMD64 and ARM64 runners, and publishes a multi-platform tag at `ghcr.io/<owner>/<repository>:<release-tag>` in lowercase owner and repository names. The registry credentials come from the job-scoped GitHub token. The image includes repository and revision labels, a software bill of materials and build provenance.
+
+**First release** · Enable Actions and allow package writes for the publishing jobs. GitHub [defaults new packages to private](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility). In the owner’s **Packages**, open the container, select **Package settings → Change visibility → Public** and confirm. GitHub treats this change as irreversible. The last workflow job inspects both architectures and attempts a pull without credentials. If it ran before the visibility change, rerun the failed job. Check package linkage and the release tag before announcing availability.
+
+Once a release is public, set the image reference for Compose. Replace the example owner, repository and tag with the published values. For production, use `ghcr.io/<owner>/<repository>@sha256:<index-digest>` to pin an exact build.
+
+```sh
+export TALOS_MANAGER_IMAGE=ghcr.io/example-org/talos-cluster-manager:v0.1.0
+docker compose up -d --no-build --pull always --wait
+```
+
+Use the same image reference for later Compose commands. Unset `TALOS_MANAGER_IMAGE` before returning to a source build. The service uses the same volumes when the project name is unchanged. Back up data and keys before switching releases.
+
+## Managed CLI versions
+
+Under **Edit vCenter → Manager tools** the administrator can see the required versions and startup checks. The private toolset is independent of Homebrew and shell PATH. The app does not install anything on the managed cluster for tool management.
+
+| CLI | Approved version | Compatibility checks |
+|---|---|---|
+| govc | 0.56.2 | Loopback vSphere simulator, certificate trust, placement, OVA import, DRS, teardown |
+| talosctl | 1.14.8 | Machine configuration generation and cloud validation, scheduling, upgrade and rollback flags |
+| kubectl | 1.37.1 | Local kubeconfig parsing, HTTPS probes, drain and readiness flags |
+
+The embedded [tool manifest](Manager/tools.lock.json) pins Linux and macOS binaries for AMD64 and ARM64. The [govc release](https://github.com/vmware/govmomi/releases/tag/v0.56.2) archive and extracted executable both have SHA-256 pins. Talos uses the [official release digest](https://github.com/siderolabs/talos/releases/tag/v1.14.8). Kubernetes publishes a `kubectl.sha256` alongside each [binary](https://dl.k8s.io/release/v1.37.1/bin/linux/amd64/kubectl.sha256).
+
+Native startup installs missing files under `~/.local/share/talos-manager-tools/<platform>/<versions>`. Allow time for the first download. Each verified file is moved into place atomically. Set `TALOS_MANAGER_TOOLS` to an absolute private parent directory to change the location. For offline use, prepare the directory on a trusted machine with the same OS and architecture and copy the versioned directories with executable permissions intact. The image installs during build and never downloads replacement CLIs at runtime.
+
+```sh
+dotnet run --project Manager -- --ensure-tools
+dotnet run --project Manager -- --check-tools
+```
+
+The first command downloads missing binaries. The second checks the existing files offline. Each startup verifies SHA-256 and reported versions before enabling deployment processing. Before each command, the manager checks the file's size, last-write timestamp and symlink status. These checks detect accidental replacement. Restrict write access to the installation directory. If verification fails, the app keeps local access available, displays a warning and blocks CLI execution. Stop the native manager and run `dotnet run --project Manager -- --install-tools` to replace the private toolset, then restart. For containers rebuild or restore the trusted image.
+
+### Testing upstream changes
+
+Run the following from a development machine with the pinned SDK, Python 3, curl and OpenSSL. Linux also exercises the loopback VMware simulator.
+
+```sh
+python3 Checks/cli_compatibility.py
+python3 Checks/cli_compatibility.py --latest
+```
+
+The second command obtains stable release metadata and runs the contracts with temporary candidate pins and tools. Use an isolated development or CI runner for unapproved upstream versions. Neither command promotes a version or updates a running manager. The [GitHub Actions workflow](.github/workflows/cli-compatibility.yml) tests approved versions on pull requests. Weekly and manual runs also test stable candidates. The Compose smoke job uses an ephemeral GitHub-hosted runner. Review upstream changes and digests for all four targets, test against a non-production cluster, then update the manifest and this matrix in a reviewed release. CLI pins and cluster OS or Kubernetes versions are separate decisions.

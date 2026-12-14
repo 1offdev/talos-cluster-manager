@@ -1,0 +1,62 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<div class="stack">
+    @if (error != null)
+    {
+        <p class="warning" role="status">@error</p>
+    }
+    @if (snapshot != null)
+    {
+        <p>Checked @snapshot.Checked.ToString("HH:mm:ss") UTC · Refreshes every 20 seconds while open.</p>
+        @if (snapshot.Stale)
+        {
+            <p class="warning">This sample is stale. Check the cluster connections.</p>
+        }
+        @ChildContent(snapshot)
+    }
+    else if (error == null)
+    {
+        <p role="status">Reading vCenter, Talos and Kubernetes…</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int Id { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<ClusterObservation> ChildContent { get; set; } = null!;
+    private readonly CancellationTokenSource stop = new();
+    private ClusterObservation? snapshot;
+    private string? error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var ct = stop.Token;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    snapshot = await Service.ObserveCluster(Id, ct);
+                    error = null;
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    snapshot = null;
+                    error = "Cannot refresh cluster diagnostics. Check your session and deployment status. Retrying in 30 seconds.";
+                }
+                if (ct.IsCancellationRequested) return;
+                StateHasChanged();
+                await Task.Delay(TimeSpan.FromSeconds(error == null ? 20 : 30), ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

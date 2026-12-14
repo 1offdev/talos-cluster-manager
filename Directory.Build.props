@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Build manifests contain absolute paths to the host SDK, packages and generated files. -->
+    <ArtifactsPath Condition="'$(ArtifactsPath)' == ''">$(MSBuildThisFileDirectory).artifacts/$([System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)</ArtifactsPath>
+  </PropertyGroup>
+</Project>

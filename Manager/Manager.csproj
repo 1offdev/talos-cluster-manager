@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Plain dotnet run has no browser-tools settings endpoint. Leave watch and IDE builds to the SDK. -->
+    <EnableHotReloadInRuntimeConfigDevFile Condition="'$(EnableHotReloadInRuntimeConfigDevFile)' == '' and '$(DOTNET_WATCH)' != '1' and '$(DotNetWatchBuild)' != 'true' and '$(BuildingInsideVisualStudio)' != 'true'">false</EnableHotReloadInRuntimeConfigDevFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Remove="tools.lock.json" />
+    <EmbeddedResource Include="tools.lock.json" />
+    <InternalsVisibleTo Include="VmwareChecks" />
+    <InternalsVisibleTo Include="Checks" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,120 @@
+<section class="stack">
+    <h2>Cluster health</h2>
+    <ObservationFeed Id="Job.Id" Context="sample">
+        @{
+            var nodes = Job.Nodes.Where(n => !n.Removed && !n.Removing).ToArray();
+            var controls = nodes.Where(n => n.Control).ToArray();
+            var controlReady = controls.Count(n => sample.Readiness?.NodeStatus(n) == "Ready");
+            var issues = sample.Services?.Count(s => s.Health == "Fail" || s.State == "Failed");
+            var hosts = sample.Hosts?.Machines ?? [];
+            var groups = hosts.Where(h => h.HostId != "").GroupBy(h => h.HostId).ToArray();
+            var hostsKnown = controls.All(n => hosts.Any(h => h.Machine == n.Name && h.HostId != ""));
+            var certs = new[] { ("Talos client", sample.TalosExpiry), ("Kubernetes client", sample.KubernetesExpiry) };
+        }
+        <div class="metrics">
+            <dl><dt>Control planes ready</dt><dd>@(sample.Readiness is { Stale: false, Reported: not null } ? $"{controlReady} / {controls.Length}" : "—")</dd></dl>
+            <dl><dt>etcd responses</dt><dd>@(sample.Etcd is { } report ? $"{report.Members.Length} / {report.Expected}" : "—")</dd></dl>
+            <dl><dt>Service failures</dt><dd>@(issues?.ToString() ?? "—")</dd></dl>
+            <dl><dt>Pods ready</dt><dd>@(sample.Pods == null ? "—" : $"{sample.Pods.Count(p => p.Ready)} / {sample.Pods.Length}")</dd></dl>
+        </div>
+        @if (sample.Etcd == null)
+        {
+            <p class="warning">etcd status unknown. Check control-plane addresses, TCP 50000 and Talos client access.</p>
+        }
+        else
+        {
+            <details>
+                <summary>etcd · @(sample.Etcd.Converged ? $"Leader {sample.Etcd.Leader}" : "Check member agreement")</summary>
+                <p>All expected control planes should agree on the leader and term. This sample does not test write quorum.</p>
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>Machine</th><th>Member</th><th>Role</th><th>Term</th><th>Applied / raft index</th><th>Errors</th></tr></thead>
+                        <tbody>
+                            @foreach (var member in sample.Etcd.Members)
+                            {
+                                <tr><td>@member.Machine</td><td>@member.Id</td><td>@(member.Learner ? "Learner" : member.LeaderId == member.Id ? "Leader" : "Follower")</td><td>@member.Term</td><td>@member.Applied / @member.Index</td><td>@(member.Error ? "Reported" : "None")</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        }
+        @if (sample.Services == null || sample.Services.Select(s => s.Machine).Distinct().Count() < nodes.Length)
+        {
+            <p class="warning">Some Talos service states are unavailable. Check the Talos client and machine addresses.</p>
+        }
+        else if (issues > 0)
+        {
+            <p class="warning">Check services on @string.Join(", ", sample.Services.Where(s => s.Health == "Fail" || s.State == "Failed").Select(s => s.Machine).Distinct()).</p>
+        }
+        <div class="pair">
+            @foreach (var (title, expiry) in certs)
+            {
+                <dl>
+                    <dt>@title expiry</dt>
+                    <dd class="@(expiry == null || expiry <= DateTime.UtcNow.AddDays(30) ? "warning" : "")">
+                        @(expiry?.ToString("yyyy-MM-dd") ?? "Unknown")
+                        @if (expiry != null && expiry.Value.Date <= DateTime.UtcNow.AddDays(30).Date)
+                        {
+                            <strong>@(expiry.Value.Date < DateTime.UtcNow.Date ? "Expired" : "Renew now")</strong>
+                        }
+                    </dd>
+                </dl>
+            }
+        </div>
+        <details>
+            <summary>Topology · @groups.Length observed ESXi hosts</summary>
+            <p>Hosts come from current vCenter placement. Regions and zones come from Kubernetes node labels. Host separation alone cannot establish rack, storage or power isolation.</p>
+            @if (!hostsKnown)
+            {
+                <p class="warning">Control-plane placement incomplete. Check vCenter inventory access and VM identity.</p>
+            }
+            else if (groups.Any(g => controls.Length - g.Count(h => controls.Any(n => n.Name == h.Machine)) < controls.Length / 2 + 1))
+            {
+                <p class="warning">Loss of one ESXi host could remove a majority of the expected control planes.</p>
+            }
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>ESXi host</th><th>Machine</th><th>Role</th><th>Region / zone</th><th>Power</th></tr></thead>
+                    <tbody>
+                        @foreach (var node in nodes.OrderBy(n => hosts.FirstOrDefault(h => h.Machine == n.Name)?.HostId))
+                        {
+                            var host = hosts.FirstOrDefault(h => h.Machine == node.Name);
+                            var info = sample.Machines?.FirstOrDefault(m => m.Machine == node.Name);
+                            <tr><td>@host?.Host @(host?.HostId ?? "Unknown")</td><td>@node.Name</td>
+                                <td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
+                                <td>@(info?.Region ?? "—") / @(info?.Zone ?? "—")</td><td>@(host?.Power ?? "—")</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+        <details>
+            <summary>Cluster resource history</summary>
+            <CounterTrends Sample="sample" Nodes="nodes" />
+        </details>
+        <WorkloadFeed Snapshot="sample" />
+        <div>
+            <label for="observed-node">Machine details and service logs</label>
+            <div class="select">
+                <select id="observed-node" @bind="selected">
+                    <option value="">Choose a machine</option>
+                    @foreach (var node in nodes)
+                    {
+                        <option value="@node.Name">@node.Name</option>
+                    }
+                </select>
+                <Icon Name="chevron-down" />
+            </div>
+        </div>
+        @if (nodes.FirstOrDefault(n => n.Name == selected) is { } chosen)
+        {
+            <MachineReport @key="chosen.Name" Job="Job" Machine="chosen" Snapshot="sample" />
+        }
+    </ObservationFeed>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    private string selected = "";
+}

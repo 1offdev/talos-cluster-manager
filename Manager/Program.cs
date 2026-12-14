@@ -1,0 +1,157 @@
+using Manager;
+using Manager.Components;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using System.Text;
+
+await ManagerHost.Run(args);
+
+public static class ManagerHost
+{
+    public static async Task Run(string[] args, Action<IServiceCollection>? configure = null)
+    {
+        if (args is ["--healthcheck"])
+        {
+            using var client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(4) };
+            try
+            {
+                using var response = await client.GetAsync("http://127.0.0.1:5080/healthz");
+                Environment.ExitCode = response.IsSuccessStatusCode ? 0 : 1;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { Environment.ExitCode = 1; }
+            return;
+        }
+        var tools = Toolchain.Current;
+        var check = args is ["--check-tools"];
+        var repair = args is ["--install-tools"];
+        await tools.Prepare(!check, repair, CancellationToken.None);
+        if (!tools.Ready)
+            Console.Error.WriteLine($"Manager tools unavailable. {tools.Problem} Deployment processing is suspended.");
+        if (check || repair || args is ["--ensure-tools"])
+        {
+            Console.WriteLine(tools.Root);
+            if (tools.Ready)
+                foreach (var pin in tools.Pins) Console.WriteLine($"{pin.Name} {pin.Version} verified");
+            else Environment.ExitCode = 1;
+            return;
+        }
+        var applicationName = typeof(App).Assembly.GetName().Name!;
+        var buildManifest = Path.Combine(AppContext.BaseDirectory, $"{applicationName}.staticwebassets.runtime.json");
+        var fromBuild = File.Exists(buildManifest);
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = args,
+            ApplicationName = applicationName,
+            ContentRootPath = fromBuild ? null : AppContext.BaseDirectory
+        });
+
+        // MapStaticAssets supplies the routes. Unpublished builds also need the
+        // runtime file providers for compressed assets and framework packages.
+        // Development loads them automatically. Published files live in wwwroot.
+        if (fromBuild && !builder.Environment.IsDevelopment())
+            builder.WebHost.UseStaticWebAssets();
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var root = Environment.GetEnvironmentVariable("TALOS_MANAGER_HOME") ?? Path.Combine(home, ".local/share/talos-manager");
+        var keys = Environment.GetEnvironmentVariable("TALOS_MANAGER_KEYS") ?? Path.Combine(home, ".config/talos-manager/keys");
+        foreach (var path in new[] { root, keys })
+        {
+            Directory.CreateDirectory(path);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        using var instance = File.Open(Path.Combine(root, "instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
+        KeychainRepository.Configure(builder.Services.AddDataProtection().SetApplicationName("TalosManager"),
+            new DirectoryInfo(keys), Environment.GetEnvironmentVariable("TALOS_MANAGER_KEYCHAIN"),
+            OperatingSystem.IsMacOS() ? new MacKeychain() : null);
+        builder.Services.AddDbContextFactory<Store>(o => o.UseSqlite($"Data Source={Path.Combine(root, "manager.db")}"));
+        var sessions = new Sessions(Path.Combine(root, "setup-token"));
+        builder.Services.AddSingleton(sessions);
+        builder.Services.AddSingleton<IPasswordHasher<Admin>, PasswordHasher<Admin>>();
+        builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
+        {
+            o.Cookie.Name = "TalosManager";
+            o.Cookie.SameSite = SameSiteMode.Strict;
+            o.LoginPath = "/login";
+            o.SlidingExpiration = false;
+            o.Events.OnValidatePrincipal = c =>
+            {
+                if (!sessions.Valid(c.Principal!)) c.RejectPrincipal();
+                return Task.CompletedTask;
+            };
+        });
+        builder.Services.AddRateLimiter(o =>
+        {
+            o.RejectionStatusCode = 429;
+            o.AddFixedWindowLimiter("signin", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 8; });
+        });
+        builder.Services.AddManagerPasskeys();
+        builder.Services.AddManagerSso();
+        builder.Services.AddAuthorization();
+        builder.Services.AddCascadingAuthenticationState();
+        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddSingleton<Vault>();
+        builder.Services.AddSingleton<ITools, Tools>();
+        builder.Services.AddHttpClient("TalosImages").RemoveAllLoggers();
+        builder.Services.AddSingleton<IVmware, Vmware>();
+        builder.Services.AddSingleton<ITalos, TalosEngine>();
+        builder.Services.AddScoped<ConsoleService>();
+        builder.Services.AddSingleton<ClusterMonitor>();
+        builder.Services.AddSingleton<ObservationMonitor>();
+        builder.Services.AddSingleton<Dispatcher>();
+        if (tools.Ready) builder.Services.AddHostedService(sp => sp.GetRequiredService<Dispatcher>());
+        var work = Path.Combine(root, "scratch");
+        Directory.CreateDirectory(work);
+        foreach (var path in Directory.GetDirectories(work, "talos-job-*")) Directory.Delete(path, true);
+        builder.Services.AddSingleton(new Scratch(work));
+        configure?.Invoke(builder.Services);
+        var app = builder.Build();
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Store>();
+            await db.Database.EnsureCreatedAsync();
+            await VipPool.Initialize(db);
+            await ObservationMonitor.Initialize(db);
+            await Profiles.Initialize(db);
+            await sessions.Initialize(db);
+            await Passkeys.Initialize(db);
+            await app.Services.GetRequiredService<SingleSignOn>().Initialize(db);
+        }
+        app.Use(async (ctx, next) =>
+        {
+            ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+            ctx.Response.Headers.XFrameOptions = "DENY";
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            ctx.Response.Headers.CacheControl = "no-cache, no-store";
+            ctx.Response.Headers.Pragma = "no-cache";
+            await next();
+        });
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
+        app.UseAntiforgery();
+        app.MapManagerPasskeys();
+        app.MapManagerSso();
+        app.MapPost("/session", sessions.Login).RequireRateLimiting("signin");
+        app.MapPost("/logout", sessions.Logout).RequireAuthorization();
+        app.MapGet("/download/{id:int}/{kind}", async Task<IResult> (int id, string kind, Store db, Vault vault) =>
+        {
+            var job = await db.Jobs.FindAsync(id);
+            string? data = kind switch { "kubeconfig" => job?.Kubeconfig, "talosconfig" => job?.Talosconfig, _ => null };
+            if (data == null) return Results.NotFound();
+            try { return Results.File(Encoding.UTF8.GetBytes(vault.Open(kind + "-" + id, data)), "application/octet-stream", kind); }
+            catch (System.Security.Cryptography.CryptographicException)
+            {
+                return Results.Conflict("Cannot decrypt this download. Restore the original protection keys or use Recovery with a talosconfig backup.");
+            }
+        }).RequireAuthorization(p => p.RequireRole("Administrator"));
+        app.MapGet("/healthz", () => Results.StatusCode(tools.Ready ? 200 : 503));
+        app.MapStaticAssets();
+        app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+        await app.RunAsync();
+    }
+}

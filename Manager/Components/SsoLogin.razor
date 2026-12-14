@@ -1,0 +1,11 @@
+@inject SingleSignOn Config
+@if (Config.Current?.Matches(Context.Request) == true)
+{
+    <form method="post" action="/sso">
+        <AntiforgeryToken />
+        <button type="submit">Sign in with SSO</button>
+    </form>
+}
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+}

@@ -1,0 +1,111 @@
+@{
+    var current = Jobs.Where(j => j.Status != "Destroyed").ToArray();
+    var machines = current.SelectMany(j => j.Nodes.Where(n => n.Id != null && !n.Removed)
+        .Select(n => (Job: j, Node: n))).ToArray();
+    var measured = machines.Where(m => Samples.GetValueOrDefault(m.Job.Id) is { Stale: false, Reported: not null }).ToArray();
+    var rows = machines.Where(m => Match(m.Job.Plan.Name, m.Node.Name, m.Node.Ip, m.Node.Mac, m.Node.PreviousIp, m.Node.Id,
+        m.Node.Group, m.Node.Control ? "Control plane" : "Worker", State(m.Job, m.Node))).ToArray();
+    var clusters = Jobs.Where(j => (filter == "" || j.Status == filter) && Match(j.Plan.Name, j.Plan.Vip, j.Plan.Labels, j.Plan.Profile, j.Status, j.Plan.Folder?.Name)).ToArray();
+}
+<div class="stack">
+    <div class="metrics">
+        <dl><dt>Clusters on record</dt><dd>@current.Length</dd></dl>
+        <dl><dt>VMs on record</dt><dd>@machines.Length</dd></dl>
+        <dl><dt>Nodes ready</dt><dd>@(measured.Length == 0 ? "—" : $"{measured.Count(m => State(m.Job, m.Node) == "Ready")} / {measured.Length}")</dd></dl>
+        <dl><dt>Paused jobs</dt><dd>@current.Count(j => j.Status is "Paused" or "Teardown paused" or "Upgrade paused" or "Rollback paused")</dd></dl>
+    </div>
+    <div class="fleet-filter">
+        <input type="search" id="fleet-search" aria-label="Search inventory" placeholder="@(Machines ? "Search name, IP, MAC, VM ID, role or readiness" : "Search name, profile, label, folder or VIP")" @bind="search" @bind:event="oninput" />
+        @if (!Machines)
+        {
+            <div class="select">
+                <select aria-label="Filter deployment status" @bind="filter">
+                    <option value="">All deployments</option>
+                    @foreach (var status in Jobs.Select(j => j.Status).Append(filter).Where(s => s != "").Distinct().Order())
+                    {
+                        <option value="@status">@status</option>
+                    }
+                </select>
+                <Icon Name="chevron-down" />
+            </div>
+        }
+    </div>
+    <div class="scroll">
+        @if (Machines && rows.Length > 0)
+        {
+            <table>
+                <thead><tr><th>Machine</th><th>Cluster</th><th>Role</th><th>Node IP</th><th>MAC</th><th>Readiness</th><th>VM ID</th></tr></thead>
+                <tbody>
+                    @foreach (var (job, node) in rows)
+                    {
+                        var status = State(job, node);
+                        <tr @key="node.Name">
+                            <td>
+                                @if (job.Status == "Complete")
+                                {
+                                    <button type="button" class="text-link" @onclick="() => machine = node.Name">@node.Name</button>
+                                }
+                                else { @node.Name }
+                            </td>
+                            <td><button class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button>
+                            @if (!Machines && job.Plan.Labels != null) { <p>@job.Plan.Labels</p> }</td>
+                            <td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
+                            <td>@(node.Ip ?? "—")
+                                @if (node.PreviousIp != null) { <p>Was @node.PreviousIp</p> }
+                            </td>
+                            <td>@(node.Mac ?? "—")</td>
+                            <td><span class="badge" data-status="@status">@status</span></td>
+                            <td>@node.Id <CopyValue Value="@(node.Id!)" Label="@($"VM ID for {node.Name}")" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else if (!Machines && clusters.Length > 0)
+        {
+            <table>
+                <thead><tr><th>Cluster</th><th>Deployment</th><th>VIP</th><th>VM folder</th><th>Nodes ready</th><th>Last probe (UTC)</th></tr></thead>
+                <tbody>
+                    @foreach (var job in clusters)
+                    {
+                        var sample = Samples.GetValueOrDefault(job.Id);
+                        <tr @key="job.Id">
+                            <td><button class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button>
+                            @if (!Machines && job.Plan.Labels != null) { <p>@job.Plan.Labels</p> }</td>
+                            <td><span class="badge" data-status="@job.Status">@job.Status</span></td>
+                            <td>@job.Plan.Vip</td>
+                            <td>@(job.Plan.Folder?.Name ?? job.Plan.Placement.Folder)</td>
+                            <td>@(sample is { Stale: false, Reported: not null } ? $"{sample.Ready} / {job.Nodes.Length}" : job.Status == "Complete" ? "Unknown" : "—")</td>
+                            <td>@(sample?.Checked.ToString("HH:mm:ss") ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        else
+        {
+            <p class="well">No matching @(Machines ? "machines" : "clusters").</p>
+        }
+    </div>
+    @if (Machines && machine != null)
+    {
+        @foreach (var entry in machines.Where(m => m.Node.Name == machine && m.Job.Status == "Complete"))
+        {
+            <div><button type="button" @onclick="() => machine = null">Close machine details</button></div>
+            <MachineDetails Job="entry.Job" Machine="entry.Node" @key="entry.Node.Name" />
+        }
+    }
+    <p>Counts exclude destroyed deployments. Readiness totals include only current samples. IP and MAC are last known values. Completed clusters refresh from vCenter about once a minute. Readiness is checked against Kubernetes about every 15 seconds for completed deployments.</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Job[] Jobs { get; set; } = [];
+    [Parameter, EditorRequired] public Dictionary<int, Readiness> Samples { get; set; } = new();
+    [Parameter] public bool Machines { get; set; }
+    [Parameter] public EventCallback<int> Selected { get; set; }
+    private string? machine;
+    private string search = "", filter = "";
+    private bool Match(params string?[] fields) => fields.Any(f => f?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) == true);
+    private string State(Job job, Node node) => node.Removing ? "Unconfirmed" :
+        job.Status == "Complete" ? Samples.GetValueOrDefault(job.Id)?.NodeStatus(node) ?? "Checking" : "—";
+}

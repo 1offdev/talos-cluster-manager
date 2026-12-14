@@ -1,0 +1,21 @@
+<div>
+    <FieldTitle For="@Id" Title="@Title">@(Id == "gateway" ? "Stable address for application traffic to a Gateway controller. Leave blank if F5 targets nodes directly." : "Client-facing address on BIG-IP. Reserve a separate address if your network team allocated one.")</FieldTitle>
+    <div class="select">
+        <select id="@Id" @bind="Value" @bind:after="() => ValueChanged.InvokeAsync(Value)">
+            <option value="">No reservation</option>
+            @foreach (var entry in Entries.Where(e => e.Available && !Exclude.Contains(e.Address)))
+            {
+                <option value="@entry.Address">@entry.Address</option>
+            }
+        </select>
+        <Icon Name="chevron-down" />
+    </div>
+</div>
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string[] Exclude { get; set; } = [];
+    [Parameter] public VipEntry[] Entries { get; set; } = [];
+}

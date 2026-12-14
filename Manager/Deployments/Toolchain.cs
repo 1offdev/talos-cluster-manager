@@ -1,0 +1,169 @@
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Manager;
+
+// Only reviewed artifacts from the embedded release manifest can be executed.
+internal record ToolPin(string Name, string Version, string Digest, string Url, string? Archive = null)
+{
+    internal string[] Probe => Name == "govc" ? ["version"] : ["version", "--client"];
+
+    internal string? Parse(string output)
+    {
+        var prefix = Name switch { "talosctl" => "Tag:", "kubectl" => "Client Version:", _ => "govc" };
+        var match = Regex.Match(output, $@"(?m)^[ \t]*{prefix}[ \t]+v?([0-9]+\.[0-9]+\.[0-9]+)[ \t]*\r?$");
+        return match.Success ? match.Groups[1].Value : null;
+    }
+}
+
+internal sealed class Toolchain
+{
+    private record Digests(string Govc, string GovcArchive, string Talosctl, string Kubectl);
+    private record Manifest(string Govc, string Talosctl, string Kubectl, Dictionary<string, Digests> Platforms);
+    private readonly Dictionary<string, (long Length, DateTime Modified)> stamps = new();
+    private readonly Lock gate = new();
+    internal static readonly Toolchain Current = new();
+    internal ToolPin[] Pins { get; }
+    internal string Root { get; }
+    internal string Platform { get; }
+    internal bool Bundled { get; }
+    private volatile string? problem;
+    internal string? Problem => problem;
+    internal bool Verified(string name) => stamps.ContainsKey(name);
+    internal bool Ready => Problem == null && stamps.Count == Pins.Length;
+
+    internal Toolchain(string? directory = null)
+    {
+        using var stream = typeof(Toolchain).Assembly.GetManifestResourceStream("Manager.tools.lock.json")!;
+        var m = JsonSerializer.Deserialize<Manifest>(stream)!;
+        var os = OperatingSystem.IsMacOS() ? "darwin" : OperatingSystem.IsLinux() ? "linux" : "unsupported";
+        var arch = RuntimeInformation.ProcessArchitecture switch { Architecture.Arm64 => "arm64", Architecture.X64 => "amd64", _ => "unsupported" };
+        Platform = $"{os}-{arch}";
+        if (!m.Platforms.TryGetValue(Platform, out var hashes))
+            throw new SafeError("Manager tools require Linux or macOS on ARM64 or x64.");
+        var system = os == "darwin" ? "Darwin" : "Linux";
+        var cpu = arch == "amd64" ? "x86_64" : "arm64";
+        Pins = [
+            new("govc", m.Govc, hashes.Govc, $"https://github.com/vmware/govmomi/releases/download/v{m.Govc}/govc_{system}_{cpu}.tar.gz", hashes.GovcArchive),
+            new("talosctl", m.Talosctl, hashes.Talosctl, $"https://github.com/siderolabs/talos/releases/download/v{m.Talosctl}/talosctl-{Platform}"),
+            new("kubectl", m.Kubectl, hashes.Kubectl, $"https://dl.k8s.io/release/v{m.Kubectl}/bin/{os}/{arch}/kubectl")
+        ];
+        Bundled = Environment.GetEnvironmentVariable("TALOS_MANAGER_BUNDLED") == "1";
+        var parent = directory ?? Environment.GetEnvironmentVariable("TALOS_MANAGER_TOOLS") ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "talos-manager-tools");
+        if (!Path.IsPathFullyQualified(parent)) throw new SafeError("TALOS_MANAGER_TOOLS requires an absolute path.");
+        Root = Path.Combine(parent, Platform, $"{m.Govc}-{m.Talosctl}-{m.Kubectl}");
+    }
+
+    private static async Task Verify(string path, string digest, string name, CancellationToken ct)
+    {
+        await using var file = File.OpenRead(path);
+        var actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct));
+        if (actual != digest) throw new SafeError($"{name} failed SHA-256 verification. Execution blocked.");
+    }
+
+    private async Task Install(ToolPin pin, string path, HttpClient client, CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        Directory.CreateDirectory(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var staging = Directory.CreateDirectory(Path.Combine(Root, ".install-" + Guid.NewGuid().ToString("N")), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+        try
+        {
+            var download = Path.Combine(staging, "download");
+            var binary = download;
+            using var response = await client.GetAsync(pin.Url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode)
+                throw new SafeError($"Cannot download {pin.Name} (HTTP {(int)response.StatusCode}). Check access to the official release host.");
+            await using (var output = new FileStream(download, FileMode.CreateNew, FileAccess.Write))
+            {
+                await using var source = await response.Content.ReadAsStreamAsync(ct);
+                var buffer = new byte[81920];
+                int count;
+                while ((count = await source.ReadAsync(buffer, ct)) > 0)
+                {
+                    if (output.Length + count > (256L << 20)) throw new SafeError($"{pin.Name} download exceeded 256 MiB.");
+                    await output.WriteAsync(buffer.AsMemory(0, count), ct);
+                }
+            }
+            if (pin.Archive != null)
+            {
+                await Verify(download, pin.Archive, pin.Name, ct);
+                binary = Path.Combine(staging, pin.Name);
+                await using var gzip = new GZipStream(File.OpenRead(download), CompressionMode.Decompress);
+                await using var tar = new TarReader(gzip);
+                while (await tar.GetNextEntryAsync(cancellationToken: ct) is { } entry)
+                {
+                    if (entry.Name != pin.Name || entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)) continue;
+                    await using var output = new FileStream(binary, FileMode.CreateNew, FileAccess.Write);
+                    await entry.DataStream!.CopyToAsync(output, ct);
+                    break;
+                }
+            }
+            await Verify(binary, pin.Digest, pin.Name, ct);
+            File.SetUnixFileMode(binary, UnixFileMode.UserRead | UnixFileMode.UserExecute | UnixFileMode.GroupRead |
+                UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            File.Move(binary, path, overwrite: true);
+        }
+        finally { Directory.Delete(staging, true); }
+    }
+
+    private static (long, DateTime) Stamp(string path)
+    {
+        var file = new FileInfo(path);
+        return file.Exists && file.LinkTarget == null ? (file.Length, file.LastWriteTimeUtc) : default;
+    }
+
+    internal async Task Prepare(bool install, bool repair, CancellationToken ct, HttpClient? source = null)
+    {
+        using var client = source == null ? new HttpClient() : null;
+        foreach (var pin in Pins)
+        {
+            var path = Path.Combine(Root, pin.Name);
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromMinutes(5));
+                if (!File.Exists(path) || repair)
+                {
+                    if (!install || Bundled) throw new SafeError($"Missing managed {pin.Name} {pin.Version}.");
+                    Console.WriteLine($"Installing verified {pin.Name} {pin.Version} for {Platform}…");
+                    await Install(pin, path, source ?? client!, timeout.Token);
+                }
+                var stamp = Stamp(path);
+                if (stamp == default) throw new SafeError($"Expected a regular managed {pin.Name} binary.");
+                await Verify(path, pin.Digest, pin.Name, timeout.Token);
+                var result = await Tools.Execute(path, pin.Name, pin.Probe, timeout.Token, seconds: 10);
+                var version = pin.Parse(result.Output);
+                if (result.Code != 0 || version != pin.Version)
+                    throw new SafeError($"Unsupported {pin.Name} version ({version ?? "unknown"}). Expected {pin.Version}.");
+                if (stamp != Stamp(path)) throw new SafeError($"{pin.Name} changed during verification.");
+                stamps[pin.Name] = stamp;
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or SafeError or InvalidDataException)
+            {
+                problem = e is SafeError ? e.Message : $"Could not prepare {pin.Name} {pin.Version} ({e.GetType().Name}). Check HTTPS access, disk space and permissions.";
+                return;
+            }
+        }
+    }
+
+    internal string Resolve(string name)
+    {
+        lock (gate)
+        {
+            if (!Ready) throw new SafeError(Problem ?? "Manager tools are not ready.");
+            if (!stamps.TryGetValue(name, out var expected)) throw new ArgumentException("Unknown manager tool.");
+            var path = Path.Combine(Root, name);
+            if (Stamp(path) != expected)
+            {
+                problem = $"Managed {name} changed after startup. Restart to verify the toolset.";
+                throw new SafeError(problem);
+            }
+            return path;
+        }
+    }
+}

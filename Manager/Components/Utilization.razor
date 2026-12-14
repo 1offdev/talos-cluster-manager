@@ -1,0 +1,23 @@
+@if (Sample is { Stale: false, Usage: { } usage })
+{
+    var cpu = Plan.ControlCpu * Plan.ControlCount + Plan.WorkerCpu * Plan.WorkerCount + (Plan.Groups?.Sum(g => g.Count * g.Cpu) ?? 0);
+    var ram = Plan.ControlRam * Plan.ControlCount + Plan.WorkerRam * Plan.WorkerCount + (Plan.Groups?.Sum(g => g.Count * g.Ram) ?? 0);
+    <div class="pair utilization">
+        <label>CPU · @usage.Cpu.ToString("0.##") / @cpu cores
+            <progress max="@cpu" value="@Number(usage.Cpu)" aria-label="CPU usage"></progress>
+        </label>
+        <label>Memory · @usage.Memory.ToString("0.##") / @ram GiB
+            <progress max="@ram" value="@Number(usage.Memory)" aria-label="Memory usage"></progress>
+        </label>
+    </div>
+    <p>Kubernetes node usage against provisioned VM capacity.</p>
+}
+else if (Sample is { Stale: false, Reported: not null })
+{
+    <p>Kubernetes usage unavailable. Check the Metrics API and node access. For vCenter samples, open Cluster health → Cluster resource history.</p>
+}
+@code {
+    [Parameter, EditorRequired] public Plan Plan { get; set; } = null!;
+    [Parameter] public Readiness? Sample { get; set; }
+    private static string Number(double value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}

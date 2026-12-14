@@ -1,0 +1,344 @@
+<form method="post" @onsubmit="Submit" @onsubmit:preventDefault>
+    <fieldset class="stack" disabled="@(busy is not null)">
+        @if (review is null)
+        {
+            <div>
+                <StepTitle>Cluster settings</StepTitle>
+                <p>Nodes require DHCP. Choose a network-approved VIP on the control-plane network, outside the DHCP pool. A failed ping does not establish that an IP is available.</p>
+            </div>
+            <div>
+                <FieldTitle For="profile" Title="Environment profile">Selecting a profile replaces placement, sizing, topology and worker groups, then checks inventory. You can still override individual settings for this deployment.</FieldTitle>
+                <div class="select">
+                    <select id="profile" name="profile" @bind="profile" @bind:after="ApplyProfile">
+                        <option value="">Custom placement and sizing</option>
+                        @foreach (var preset in profiles)
+                        {
+                            <option value="@preset.Name">@preset.Name</option>
+                        }
+                    </select>
+                    <Icon Name="chevron-down" />
+                </div>
+                <p>Save reusable defaults below Advanced settings.</p>
+            </div>
+            <div class="pair">
+                <div>
+                    <FieldTitle For="name" Title="Cluster name">Used in VM names and Talos configuration. Choose a unique, short DNS-style name. Changing it later requires creating a new cluster.</FieldTitle>
+                    <input id="name" name="name" required minlength="3" maxlength="32" @bind="name" @bind:event="oninput"
+                           pattern="[a-z][a-z0-9\-]+[a-z0-9]" title="Use 3–32 lowercase letters, numbers or hyphens. Start with a letter and end with a letter or number." />
+                </div>
+                <div>
+                    <FieldTitle For="vip" Title="Reserved Kubernetes VIP">Clients reach the Kubernetes API at this stable IPv4 address on port 6443. One control plane advertises it at a time. Reserve it outside DHCP on the same subnet as the nodes. Each node also needs its own DHCP lease.</FieldTitle>
+                    <div class="select">
+                        <select id="vip" name="vip" required @bind="vip" disabled="@(!Entries.Any(e => e.Available))">
+                            <option value="">@(Entries.Any(e => e.Available) ? "Select available VIP" : "No available VIPs")</option>
+                            @foreach (var entry in Entries.Where(e => e.Available && e.Address != gateway && e.Address != f5))
+                            {
+                                <option value="@entry.Address">@entry.Address</option>
+                            }
+                        </select>
+                        <Icon Name="chevron-down" />
+                    </div>
+                    <button type="button" class="text-link" aria-expanded="@showPool" @onclick="() => showPool = !showPool">@(showPool ? "Close VIP pool" : "Manage VIP pool")</button>
+                </div>
+            </div>
+            @if (showPool)
+            {
+                <div class="well">
+                    <VipManager Entries="Entries" Unchecked="Unchecked" Changed="PoolChanged" />
+                </div>
+            }
+        }
+        else
+        {
+            <div>
+                <StepTitle>Review deployment</StepTitle>
+                <p class="success" role="status">Preflight passed. Deploy will create and start @Count VMs in @Endpoint.</p>
+            </div>
+            <div class="pair">
+                @if (review.Profile != null)
+                {
+                    <dl><dt>Environment profile</dt><dd>@review.Profile</dd></dl>
+                }
+                @if (review.Labels != null) { <dl><dt>Labels</dt><dd>@review.Labels</dd></dl> }
+                @if (review.GatewayVip != null) { <dl><dt>Gateway reservation</dt><dd>@review.GatewayVip</dd></dl> }
+                @if (review.F5Vip != null) { <dl><dt>F5 reservation</dt><dd>@review.F5Vip</dd></dl> }
+                <dl><dt>Cluster name</dt><dd>@review.Name</dd></dl>
+                <dl><dt>Reserved Kubernetes VIP</dt><dd>@review.Vip</dd></dl>
+            </div>
+        }
+
+        @if (Unchecked > 0 && (!showPool || review != null))
+        {
+            <p class="warning">Some completed clusters lack current node data. Verify the VIP reservation before deployment.</p>
+        }
+        <section class="stack">
+            <div class="row">
+                <h2>Placement</h2>
+                @if (review is null)
+                {
+                    <button type="button" @onclick="Refresh"><Icon Name="arrow-path" /> Refresh inventory</button>
+                }
+            </div>
+            <PlacementGuide />
+            @if (inventory is not null)
+            {
+                <div class="pair">
+                    <ResourceField Title="Datacenter" Help="The inventory boundary for hosts, networks, datastores and VM folders. Changing it resets dependent placement choices." Options="inventory.Datacenters" Value="@dc" ValueChanged="ChangeDc" Review="@(review is not null)" />
+                    @if (dc != "")
+                    {
+                        <ResourceField Title="Compute resource" Help="The ESXi host or cluster where the VMs run. It determines which hosts, storage and networks are eligible." Options="inventory.Computes" Value="@compute" ValueChanged="ChangeCompute" Review="@(review is not null)" />
+                    }
+                    @if (compute != "")
+                    {
+                        <ResourceField Title="Resource pool" Help="Controls CPU and memory shares, limits and reservations during contention. It is separate from the VM folder. Select an existing pool with room for all nodes." Options="inventory.Pools" @bind-Value="pool" Review="@(review is not null)" />
+                        <ResourceField Title="Datastore" Help="Holds virtual disks and VM files. The manager checks free space for the full requested disk sizes, even with thin provisioning. Leave room for growth and overhead." Options="inventory.Datastores" @bind-Value="store" Review="@(review is not null)" />
+                        <ResourceField Title="Network" Help="The port group attached to every VM. It must provide DHCP and allow the control planes to advertise the reserved VIP. A wrong VLAN can prevent bootstrap." Options="inventory.Networks" @bind-Value="network" Review="@(review is not null)" />
+                        <ResourceField Title="Parent VM folder" Help="The existing container for your cluster folder. Inherited permissions can apply to every child VM. Use a parent dedicated to this manager." Options="inventory.Folders" @bind-Value="folder" Review="@(review is not null)" />
+                        @if (review?.Folder is { } target)
+                        {
+                            <dl><dt>Cluster VM folder</dt><dd>@target.Name · @(target.Id is null ? "Create on deploy" : $"Reuse {target.Id}")</dd></dl>
+                        }
+                        else
+                        {
+                            <div>
+                                <FieldTitle For="cluster-folder" Title="Cluster VM folder">This child folder groups the cluster VMs in vCenter. It is created on deployment and retained on teardown. It does not allocate CPU or memory.</FieldTitle>
+                                <input id="cluster-folder" maxlength="80" @bind="folderName" @bind:event="oninput" placeholder="@name" />
+                                <p>Leave blank to use the cluster name. The folder will be created under the selected parent if missing.</p>
+                            </div>
+                        }
+                    }
+                </div>
+                @if (review is null && pool != "")
+                {
+                    <div>
+                        <FieldTitle For="new-pool" Title="New child resource pool (optional)">Creating a child requires Resource.CreatePool on the selected parent. Inherit Resource.AssignVMToPool and VApp.Import on the child. Check DRS support for clustered hosts. New pools use normal shares, zero reservations and no explicit limits.</FieldTitle>
+                        <input id="new-pool" name="new-pool" maxlength="80" @bind="childPool" @bind:event="oninput" />
+                        <p>Leave blank to use the selected pool. A new child requires confirmation and is retained on teardown.</p>
+                    </div>
+                }
+                @if (inventory.Folders.FirstOrDefault(f => f.Id == folder) is { } parent &&
+                     inventory.Pools.FirstOrDefault(p => p.Id == pool) is { } selectedPool)
+                {
+                    <div class="placement-preview" aria-label="Placement preview">
+                        <div>VM folder <strong>@(parent.Name.TrimEnd('/') + "/" + ClusterFolderName)</strong></div>
+                        <div>Resource pool <strong>@selectedPool.Name@(string.IsNullOrWhiteSpace(childPool) ? "" : " / " + childPool.Trim())</strong></div>
+                    </div>
+                }
+                @if (review?.NewPool is { } requested)
+                {
+                    <div class="well stack">
+                        <p>The new resource pool will remain after teardown. vCenter will apply normal shares without explicit limits.</p>
+                        <label><input type="checkbox" id="accept-pool" name="accept-pool" @bind="acceptPool" /> Create child pool “@requested.Name” under the selected resource pool</label>
+                    </div>
+                }
+                @if (review?.Folder is { Occupied: true } existing)
+                {
+                    <div class="well stack">
+                        <p class="warning" role="alert">The folder “@existing.Name” is not empty. Existing items will stay in place.</p>
+                        <label><input type="checkbox" id="accept-folder" @bind="acceptOccupied" /> Add the cluster VMs to this folder</label>
+                    </div>
+                }
+            }
+        </section>
+
+        @if (review is null)
+        {
+            <details>
+                <summary>Advanced settings</summary>
+                <FieldTitle For="topology" Title="Topology preset">Sets control planes and general workers. Named groups stay in place. Three control planes tolerate one etcd member failure when spread across independent hosts.</FieldTitle>
+                <div class="select">
+                    <select id="topology" @bind="preset" @bind:after="Preset">
+                        <option value="Standard">Standard · 3 control planes, 2 workers</option>
+                        <option value="Sandbox">Sandbox · 1 combined node</option>
+                        <option value="Development">Development · 1 control plane, 1 worker</option>
+                        <option value="Compact">Compact · 3 combined nodes</option>
+                        <option value="Custom" disabled>Custom</option>
+                    </select><Icon Name="chevron-down" />
+                </div>
+                <div class="pair">
+                    <div>
+                        <label for="controls">Control planes</label>
+                        <div class="select"><select id="controls" @bind="controlCount" @bind:after='() => preset = "Custom"'>
+                            <option value="1">1</option><option value="3">3</option>
+                        </select><Icon Name="chevron-down" /></div>
+                    </div>
+                    <div><label for="workers">General workers</label>
+                        <input id="workers" type="number" min="0" max="24" @bind="workerCount" @bind:event="oninput" @bind:after='() => preset = "Custom"' />
+                    </div>
+                </div>
+                <label><input id="schedule" type="checkbox" @bind="schedule" @bind:after='() => preset = "Custom"' /> Allow workloads on control planes</label>
+                @if (controlCount > 1)
+                {
+                    <label><input type="checkbox" @bind="separate" /> Separate control planes across ESXi hosts using DRS</label>
+                }
+                <div class="pair">
+                    <div>
+                        <FieldTitle For="talos-version" Title="Talos version">Select a verified VMware image for this deployment. The newest supported patch is selected by default.</FieldTitle>
+                        <div class="select"><select id="talos-version" @bind="talos">
+                            @foreach (var release in Release.Supported)
+                            {
+                                <option value="@release.Version">@release.Version</option>
+                            }
+                        </select><Icon Name="chevron-down" /></div>
+                    </div>
+                    <div>
+                        <FieldTitle For="kubernetes-version" Title="Kubernetes version">Select the initial Kubernetes patch release. This does not change existing clusters.</FieldTitle>
+                        <div class="select"><select id="kubernetes-version" @bind="kubernetes">
+                            @foreach (var version in Release.Kubernetes)
+                            {
+                                <option value="@version">@version</option>
+                            }
+                        </select><Icon Name="chevron-down" /></div>
+                    </div>
+                </div>
+                <FieldTitle For="labels" Title="Cluster labels">Searchable in this manager only. Separate key=value pairs with commas. Keep secrets out of labels.</FieldTitle>
+                <input id="labels" maxlength="256" placeholder="env=dev, team=platform" @bind="labels" />
+                <div class="pair">
+                    <OptionalVip Title="Gateway VIP" Id="gateway" Entries="Entries" @bind-Value="gateway" Exclude="@(new[] { vip, f5 })" />
+                    <OptionalVip Title="F5 virtual server VIP" Id="f5" Entries="Entries" @bind-Value="f5" Exclude="@(new[] { vip, gateway })" />
+                </div>
+                <p>Optional reservations only. Configure Gateway routing and F5 separately.</p>
+                <div class="pair">
+                    <div>
+                        <FieldTitle For="cp-cpu" Title="Control plane vCPUs">Each control plane runs the API server, scheduler and etcd. Too little CPU can delay API requests and elections.</FieldTitle>
+                        <input type="number" name="cp-cpu" id="cp-cpu" min="2" max="64" required @bind="cpCpu" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <FieldTitle For="cp-ram" Title="Control plane RAM (GiB)">Memory for Kubernetes control services and etcd on each control plane. Memory pressure can disrupt cluster management.</FieldTitle>
+                        <input type="number" name="cp-ram" id="cp-ram" min="4" max="256" required @bind="cpRam" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <FieldTitle For="worker-cpu" Title="Worker vCPUs">Each general worker runs your workloads. Actual CPU time depends on host contention and the resource pool.</FieldTitle>
+                        <input type="number" name="worker-cpu" id="worker-cpu" min="2" max="64" required @bind="workerCpu" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <FieldTitle For="worker-ram" Title="Worker RAM (GiB)">Memory per worker for pods and system services. Under memory pressure Kubernetes may evict pods.</FieldTitle>
+                        <input type="number" name="worker-ram" id="worker-ram" min="4" max="256" required @bind="workerRam" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <FieldTitle For="disk" Title="Disk per VM (GiB)">One thin-provisioned virtual disk per node stores Talos state, images and local data. Named groups can override this size. Teardown deletes these disks.</FieldTitle>
+                        <input type="number" name="disk" id="disk" min="50" max="2048" required @bind="disk" @bind:event="oninput" />
+                    </div>
+                </div>
+            </details>
+            <details>
+                <summary>Named worker groups (@groups.Count)</summary>
+                <p>Groups add workers to the base topology. Each gets a workload label by default. A taint requires matching tolerations. Use pod anti-affinity to keep replicas on distinct nodes.</p>
+                <div class="actions">
+                    <div class="select">
+                        <select aria-label="Worker group preset" id="group-type" @bind="groupType">
+                            <option value="application">Application</option><option value="storage">Storage</option>
+                            <option value="runner">CI/CD · GitHub ARC</option><option value="database">Database</option>
+                            <option value="gateway">Gateway</option><option value="monitoring">Monitoring</option>
+                        </select><Icon Name="chevron-down" />
+                    </div>
+                    <button type="button" disabled="@(groups.Count >= 12)" @onclick="AddGroup">Add worker group</button>
+                </div>
+                @foreach (var g in groups)
+                {
+                    <section class="well stack" @key="g">
+                        <div class="row"><h3>@g.Name</h3><button type="button" @onclick="() => groups.Remove(g)">Remove group</button></div>
+                        @if (g.Name == "runner")
+                        {
+                            <p>ARC scales runner pods within these VMs. Install ARC separately. Isolate untrusted builds in a dedicated cluster.</p>
+                        }
+                        @if (g.Name == "storage")
+                        {
+                            <p>The disk here holds Talos. Provide separate durable storage and verify erasure coding across physical failure domains.</p>
+                        }
+                        <div class="pair">
+                            <label>Group name<input maxlength="15" required @bind="g.Name" /></label>
+                            <label>Workers<input type="number" required min="1" max="24" @bind="g.Count" @bind:event="oninput" /></label>
+                            <label>vCPUs per worker<input type="number" min="2" max="64" required @bind="g.Cpu" @bind:event="oninput" /></label>
+                            <label>RAM per worker (GiB)<input type="number" min="4" max="256" required @bind="g.Ram" @bind:event="oninput" /></label>
+                            <label>OS disk per worker (GiB)<input type="number" min="50" max="2048" required @bind="g.Disk" @bind:event="oninput" /></label>
+                            <label>Node labels<input maxlength="256" @bind="g.Labels" /></label>
+                            <label>Node taints<input maxlength="256" placeholder="workload=storage:NoSchedule" @bind="g.Taints" /></label>
+                        </div>
+                        <label><input type="checkbox" @bind="g.Separate" /> Separate these workers across ESXi hosts using DRS</label>
+                        @if (inventory != null && compute != "")
+                        {
+                            <details>
+                                <summary>Override placement</summary>
+                                <p>Existing VM folders are reused directly. Networks require DHCP and routing to the control planes and API VIP.</p>
+                                <div class="pair">
+                                    <GroupPlacement Title="Resource pool" Options="inventory.Pools" @bind-Value="g.Pool" />
+                                    <GroupPlacement Title="Datastore" Options="inventory.Datastores" @bind-Value="g.Datastore" />
+                                    <GroupPlacement Title="Network" Options="inventory.Networks" @bind-Value="g.Network" />
+                                    <GroupPlacement Title="VM folder" Options="inventory.Folders" @bind-Value="g.Folder" />
+                                </div>
+                            </details>
+                        }
+                    </section>
+                }
+            </details>
+        }
+        <section>
+            <FieldTitle Title="Capacity required">These totals are requested across all VMs. They update as you edit sizing. Preflight checks host and pool headroom and datastore space. It does not reserve capacity.</FieldTitle>
+            <p>Talos @talos · Kubernetes @kubernetes · DHCP</p>
+            <p>@controlCount control plane(s) · @cpCpu vCPU, @cpRam GiB RAM each · Workloads @(schedule ? "allowed" : "disabled")<br />
+               @workerCount general worker(s) · @workerCpu vCPU, @workerRam GiB RAM each · Default disk @disk GiB</p>
+            @if (controlCount == 1) { <p class="warning">No control-plane redundancy. A reboot interrupts API access.</p> }
+            @if (separate && controlCount > 1 || groups.Any(g => g.Separate))
+            {
+                <p class="warning">DRS separation requires a distinct eligible host per VM in each selected set and Host.Inventory.EditCluster. Mandatory rules can block power-on during a host failure.</p>
+            }
+            @if (separate && controlCount > 1) { <p>DRS separation · control planes</p> }
+            @foreach (var g in groups)
+            {
+                <p><strong>@g.Name × @g.Count</strong> · @g.Cpu vCPU, @g.Ram GiB RAM, @g.Disk GiB disk each @(g.Separate ? "· DRS separation" : "")</p>
+                @if (review != null)
+                {
+                    <p>Labels · @g.EffectiveLabels · Taints · @(g.Taints == "" ? "None" : g.Taints)</p>
+                    <p>Overrides · @string.Join(" · ", new[] {g.Pool,g.Datastore,g.Network,g.Folder}.Where(x => x != "").DefaultIfEmpty("None"))</p>
+                }
+            }
+            @if (review?.Groups?.Any(g => g.Folder != null) == true)
+            {
+                <label class="warning"><input type="checkbox" @bind="acceptOverrides" /> Reuse the selected existing group folders, including any non-empty folders</label>
+            }
+            <div class="totals" aria-live="polite">
+                <dl><dt>vCPUs</dt><dd>@(controlCount * cpCpu + workerCount * workerCpu + groups.Sum(g => g.Count * g.Cpu))</dd></dl>
+                <dl><dt>RAM</dt><dd>@(controlCount * cpRam + workerCount * workerRam + groups.Sum(g => g.Count * g.Ram)) GiB</dd></dl>
+                <dl><dt>Disk</dt><dd>@((controlCount + workerCount) * disk + groups.Sum(g => g.Count * g.Disk)) GiB</dd></dl>
+            </div>
+        </section>
+        @if (review is null)
+        {
+            <details>
+                <summary>Save environment profile</summary>
+                <p>Save the selected inventory IDs, VM sizes, topology and worker groups for this vCenter. Cluster names, VIPs, child pools and cluster folders stay specific to each deployment.</p>
+                <div class="stack">
+                    <div>
+                        <label for="profile-name">New profile name</label>
+                        <input id="profile-name" name="profile-name" maxlength="48" placeholder="Development" @bind="profileName" @bind:event="oninput" />
+                    </div>
+                    <div class="actions">
+                        @if (ActiveProfile != null)
+                        {
+                            <button type="button" disabled="@(!PlacementReady)" @onclick="() => SaveProfile(true)">Update @profile</button>
+                        }
+                        <button type="button" disabled="@(!PlacementReady || string.IsNullOrWhiteSpace(profileName))" @onclick="() => SaveProfile(false)">Save new profile</button>
+                    </div>
+                </div>
+            </details>
+            @if (profileMessage != null)
+            {
+                <p class="success" role="status">@profileMessage</p>
+            }
+        }
+        @if (error is not null)
+        {
+            <div role="alert" class="error">@error</div>
+        }
+        <div class="actions">
+            @if (review is not null)
+            {
+                <button type="button" @onclick="Edit">Edit settings</button>
+            }
+            <button class="primary" type="submit" disabled="@(!Resolved || (review?.Groups?.Any(g => g.Folder != null) == true && !acceptOverrides) || (review?.NewPool != null && !acceptPool) || (review?.Folder?.Occupied == true && !acceptOccupied))">
+                @(busy ?? (review is null ? "Run preflight" : "Deploy")) <Icon Name="arrow-right" />
+            </button>
+        </div>
+    </fieldset>
+</form>

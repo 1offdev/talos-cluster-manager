@@ -1,0 +1,27 @@
+using System.Text.RegularExpressions;
+
+namespace Manager;
+
+internal record Release(string Version, string Digest, long Size)
+{
+    internal static readonly Release[] Supported =
+    [
+        new(TalosEngine.Version, "b24fa30f5d08ac41ef60baf96b0db584d4922540b340e00f785bf1a90bcf5614", 252405760),
+        new("v1.14.7", "21c2f0bfeb07335d9f19dff4f75f9a9464629366d54837f964d918a46da94cfb", 252856320)
+    ];
+    internal static readonly string[] Kubernetes = [TalosEngine.Kubernetes, "1.37.0"];
+
+    internal static Release Get(string version) => Supported.SingleOrDefault(x => x.Version == version)
+        ?? throw new SafeError("Choose a verified Talos release.");
+
+    internal static void Validate(Plan plan)
+    {
+        Get(plan.TalosVersion);
+        if (!Kubernetes.Contains(plan.KubernetesVersion)) throw new SafeError("Choose a supported Kubernetes version.");
+        if (plan.Labels == null) return;
+        var pairs = plan.Labels.Split(',', StringSplitOptions.TrimEntries);
+        if (plan.Labels.Length > 256 || pairs.Any(p => !Regex.IsMatch(p, @"\A[\w.-]{1,63}=[\w.-]{1,63}\z")) ||
+            pairs.Select(p => p.Split('=')[0]).Distinct().Count() != pairs.Length)
+            throw new SafeError("Use unique key=value labels separated by commas. Use letters, numbers, underscores, dots or hyphens.");
+    }
+}

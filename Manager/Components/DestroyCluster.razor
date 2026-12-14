@@ -1,0 +1,62 @@
+@inject ConsoleService Service
+
+@if (!review)
+{
+    <div><button type="button" class="danger" @onclick="() => review = true">Review teardown</button></div>
+}
+else
+{
+    <section class="well stack">
+        <h2>Destroy @Job.Name</h2>
+        <p class="warning" role="alert">This permanently powers off and deletes the following VMs and their attached disks, including workloads and local data. No backup or drain is performed.</p>
+        <ul>
+            @foreach (var node in Job.Nodes.Where(n => n.Id != null && !n.Removed))
+            {
+                <li>@node.Name · @node.Id · @Job.Plan.DiskSize(node) GiB @(node.Removing ? "(recheck required)" : "")</li>
+            }
+        </ul>
+        @if (Job.Nodes.Any(n => n.Id != null && !n.Removed && n.DiskIdentity == null))
+        {
+            <p class="warning">This record lacks an original disk identifier for one or more VMs. Verify their attached disks in vCenter before confirming.</p>
+        }
+        <p>Folders, resource pools, unrelated VMs and external volumes stay in place. Teardown removes cluster credentials and releases all manager VIP reservations. Check external Gateway and F5 assignments before reusing addresses.</p>
+        <div>
+            <label for="confirm-name">Type @Job.Name to confirm</label>
+            <input id="confirm-name" autocomplete="off" disabled="@busy" @bind="confirmation" @bind:event="oninput" />
+        </div>
+        @if (error != null)
+        {
+            <div role="alert" class="error">@error</div>
+        }
+        <div class="actions">
+            <button type="button" disabled="@busy" @onclick="Close">Back</button>
+            <button type="button" class="danger" disabled="@(busy || confirmation != Job.Name)" @onclick="Destroy">Destroy cluster</button>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private string confirmation = "";
+    private string? error;
+    private bool review, busy;
+    private void Close() => (review, confirmation, error) = (false, "", null);
+
+    private async Task Destroy()
+    {
+        if (busy || confirmation != Job.Name) return;
+        busy = true;
+        try
+        {
+            await Service.Destroy(Job, confirmation);
+            Close();
+            await Changed.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex is SafeError ? ex.Message : "Could not confirm teardown. Refresh the deployment status.";
+        }
+        finally { busy = false; }
+    }
+}

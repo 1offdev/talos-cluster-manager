@@ -1,0 +1,17 @@
+<details class="placement-guide">
+    <summary>How do folders and resource pools work?</summary>
+    <p>Each VM belongs to both. A folder organizes VMs and permissions. A resource pool controls CPU and memory allocation.</p>
+    <div class="pair">
+        <div>
+            <strong>VMs and Templates</strong>
+            <p>Talos Managed → Development → <strong>demo-cluster</strong></p>
+            <p>Select <strong>Development</strong> as the parent. Leave Cluster VM folder blank to use the cluster name.</p>
+        </div>
+        <div>
+            <strong>Hosts and Clusters</strong>
+            <p>Compute cluster → <strong>Talos-Dev</strong></p>
+            <p>Select the existing <strong>Talos-Dev</strong> pool for the cluster VMs. For a lab, the default <strong>Resources</strong> pool may suffice.</p>
+        </div>
+    </div>
+    <p>Prepare the parent and pool in vCenter first. The manager can create a missing cluster folder and, with explicit confirmation, a child resource pool. Teardown keeps both folders and the pool.</p>
+</details>

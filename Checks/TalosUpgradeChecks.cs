@@ -1,0 +1,176 @@
+using System.Text.Json;
+using Manager;
+
+public static class TalosUpgradeChecks
+{
+    private sealed class Commands(string dir) : ITools, IHttpClientFactory
+    {
+        public readonly Queue<Result> Responses = [];
+        public readonly List<string[]> Calls = [];
+
+        public HttpClient CreateClient(string name) => throw new Exception("Unexpected image download");
+
+        public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
+            string? cwd = null, int seconds = 120, string? input = null)
+        {
+            ct.ThrowIfCancellationRequested();
+            Check(cwd == dir && seconds is > 0 and <= 2700 && input == null);
+            Check(!args.Any(a => a.StartsWith("--force") || a.StartsWith("--insecure")));
+            Check(tool == "kubectl" ? args.Any(a => a is "get" or "drain" or "wait" or "uncordon") && args.Contains("--kubeconfig") &&
+                args.Contains("https://192.0.2.100:6443") : tool == "talosctl" && args.Contains("--talosconfig"));
+            Calls.Add(args);
+            return Task.FromResult(Responses.Dequeue());
+        }
+    }
+
+    public static async Task Run(string root)
+    {
+        var dir = Path.Combine(root, "talos-upgrade");
+        var commands = new Commands(dir);
+        ITalosUpgrade engine = new TalosEngine(commands, commands);
+        var nodes = Enumerable.Range(1, 5).Select(i => new Node("node" + i, i <= 3, Ip: $"192.0.2.{i}")).ToArray();
+        var plan = new Plan("test", "192.0.2.100", new());
+        const string server = """{"version":{"tag":"v1.14.7","arch":"amd64"},"platform":{"name":"vmware"}}""";
+        const string controls = "192.0.2.1,192.0.2.2,192.0.2.3";
+        var ok = new Result(0, "", "");
+        var failure = new Result(1, "sensitive-value", "sensitive-value");
+        var ct = CancellationToken.None;
+
+        commands.Responses.Enqueue(ok with { Output = server });
+        Check(await engine.Version(dir, nodes[4], nodes, ct) == "v1.14.7");
+        var version = commands.Calls.Single();
+        Check(version[0] == "version" && version.Contains("--json") && Flag(version, "-e") == controls && Flag(version, "-n") == "192.0.2.5");
+        foreach (var invalid in new[] { "sensitive-value", """{"client":{"version":{"tag":"v1.14.8"}}}""",
+            server + "\n" + server, server.Replace("v1.14.7", "v1.14.8-rc.1") })
+        {
+            commands.Responses.Enqueue(ok with { Output = invalid });
+            await Reject(() => engine.Version(dir, nodes[4], nodes, ct));
+        }
+
+        var listing = JsonSerializer.Serialize(new
+        {
+            items = nodes.Select(node => new
+            {
+                metadata = new { labels = node.Control ? new Dictionary<string, string> { ["node-role.kubernetes.io/control-plane"] = "" } : new() },
+                spec = new { },
+                status = new
+                {
+                    addresses = new[] { new { type = "InternalIP", address = node.Ip } },
+                    conditions = new[] { new { type = "Ready", status = "True" } }
+                }
+            })
+        });
+        Result[] healthy = [ok, ok, ok with { Output = "ok\n" }, ok with { Output = listing }];
+        commands.Calls.Clear();
+        foreach (var response in healthy) commands.Responses.Enqueue(response);
+        await engine.Healthy(dir, plan, nodes, ct);
+        Check(commands.Calls.Count == 4 && commands.Calls[0][0] == "health" &&
+            Flag(commands.Calls[0], "--control-plane-nodes") == controls &&
+            Flag(commands.Calls[0], "--worker-nodes") == "192.0.2.4,192.0.2.5" &&
+            commands.Calls[1].Take(2).SequenceEqual(["etcd", "status"]) && Flag(commands.Calls[1], "-n") == controls &&
+            commands.Calls[2].Contains("--raw=/readyz") && commands.Calls[3].Contains("nodes"));
+
+        for (var i = 0; i < healthy.Length; i++)
+        {
+            foreach (var earlier in healthy.Take(i)) commands.Responses.Enqueue(earlier);
+            commands.Responses.Enqueue(i == 3 ? ok with { Output = listing.Replace("control-plane", "worker") } : failure);
+            await Reject(() => engine.Healthy(dir, plan, nodes, ct));
+            Check(commands.Responses.Count == 0);
+        }
+
+        var cordoned = System.Text.Json.Nodes.JsonNode.Parse(listing)!;
+        cordoned["items"]![4]!["spec"]!["unschedulable"] = true;
+        foreach (var response in healthy.Take(3)) commands.Responses.Enqueue(response);
+        commands.Responses.Enqueue(ok with { Output = cordoned.ToJsonString() });
+        await Reject(() => engine.Healthy(dir, plan, nodes, ct));
+
+        commands.Calls.Clear();
+        Task Upgrade(Node target, string version) => engine.Upgrade(dir, target, version, nodes, ct);
+        await Reject(() => Upgrade(nodes[0], "latest"));
+        await Reject(() => Upgrade(nodes[4] with { Ip = "192.0.2.4,192.0.2.5" }, TalosEngine.Version));
+        await Reject(() => engine.Healthy(dir, plan, nodes[..4], ct));
+        Check(commands.Calls.Count == 0);
+
+        commands.Responses.Enqueue(ok);
+        await Upgrade(nodes[4], TalosEngine.Version);
+        var upgrade = commands.Calls.Single();
+        Check(upgrade[0] == "upgrade" && Flag(upgrade, "-e") == controls && Flag(upgrade, "-n") == "192.0.2.5" &&
+            Flag(upgrade, "--image") == $"factory.talos.dev/vmware-installer/{ImageFactory.Schematic}:{TalosEngine.Version}" &&
+            upgrade.Contains("--drain=true") && upgrade.Contains("--wait=true") && upgrade.Contains("--timeout=30m") &&
+            upgrade.Contains("--drain-timeout=5m"));
+        commands.Responses.Enqueue(failure);
+        await Reject(() => Upgrade(nodes[0], TalosEngine.Version));
+        Check(commands.Calls.Count == 2 && Flag(commands.Calls.Last(), "-n") == "192.0.2.1");
+        commands.Calls.Clear();
+        ITalosRollback rollback = (ITalosRollback)engine;
+        var boot = Guid.Parse("e6342eaa-f665-4386-a42d-c698b999e109");
+        var uid = Guid.Parse("bb2995eb-271a-42e8-8207-b950a61481e8");
+        commands.Responses.Enqueue(ok with { Output = """{"spec":{"schematicId":"unknown"}}""" });
+        await Reject(() => rollback.Boot(dir, nodes[4], nodes, ct));
+        commands.Responses.Enqueue(ok with { Output = JsonSerializer.Serialize(new { spec = new { schematicId = ImageFactory.Schematic } }) });
+        commands.Responses.Enqueue(ok with { Output = boot + "\n" });
+        Check(await rollback.Boot(dir, nodes[4], nodes, ct) == boot);
+        Check(commands.Calls.Last()[1] == "/proc/sys/kernel/random/boot_id");
+        var services = string.Join('\n', controls.Split(',').Select(ip => ip + " etcd Running OK 1h"));
+        commands.Responses.Enqueue(ok with { Output = services.Replace(" OK ", " Fail ") });
+        await Reject(() => rollback.CheckDrain(dir, plan, nodes[4], nodes, boot, true, ct));
+        var node = cordoned["items"]![4]!;
+        node["spec"]!["unschedulable"] = false;
+        node["metadata"]!["uid"] = uid;
+        node["metadata"]!["name"] = "worker";
+        node["status"]!["nodeInfo"] = new System.Text.Json.Nodes.JsonObject { ["bootID"] = boot };
+        node["status"]!["conditions"]![0]!["status"] = "False";
+        foreach (var recovery in new[] { false, true })
+        {
+            commands.Responses.Enqueue(ok with { Output = services });
+            commands.Responses.Enqueue(ok);
+            commands.Responses.Enqueue(ok with { Output = "ok" });
+            commands.Responses.Enqueue(ok with { Output = cordoned.ToJsonString() });
+            if (!recovery)
+            {
+                await Reject(() => rollback.CheckDrain(dir, plan, nodes[4], nodes, boot, false, ct));
+                continue;
+            }
+            var identity = await rollback.CheckDrain(dir, plan, nodes[4], nodes, boot, true, ct);
+            Check(identity.Name == "worker" && identity.Uid == uid.ToString());
+            commands.Responses.Enqueue(ok);
+            await rollback.Drain(dir, plan, identity, ct);
+            Check(commands.Calls.Last().Contains("--ignore-daemonsets") && !commands.Calls.Last().Contains("--delete-emptydir-data"));
+            commands.Responses.Enqueue(failure);
+            await Reject(() => rollback.Rollback(dir, nodes[4], nodes, ct));
+            Check(commands.Calls.Count(a => a[0] == "rollback") == 1 && Flag(commands.Calls.Last(), "-n") == "192.0.2.5");
+            node["spec"]!["unschedulable"] = true;
+            node["status"]!["conditions"]![0]!["status"] = "True";
+            foreach (var valid in new[] { false, true })
+            {
+                commands.Responses.Enqueue(ok);
+                commands.Responses.Enqueue(ok);
+                commands.Responses.Enqueue(ok with { Output = node.ToJsonString() });
+                if (!valid)
+                {
+                    await Reject(() => rollback.RestoreScheduling(dir, plan, nodes[4], identity with { Uid = "other" }, boot, ct));
+                    Check(!commands.Calls.Any(a => a.Contains("uncordon")));
+                    continue;
+                }
+                commands.Responses.Enqueue(ok);
+                await rollback.RestoreScheduling(dir, plan, nodes[4], identity, boot, ct);
+                Check(commands.Calls.Last().Contains("uncordon") && commands.Responses.Count == 0);
+            }
+        }
+        Console.WriteLine("PASS Talos version, health, upgrade, rollback, drain, identity and scheduling gates");
+    }
+
+    static string Flag(string[] args, string name) => args[Array.IndexOf(args, name) + 1];
+
+    static async Task Reject(Func<Task> operation)
+    {
+        try { await operation(); }
+        catch (SafeError e) when (!e.Message.Contains("sensitive-value")) { return; }
+        throw new Exception("Unsafe Talos operation accepted.");
+    }
+
+    static void Check(bool valid)
+    {
+        if (!valid) throw new Exception("Talos upgrade command contract violated.");
+    }
+}

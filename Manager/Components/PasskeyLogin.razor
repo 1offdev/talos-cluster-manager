@@ -1,0 +1,20 @@
+@inject PasskeyOrigin Origin
+@inject PasskeyStore Keys
+
+@if (available)
+{
+    <form method="post" data-passkey="login" class="stack">
+        <AntiforgeryToken />
+        <button type="submit" id="passkey-login" disabled>Sign in with a passkey</button>
+        <p role="status">Checking passkey support…</p>
+    </form>
+    <script type="module" src="@Assets["passkeys.js"]"></script>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private bool available;
+
+    protected override async Task OnInitializedAsync() =>
+        available = Origin.Allows(Context.Request) && await Keys.HasCredentials(Context.RequestAborted);
+}

@@ -1,0 +1,30 @@
+@{
+    var tools = Toolchain.Current;
+}
+@if (!tools.Ready)
+{
+    <div class="warning" role="alert">
+        <strong>Manager tools unavailable</strong>
+        <p>@tools.Problem Deployments and monitoring require the verified toolset.</p>
+        @if (tools.Bundled)
+        {
+            <p>Replace the manager image with a verified build and restart.</p>
+        }
+        else
+        {
+            <p>Stop the manager, run <code>dotnet run --project Manager -- --install-tools</code> from the source directory and restart.</p>
+        }
+    </div>
+}
+<details>
+    <summary>Manager tools · @(tools.Ready ? "Verified" : "Check required")</summary>
+    <p>@(tools.Bundled ? "Included in the image" : "Private installation") · @tools.Platform. Startup checks each required version and SHA-256 digest.</p>
+    @foreach (var pin in tools.Pins)
+    {
+        var verified = tools.Verified(pin.Name);
+        <div class="row">
+            <span>@pin.Name @pin.Version</span>
+            <span class="badge" data-status="@(verified ? "Ready" : "Unavailable")">@(verified ? "Verified" : "Unverified")</span>
+        </div>
+    }
+</details>

@@ -1,0 +1,154 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<div class="stack">
+    <div>
+        <h2>Find existing clusters</h2>
+        <p>Use Recovery when a cluster is missing from the manager or its configuration downloads are unreadable. Search checks the selected VM folder and its direct children without changing vCenter.</p>
+    </div>
+    <fieldset disabled="@busy" class="stack">
+        <ResourceField Title="Datacenter" Help="Limit discovery to this datacenter." Options="centers" Value="@dc" ValueChanged="LoadFolders" />
+        @if (dc != "")
+        {
+            <ResourceField Title="Search folder" Help="Choose the cluster folder or its parent." Options="folders" Value="@folder" ValueChanged="ChooseFolder" />
+        }
+        <div>
+            <button class="primary" type="button" disabled="@(folder == "")" @onclick="Scan">Search vCenter</button>
+        </div>
+    </fieldset>
+    @if (busy)
+    {
+        <p role="status">Reading vCenter inventory…</p>
+    }
+    @if (error != null)
+    {
+        <p class="error" role="alert">@error</p>
+        <button type="button" disabled="@busy" @onclick="Load">Reload inventory</button>
+    }
+    @if (found is { Length: 0 })
+    {
+        <p class="well" role="status">No manager-marked clusters found. Check your folder selection and inventory permissions.</p>
+    }
+    @foreach (var result in found ?? [])
+    {
+        var cluster = result.Cluster;
+        var p = cluster.Plan.Target().Placement;
+        <section class="well stack" @key="cluster.Key">
+            <div class="row">
+                <h3>@cluster.Plan.Name · @cluster.Nodes.Length machines</h3>
+                @if (result.JobId is int id)
+                {
+                    <button type="button" @onclick="() => Open.InvokeAsync(id)">Open deployment</button>
+                }
+            </div>
+            @if (result.JobId != null)
+            {
+                <p>Already in manager · @result.Vip</p>
+                @if (result.Repair)
+                {
+                    <p class="warning">A configuration download is missing or unreadable. Use your original talosconfig to restore both downloads.</p>
+                    <div><button type="button" @onclick="() => Selected.InvokeAsync(result)">Repair downloads</button></div>
+                }
+            }
+            @if (result.Conflict != null)
+            {
+                <p class="warning">@result.Conflict</p>
+            }
+            @if (result.JobId == null || result.Repair || cluster.Warning != null)
+            {
+                <p>Group @cluster.Key · @cluster.Plan.Folder?.Name</p>
+                <details>
+                    <summary>Placement IDs</summary>
+                    <dl class="identifier">
+                        <dt>Datacenter</dt><dd>@p.Datacenter</dd>
+                        <dt>VM folder</dt><dd>@p.Folder</dd>
+                        <dt>Compute</dt><dd>@p.Compute</dd>
+                        <dt>Resource pool</dt><dd>@p.Pool</dd>
+                        <dt>Datastore</dt><dd>@p.Datastore</dd>
+                        <dt>Network</dt><dd>@p.Network</dd>
+                    </dl>
+                </details>
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>Machine</th><th>Role</th><th>VM ID</th><th>Guest IP</th><th>MAC</th></tr></thead>
+                        <tbody>
+                            @foreach (var node in cluster.Nodes)
+                            {
+                                <tr>
+                                    <td>@node.Name</td><td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
+                                    <td>@node.Id</td><td>@(node.Ip ?? "Unknown")</td><td>@(node.Mac ?? "Unknown")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (cluster.Warning != null)
+                {
+                    <p class="warning">@cluster.Warning</p>
+                }
+                else if (result.JobId == null && result.Conflict == null)
+                {
+                    <div><button type="button" class="primary" @onclick="() => Selected.InvokeAsync(result)">Review import</button></div>
+                }
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback<RecoveryResult> Selected { get; set; }
+    [Parameter] public EventCallback<int> Open { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private Resource[] centers = [], folders = [];
+    private string dc = "", folder = "";
+    private bool busy;
+    private string? error;
+    private RecoveryResult[]? found;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private Task Load() => Run(async () =>
+    {
+        dc = folder = "";
+        centers = (await Service.Discover(new())).Datacenters;
+        if (centers.Length == 1) await ReadFolders(centers[0].Id);
+    });
+
+    private Task LoadFolders(string value) => Run(() => ReadFolders(value));
+
+    private async Task ReadFolders(string value)
+    {
+        dc = value;
+        folder = "";
+        folders = dc == "" ? [] : (await Service.Discover(new(Datacenter: dc))).Folders;
+        if (folders.Length == 1) folder = folders[0].Id;
+    }
+
+    private void ChooseFolder(string value)
+    {
+        folder = value;
+        found = null;
+        error = null;
+    }
+
+    private Task Scan() => Run(async () =>
+        found = await Service.SearchRecovery(new(Datacenter: dc, Folder: folder), stop.Token));
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        found = null;
+        error = null;
+        try { await action(); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception ex) { error = ex is SafeError ? ex.Message : "Unable to read VM inventory. Check the saved connection and permissions."; }
+        finally { busy = false; }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

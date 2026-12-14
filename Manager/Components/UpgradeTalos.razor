@@ -1,0 +1,200 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<section class="well stack">
+    <div class="row">
+        <h2>Talos OS</h2>
+        @if (Job.Status == "Complete" && Job.Plan.TalosVersion == TalosEngine.Version && (review == null || Match))
+        {
+            <span class="badge" data-status="Ready">✓ Up to date</span>
+        }
+    </div>
+    @if (Job.Plan.Upgrade is { } state)
+    {
+        var total = state.Rollback?.Source.Nodes.Length ?? Job.Nodes.Length;
+        <p>@(state.Rollback?.Source.To ?? Job.Plan.TalosVersion) → @state.Target · @state.Verified of @total nodes verified</p>
+        <progress aria-label="Verified nodes" value="@state.Verified" max="@total"></progress>
+        @if (state.Pending != null)
+        {
+            <p>Awaiting verification · @state.Pending</p>
+        }
+    }
+    @if (Job.Status is "Upgrade queued" or "Upgrading" or "Rollback queued" or "Rolling back")
+    {
+        <p>Closing this tab leaves the operation running. Stopping prevents further commands. A node may remain cordoned or reboot.</p>
+        <div><button type="button" disabled="@busy" @onclick="Stop">@(RollingBack ? "Stop rollback" : "Stop upgrade")</button></div>
+    }
+    else if (Job.Status is "Complete" or "Upgrade paused" or "Rollback paused")
+    {
+        @if (Job.Status == "Upgrade paused" && Job.Plan.Upgrade is { Verified: 0, Pending: null })
+        {
+            <div><button type="button" disabled="@busy" @onclick="Discard">Cancel unstarted upgrade</button></div>
+        }
+        @if (Job.Status == "Rollback paused" && Job.Plan.Upgrade is { Verified: 0, Pending: null, Rollback.Drained: null })
+        {
+            <div><button type="button" disabled="@busy" @onclick="Discard">Cancel unstarted rollback</button></div>
+        }
+        @if (Target == null && !RollingBack)
+        {
+            <p>No newer verified patch for @Job.Plan.TalosVersion in this manager release.</p>
+        }
+        else if (!RollingBack)
+        {
+            <p>Target @Target · Kubernetes stays at @Job.Plan.KubernetesVersion.</p>
+        }
+        @if (Candidate is { } candidate)
+        {
+            <p>Previous installation · @candidate.Source.From. Check the running versions and boot IDs to review rollback.</p>
+        }
+        <div><button type="button" disabled="@busy" @onclick="Check">@(checking ? "Checking nodes…" : "Check Talos versions")</button></div>
+        @if (review != null)
+        {
+            <details>
+                <summary>Running versions · @review.Versions.Count nodes · checked @checkedAt.ToString("HH:mm:ss") UTC</summary>
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>VM</th><th>Role</th><th>Running Talos</th></tr></thead>
+                        <tbody>
+                            @foreach (var node in Ordered)
+                            {
+                                <tr><td>@node.Name</td><td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td><td>@review.Versions.GetValueOrDefault(node.Name)</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+            @if (!RollingBack && !Match)
+            {
+                <p class="warning">Running versions differ from the expected checkpoint. Inspect the nodes and any staged upgrade before checking again.</p>
+            }
+            else if (!RollingBack && Target != null && !confirmRollback)
+            {
+                <p>Each VM drains and reboots individually. Talos, etcd and Kubernetes must be healthy before continuing. Check spare capacity, disruption budgets and storage quorum. Single replicas may go offline.</p>
+                <label><input id="upgrade-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
+                <div>
+                    <label for="upgrade-name">Type @Job.Name to confirm</label>
+                    <input id="upgrade-name" autocomplete="off" @bind="name" @bind:event="oninput" />
+                </div>
+                <div><button type="button" class="primary" disabled="@(busy || !backedUp || name != Job.Name)" @onclick="Start">
+                    @(Job.Status == "Complete" ? "Start rolling upgrade" : "Resume rolling upgrade")
+                </button></div>
+            }
+            @if (review.Blocked != null && (Candidate != null || Job.Status == "Upgrade paused"))
+            {
+                <p class="warning">Rollback unavailable. @review.Blocked</p>
+            }
+            else if (review.Blocked == null && Candidate is { } request)
+            {
+                @if (!confirmRollback)
+                {
+                    <div><button type="button" disabled="@busy" @onclick="ToggleRollback">Review rollback</button></div>
+                }
+                else
+                {
+                    <h3>Rollback to @request.Source.From</h3>
+                    <p>Only nodes changed by this upgrade are affected. Talos confirms the previous boot entry when it processes the request. A missing entry stops the rollout. Kubernetes, workloads and data stay at their current versions.</p>
+                    <p>Order · @string.Join(" → ", request.Order.Skip(RollingBack ? Job.Plan.Upgrade!.Verified : 0).Select(n => n.Name))</p>
+                    @if (request.Interrupted?.Pending != null)
+                    {
+                        <p class="warning">Recovery allows the most recently upgraded node to be NotReady. All other nodes, etcd and the API must respond normally.</p>
+                    }
+                    <p class="warning">The manager drains and reboots one VM at a time. Single replicas can go offline. A single control plane interrupts API access. A failed drain may leave a node cordoned.</p>
+                    <label><input id="rollback-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
+                    <label><input id="rollback-risk" type="checkbox" @bind="risk" /> I accept downtime and compatibility risks and confirm no other maintenance is in progress.</label>
+                    <div>
+                        <label for="rollback-name">Type @Job.Name to confirm rollback</label>
+                        <input id="rollback-name" autocomplete="off" @bind="name" @bind:event="oninput" />
+                    </div>
+                    <div class="actions">
+                        <button type="button" disabled="@busy" @onclick="ToggleRollback">Cancel</button>
+                        <button type="button" class="primary" disabled="@(busy || !risk || !backedUp || name != Job.Name)" @onclick="Rollback">
+                            @(RollingBack ? "Resume rolling rollback" : "Start rolling rollback")
+                        </button>
+                    </div>
+                }
+            }
+        }
+    }
+    @if (Job.Plan.TalosHistory is { Length: > 0 } history)
+    {
+        <details>
+            <summary>Version history</summary>
+            @foreach (var change in history.Reverse())
+            {
+                <p>@change.At.ToString("yyyy-MM-dd HH:mm:ss") UTC · @(change.Rollback ? "Rollback" : "Upgrade") · @change.From → @change.To · @change.Nodes.Length nodes</p>
+            }
+        </details>
+    }
+    @if (error != null) { <p role="alert" class="error">@error</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private string? Target => UpgradeIntent.Next(Job.Plan.TalosVersion);
+    private RollbackIntent? Candidate => RollbackIntent.Candidate(Job);
+    private bool RollingBack => Job.Plan.Upgrade?.Rollback != null;
+    private IEnumerable<Node> Ordered => Job.Nodes.OrderByDescending(n => n.Control);
+    private VersionReview? review;
+    private DateTime checkedAt;
+    private readonly CancellationTokenSource stop = new();
+    private string? error;
+    private string name = "";
+    private bool backedUp, busy, checking, risk, confirmRollback;
+    private bool Match => Ordered.Select((node, i) => review?.Versions.GetValueOrDefault(node.Name) ==
+        (i < (Job.Plan.Upgrade?.Verified ?? 0) || node.Name == Job.Plan.Upgrade?.Pending ? Target : Job.Plan.TalosVersion)).All(ok => ok);
+
+    private void ToggleRollback()
+    {
+        confirmRollback = !confirmRollback;
+        backedUp = risk = false;
+        name = "";
+    }
+
+    private Task Check() => Run(async () =>
+    {
+        checking = true;
+        review = null;
+        name = "";
+        backedUp = risk = confirmRollback = false;
+        review = await Service.InspectVersions(Job.Id, stop.Token);
+        checkedAt = DateTime.UtcNow;
+    });
+
+    private Task Start() => Run(async () =>
+    {
+        await Service.QueueUpgrade(Job, Target!, name, backedUp);
+        await Changed.InvokeAsync();
+    });
+
+    private Task Rollback() => Run(async () =>
+    {
+        await Service.QueueRollback(Job, name, backedUp, risk);
+        await Changed.InvokeAsync();
+    });
+
+    private Task Discard() => Run(async () =>
+    {
+        if (RollingBack) await Service.DiscardRollback(Job);
+        else await Service.DiscardUpgrade(Job);
+        await Changed.InvokeAsync();
+    });
+
+    private Task Stop() => Run(async () =>
+    {
+        await Service.Cancel(Job.Id);
+        await Changed.InvokeAsync();
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try { await action(); }
+        catch (Exception ex) { error = ex is SafeError ? ex.Message : "Could not verify the operation. Check connectivity, access and the latest cluster status."; }
+        finally { busy = checking = false; }
+    }
+
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

@@ -1,0 +1,60 @@
+@{
+    var host = Snapshot.Hosts?.Machines.FirstOrDefault(h => h.Machine == Machine.Name);
+    var kube = Snapshot.Machines?.FirstOrDefault(m => m.Machine == Machine.Name);
+    var services = Snapshot.Services?.Where(s => s.Machine == Machine.Name).OrderBy(s => s.Name).ToArray();
+    var pods = kube == null ? null : Snapshot.Pods?.Where(p => p.Node == kube.Node).ToArray();
+}
+<section class="well stack">
+    <div>
+        <h2>@Machine.Name</h2>
+        <p>@(Machine.Control ? "Control plane" : Machine.Group ?? "Worker") · @Machine.Id · @(Snapshot.Readiness?.NodeStatus(Machine) ?? "Unknown")</p>
+    </div>
+    <div class="pair">
+        <dl><dt>Last recorded address</dt><dd>@(Machine.Ip ?? "—") · @(Machine.Mac ?? "—")</dd></dl>
+        <dl><dt>Configured capacity</dt><dd>@Job.Plan.Cpu(Machine) vCPU · @Job.Plan.Ram(Machine) GiB RAM · @Job.Plan.DiskSize(Machine) GiB disk</dd></dl>
+        <dl><dt>ESXi host</dt><dd>@host?.Host @(host?.HostId ?? "Unknown")</dd></dl>
+        <dl><dt>Power and uptime</dt><dd>@(host?.Power ?? "—") · @(host?.UptimeSeconds is long seconds ? TimeSpan.FromSeconds(seconds).ToString("d'd 'hh'h 'mm'm'") : "—")</dd></dl>
+        <dl><dt>vCenter quick stats</dt><dd>@(host?.CpuMhz?.ToString() ?? "—") MHz · @(host?.ActiveMemoryMb?.ToString() ?? "—") MiB active RAM</dd></dl>
+        <dl><dt>Storage committed</dt><dd>@(host?.CommittedBytes is long bytes ? $"{bytes / 1073741824d:0.##} GiB" : "—")</dd></dl>
+        <dl><dt>Kubernetes node</dt><dd>@(kube?.Node ?? "Unmatched") @(kube?.Cordoned == true ? "· Cordoned" : "")</dd></dl>
+        <dl><dt>Region / zone</dt><dd>@(kube?.Region ?? "—") / @(kube?.Zone ?? "—")</dd></dl>
+        <dl><dt>Operating system / kubelet</dt><dd>@(kube?.OperatingSystem ?? "—") @kube?.Architecture / @(kube?.Version ?? "—")</dd></dl>
+        <dl><dt>Pods ready</dt><dd>@(pods == null ? "Unknown" : $"{pods.Count(p => p.Ready)} / {pods.Length}")</dd></dl>
+    </div>
+    @if (kube is { Pressures.Length: > 0 })
+    {
+        <p class="warning">@string.Join(", ", kube.Pressures)</p>
+    }
+    @if (host == null)
+    {
+        <p class="warning">VM information unavailable. Check identity, placement and vCenter connectivity.</p>
+    }
+    <CounterTrends Sample="Snapshot" Nodes="@(new[] { Machine })" />
+    <details>
+        <summary>Talos services</summary>
+        @if (services is not { Length: > 0 })
+        {
+            <p class="warning">No service states available.</p>
+        }
+        else
+        {
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Service</th><th>State</th><th>Health</th></tr></thead>
+                    <tbody>
+                        @foreach (var service in services)
+                        {
+                            <tr><td>@service.Name</td><td>@service.State</td><td class="@(service.Health == "Fail" ? "warning" : "")">@service.Health</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </details>
+    <ServiceLogs Id="Job.Id" Machine="Machine" @key="Machine.Name" />
+</section>
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    [Parameter, EditorRequired] public Node Machine { get; set; } = null!;
+    [Parameter, EditorRequired] public ClusterObservation Snapshot { get; set; } = null!;
+}

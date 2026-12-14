@@ -1,0 +1,51 @@
+<details class="account-guide">
+    <summary>Set up a limited vCenter account</summary>
+    <div class="stack">
+        <p>Use an administrator in the vSphere Client for this one-time setup. Enter only the service account in this form.</p>
+        <h3>1. Reserve a VM folder</h3>
+        <p>Under <strong>VMs and Templates</strong>, right-click the datacenter and choose <strong>New Folder → New VM and Template Folder</strong>. Name it <strong>Talos Managed</strong>. Keep this folder and its subfolders exclusive to this manager.</p>
+        <p class="warning">vCenter grants rights by inventory location. The account could delete any VM that inherits its role, including a VM moved into this folder later. It can also read sensitive VM configuration. Keep unrelated workloads outside this tree.</p>
+
+        <PlacementGuide />
+        <h3>2. Create a service account</h3>
+        <p>Open <strong>Administration → Single Sign On → Users and Groups → Users</strong>. Choose your local SSO domain, select <strong>Add</strong> and create <strong>svc-talos-manager</strong> with a unique password. Alternatively use a dedicated directory account. Leave it out of administrative groups.</p>
+
+        <h3>3. Create scoped roles</h3>
+        <p>In <strong>Administration → Access Control → Roles</strong>, create each custom role below. Start with an empty role. Privilege IDs are shown for reference because labels vary by vSphere release.</p>
+        <dl>
+            <dt>Talos Cluster Manager · VMs</dt>
+            <dd>Assign on <strong>Talos Managed</strong> only. Enable propagation to child objects.</dd>
+            <dd>Folder creation, appliance import, new virtual disks, VM creation and removal, power on and off, hardware sizing, annotations and advanced configuration.</dd>
+            <dd><code>Folder.Create<br />
+                VApp.Import<br />
+                VirtualMachine.Config.AddNewDisk<br />
+                VirtualMachine.Inventory.Create<br />
+                VirtualMachine.Inventory.Delete<br />
+                VirtualMachine.Interact.PowerOn<br />
+                VirtualMachine.Interact.PowerOff<br />
+                VirtualMachine.Config.CPUCount<br />
+                VirtualMachine.Config.Memory<br />
+                VirtualMachine.Config.DiskExtend<br />
+                VirtualMachine.Config.Annotation<br />
+                VirtualMachine.Config.AdvancedConfig</code></dd>
+            <dt>Talos Cluster Manager · Compute</dt>
+            <dd>On the target resource pool only, allow assigning a VM and importing an appliance. Leave propagation off for existing pools. For optional child pools, grant Resource.CreatePool on a dedicated parent and propagate Resource.AssignVMToPool and VApp.Import to its children.</dd>
+            <dd><code>Resource.AssignVMToPool<br />VApp.Import</code></dd>
+            <dt>Talos Cluster Manager · Storage</dt>
+            <dd>On the target datastore only, allow space allocation. Leave propagation off.</dd>
+            <dd><code>Datastore.AllocateSpace</code></dd>
+            <dt>Talos Cluster Manager · Network</dt>
+            <dd>On the target network or distributed port group only, allow network assignment. Leave propagation off.</dd>
+            <dd><code>Network.Assign</code></dd>
+        </dl>
+
+        <p>Appliance import needs <code>VApp.Import</code> on both the VM folder and resource pool. These roles cover the default VMware OVA workflow. Additional storage policies or encryption can require other privileges.</p>
+        <h3>4. Assign and verify</h3>
+        <p>On each listed object, open <strong>Permissions → Add</strong>, select the account, assign its role and set propagation as indicated. Never assign the VM role at the vCenter, datacenter or compute cluster level.</p>
+        <p>Optional DRS separation needs <code>Host.Inventory.EditCluster</code> on the compute cluster. This grants broad cluster configuration rights. Leave separation off to keep the account limited to managed resources.</p>
+        <p>Use the built-in <strong>Read-only</strong> role without propagation where needed for inventory ancestors, datacenter, VM root folder, compute cluster, eligible hosts and distributed switch. Preserve the custom role on each target. The account needs visibility of tasks, effective roles and all children of the managed folder for accurate occupancy checks.</p>
+        <p>Sign in to vSphere as the service account. Check effective permissions on a VM outside the managed folder and confirm that removal and power controls are unavailable. Do not test by deleting a VM.</p>
+        <p>Here, enter the full username (for example, <code>svc-talos-manager@@sso.example.com</code>), test the connection, then select <strong>Talos Managed</strong> or its environment subfolder as the parent VM folder. Run preflight to check placement privileges. Teardown checks removal and power privileges on each target VM separately.</p>
+        <p>For an additional application restriction, set <code>TALOS_MANAGER_VM_ROOT</code> to the parent folder ID shown in Placement, such as <code>Folder:group-v42</code>, before starting the manager. This also blocks teardown outside that parent.</p>
+    </div>
+</details>

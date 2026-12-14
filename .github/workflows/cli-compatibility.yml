@@ -1,0 +1,47 @@
+name: Manager compatibility
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+permissions:
+  contents: read
+jobs:
+  contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Test approved tools
+        run: python3 Checks/cli_compatibility.py
+      - name: Test stable candidates without promotion
+        if: github.event_name != 'pull_request'
+        run: python3 Checks/cli_compatibility.py --latest
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify Compose deployment on a fresh hosted runner
+        run: |
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 90
+          curl --fail --silent http://127.0.0.1:5080/healthz
+          docker compose exec -T manager dotnet Manager.dll --check-tools
+          docker compose exec -T manager test -s /state/data/setup-token
+          docker compose restart --timeout 60
+          docker compose up --wait --wait-timeout 90
+          curl --fail --silent http://127.0.0.1:5080/login | grep -q 'Set up administrator'
+      - if: always()
+        run: docker compose stop

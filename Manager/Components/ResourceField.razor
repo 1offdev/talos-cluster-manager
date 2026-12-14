@@ -1,0 +1,45 @@
+<div>
+    @if (Options.Length > 1 && !Review)
+    {
+        <FieldTitle For="@Id" Title="@Title">@Help</FieldTitle>
+        <div class="select">
+            <select required id="@Id" name="@Id" value="@Value" @onchange="Handle">
+                <option value="">Select @Title.ToLowerInvariant()</option>
+                @foreach (var item in Options)
+                {
+                    <option @key="item.Id" value="@item.Id">@item.Name · @item.Id</option>
+                }
+            </select>
+            <Icon Name="chevron-down" />
+        </div>
+    }
+    else
+    {
+        <dl>
+            <dt><FieldTitle Title="@Title">@Help</FieldTitle></dt>
+            <dd>
+                @if (Options.FirstOrDefault(item => item.Id == Value) is { } option)
+                {
+                    @option.Name
+                    <details class="resource-id"><summary>Inventory ID</summary><span class="identifier">@option.Id</span></details>
+                }
+                else
+                {
+                    <span class="warning">No suitable resources found</span>
+                }
+            </dd>
+        </dl>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Help { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public Resource[] Options { get; set; } = [];
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool Review { get; set; }
+    private string Id => Title.Replace(' ', '-').ToLowerInvariant();
+
+    private Task Handle(ChangeEventArgs args) => ValueChanged.InvokeAsync(args.Value?.ToString() ?? "");
+}

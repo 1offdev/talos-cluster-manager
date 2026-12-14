@@ -1,0 +1,224 @@
+@inject ConsoleService Service
+
+<div class="stack">
+    <div role="status">
+        <div class="row">
+            <StepTitle>@Job.Plan.Name</StepTitle>
+            <span class="badge" data-status="@Job.Status">@Job.Status</span>
+        </div>
+        @if (Job.Status != "Complete")
+        {
+            <p>@Job.Step</p>
+        }
+        @if (Job.Plan.Imported) { <p>Imported for monitoring · Teardown disabled</p> }
+        else { <p>Recorded versions · Talos @Job.Plan.TalosVersion · Kubernetes @Job.Plan.KubernetesVersion</p> }
+        @if (Job.Plan.Profile != null) { <p>Environment · @Job.Plan.Profile</p> }
+        @if (Job.Plan.Labels != null) { <p>Labels · @Job.Plan.Labels</p> }
+        @if (Job.Plan.GatewayVip != null) { <p>Gateway reservation · @Job.Plan.GatewayVip</p> }
+        @if (Job.Plan.F5Vip != null) { <p>F5 reservation · @Job.Plan.F5Vip</p> }
+        <p>Resource pool · @Job.Plan.Placement.Pool @Job.Plan.NewPool?.Name</p>
+        @if (Job.Plan.Folder is { } folder)
+        {
+            <p>VM folder · @folder.Name @folder.Id</p>
+        }
+        <p>@(Job.Status == "Destroyed" ? "Former VIP" : "VIP") @Job.Plan.Vip · Updated @Job.Updated.ToString("yyyy-MM-dd HH:mm:ss") UTC</p>
+    </div>
+    @if (Job.Error is not null)
+    {
+        <div class="error" role="alert">@Job.Error</div>
+    }
+    @if (actionError is not null)
+    {
+        <div class="error" role="alert">@actionError</div>
+    }
+    @if (Job.Status == "Complete")
+    {
+        <section class="readiness">
+            <FieldTitle Title="Kubernetes readiness">The manager checks the API at the reserved VIP and matches node roles and internal IPs to the original VMs. Ready means the kubelet reports a healthy node. Workload health and etcd quorum require separate checks.</FieldTitle>
+            @if (Sample == null)
+            {
+                <p>Checking Kubernetes…</p>
+            }
+            else
+            {
+                <div class="row">
+                    <span class="badge" data-status="@(Sample.Stale ? "Stale" : Sample.Api)">API @(Sample.Stale ? "Stale" : Sample.Api)</span>
+                    @if (!Sample.Stale && Sample.Reported != null)
+                    {
+                        <strong>@Sample.Ready / @Job.Nodes.Length nodes ready</strong>
+                    }
+                    <span>Checked @Sample.Checked.ToString("HH:mm:ss") UTC</span>
+                </div>
+                @if (Sample.Stale || Sample.Reported == null)
+                {
+                    <p class="warning">Node readiness unknown. Check VIP reachability, kubectl and the stored kubeconfig. The manager will retry automatically.</p>
+                }
+                else if (Sample.Reported != Job.Nodes.Length)
+                {
+                    <p class="warning">Kubernetes reports @Sample.Reported nodes. This deployment expects @Job.Nodes.Length.</p>
+                }
+                else if (Sample.Ready != Job.Nodes.Length)
+                {
+                    <p class="warning">One or more nodes need attention. Review readiness and recorded IPs in the machine list below.</p>
+                }
+            }
+            <Utilization Plan="Job.Plan" Sample="Sample" />
+            <p>Checks run about every 15 seconds while the dashboard is open.</p>
+        </section>
+    }
+    @if (Job.HasKubeconfig || Job.HasTalosconfig)
+    {
+        <div class="actions">
+            @if (Job.HasKubeconfig)
+            {
+                <a class="button" href="@($"/download/{Job.Id}/kubeconfig")" download><Icon Name="arrow-down-tray" /> kubeconfig</a>
+            }
+            @if (Job.HasTalosconfig)
+            {
+                <a class="button" href="@($"/download/{Job.Id}/talosconfig")" download><Icon Name="arrow-down-tray" /> talosconfig</a>
+            }
+        </div>
+    }
+    @if (Job.Status == "Complete")
+    {
+        <p>Use kubeconfig with kubectl and talosconfig with talosctl. Keep both files private.</p>
+    }
+    @if (!Job.Plan.Imported && (Job.Status == "Complete" || Job.Plan.Upgrade != null))
+    {
+        <UpgradeTalos @key="(Job.Id, Job.Updated)" Job="Job" Changed="Changed" />
+    }
+    else if (Job.Status is "Paused" or "Cancelled")
+    {
+        <p>Existing VMs are retained. Resolve any reported issues before retrying. The worker checks the existing deployment first.</p>
+        <div><button class="primary" type="button" disabled="@busy" @onclick="() => Change(true)">Retry deployment</button></div>
+    }
+    else if (Job.Status == "Cancelling")
+    {
+        <p>Stopping further work. VMs already created will remain in vCenter.</p>
+    }
+    else if (Job.Status is "Teardown queued" or "Destroying")
+    {
+        <div><button type="button" disabled="@busy" @onclick="() => Change(false)">Stop teardown</button></div>
+        <p>Stopping prevents further deletions. An in-flight task may finish.</p>
+    }
+    else if (Job.Status == "Stopping teardown")
+    {
+        <p>Stopping teardown…</p>
+    }
+    else if (Job.Status == "Destroyed")
+    {
+        <p>The VM folder and external storage were retained. Cluster credentials were removed from this record.</p>
+    }
+    else if (Job.Status == "Teardown paused")
+    {
+        <p>Review the remaining VMs before resuming teardown.</p>
+    }
+    else if (Job.Status is "Queued" or "Running" && confirm)
+    {
+        <div class="well stack">
+            <p>Stop this deployment? In-flight tasks may finish in vCenter. Created VMs will remain in place.</p>
+            <div class="actions">
+                <button type="button" disabled="@busy" @onclick="() => confirm = false">Keep running</button>
+                <button type="button" disabled="@busy" @onclick="() => Change(false)">Confirm cancellation</button>
+            </div>
+        </div>
+    }
+    else if (Job.Status is "Queued" or "Running")
+    {
+        <div><button type="button" @onclick="() => confirm = true">Cancel deployment</button></div>
+    }
+    <section>
+        <h2>Virtual machines</h2>
+        <p>@(Job.Status == "Destroyed" ? "Historical addresses only. The removed VMs no longer reserve these IPs in the manager." : "Last known DHCP addresses. Check Activity for address changes.")</p>
+        <div class="scroll">
+            <table>
+                <thead><tr><th>Name</th><th>Role</th><th>Node IP</th><th>MAC</th><th>@(Job.Status == "Complete" ? "Readiness" : "Last checkpoint")</th><th>VM ID</th></tr></thead>
+                <tbody>
+                    @foreach (var node in Job.Nodes)
+                    {
+                        <tr @key="node.Name">
+                            <td>@node.Name @(node.Removed ? "· Removed" : node.Removing ? "· Removal unconfirmed" : "")</td>
+                            <td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
+                            <td>@(node.Ip ?? "—")
+                                @if (node.PreviousIp != null) { <p>Was @node.PreviousIp</p> }
+                            </td>
+                            <td>@(node.Mac ?? "—")</td>
+                            <td>
+                                @if (Job.Status == "Complete")
+                                {
+                                    var status = Sample?.NodeStatus(node) ?? "Checking";
+                                    <span class="badge" data-status="@status">@status</span>
+                                }
+                                else
+                                {
+                                    @(node.Removed ? "Removed" : node.Removing ? "Unconfirmed" : node.Ip != null ? "IP recorded" : node.Id != null ? "VM recorded" : "—")
+                                }
+                            </td>
+                            <td>
+                                @(node.Id ?? (Job.Importing == node.Name ? "Unconfirmed" : "—"))
+                                @if (node.Id != null)
+                                {
+                                    <CopyValue Value="@node.Id" Label="@($"VM ID for {node.Name}")" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+    @if (Job.Status == "Complete")
+    {
+        <Observability Job="Job" @key="Job.Id" />
+    }
+    @if (Job.CanDestroy)
+    {
+        <DestroyCluster @key="Job.Updated" Job="Job" Changed="Changed" />
+    }
+    <section>
+        <h2>Activity</h2>
+        @if (Job.History.Length == 0)
+        {
+            <p>No steps recorded yet.</p>
+        }
+        else
+        {
+            <ol class="events" role="list">
+                @foreach (var item in Job.History.Reverse())
+                {
+                    <li>@item</li>
+                }
+            </ol>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    [Parameter] public Readiness? Sample { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private bool confirm, busy;
+    private string? actionError;
+
+    private async Task Change(bool retry)
+    {
+        if (busy) return;
+        busy = true;
+        actionError = null;
+        try
+        {
+            if (retry) await Service.Retry(Job.Id);
+            else await Service.Cancel(Job.Id);
+            await Changed.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            actionError = ex is SafeError ? ex.Message : "Could not confirm the change. Check deployment status before retrying.";
+        }
+        finally
+        {
+            confirm = false;
+            busy = false;
+        }
+    }
+}

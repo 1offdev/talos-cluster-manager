@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <link rel="icon" href="@Assets["brand.svg"]" type="image/svg+xml" />
+    <link rel="preload" href="@Assets["InterVariable.woff2"]" as="font" type="font/woff2" crossorigin />
+    <script src="@Assets["appearance.js"]"></script>
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <ImportMap />
+    <HeadOutlet />
+</head>
+<body>
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="route">
+            <AuthorizeRouteView RouteData="route">
+                <NotAuthorized><a href="/login">Sign in to continue</a></NotAuthorized>
+            </AuthorizeRouteView>
+        </Found>
+    </Router>
+    <aside id="components-reconnect-modal" role="alert" class="components-reconnect-hide">
+        Connection interrupted. <a href="/" data-enhance-nav="false">Reload</a> to get the latest status.
+        Background jobs continue independently.
+    </aside>
+    <aside id="blazor-error-ui" role="alert">
+        The session ended. <a href="/" data-enhance-nav="false">Reload the manager</a> to continue.
+    </aside>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+</html>

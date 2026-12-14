@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Checks/Checks.csproj" />
+  <Project Path="Manager/Manager.csproj" />
+  <Project Path="VmwareChecks/VmwareChecks.csproj" />
+</Solution>

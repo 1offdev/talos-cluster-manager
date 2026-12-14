@@ -1,0 +1,65 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject ConsoleService Service
+
+<PageTitle>@(setup ? "Administrator setup" : "Sign in") · Talos Cluster Manager</PageTitle>
+<main class="access">
+    <div class="entry">
+        <Brand />
+        <form class="stack" action="/session" method="post">
+            <AntiforgeryToken />
+            <h1>@(setup ? "Set up administrator" : "Sign in")</h1>
+            @if (Error is not null)
+            {
+                <div class="error" role="alert">
+                    @(Error == "sso" ? "SSO failed. Check the provider, callback and approved administrator identity." : setup ? "Setup failed. Check the token and make sure the passwords match." : "Sign-in failed. Check your password and try again.")
+                </div>
+            }
+            @if (setup)
+            {
+                <div>
+                    <label for="token">Setup token</label>
+                    <input id="token" name="token" type="password" autocomplete="off" required aria-describedby="token-help token-command" />
+                    <p id="token-help">To read the one-time token, open a second terminal in the same environment where you started the app.</p>
+                    @if (Environment.GetEnvironmentVariable("TALOS_MANAGER_HOME") is null)
+                    {
+                        <code id="token-command">cat ~/.local/share/talos-manager/setup-token</code>
+                    }
+                    else
+                    {
+                        <code id="token-command">cat "${TALOS_MANAGER_HOME:?}/setup-token"</code>
+                    }
+                </div>
+            }
+            <div>
+                <label for="password">Administrator password</label>
+                <input id="password" name="password" type="password" autocomplete="@(setup ? "new-password" : "current-password")" required minlength="14" />
+                @if (setup)
+                {
+                    <p>Use at least 14 characters.</p>
+                }
+            </div>
+            @if (setup)
+            {
+                <div>
+                    <label for="confirm">Confirm password</label>
+                    <input id="confirm" name="confirm" type="password" required minlength="14" autocomplete="new-password" />
+                </div>
+            }
+            <button class="primary" type="submit">@(setup ? "Create administrator" : "Sign in")</button>
+        </form>
+        @if (!setup)
+        {
+            <PasskeyLogin />
+            <SsoLogin />
+        }
+        <Appearance />
+    </div>
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    private bool setup;
+
+    protected override async Task OnInitializedAsync() => setup = !await Service.Configured();
+}

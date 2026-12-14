@@ -1,0 +1,14 @@
+@if (Job.Status == "Complete" && !Machine.Removed && !Machine.Removing)
+{
+    <ObservationFeed Id="Job.Id" @key="Job.Id" Context="snapshot">
+        <MachineReport Job="Job" Machine="Machine" @key="Machine.Name" Snapshot="snapshot" />
+    </ObservationFeed>
+}
+else
+{
+    <p>Live diagnostics require a completed deployment and an active machine.</p>
+}
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    [Parameter, EditorRequired] public Node Machine { get; set; } = null!;
+}

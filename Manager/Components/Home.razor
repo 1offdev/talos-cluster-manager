@@ -1,0 +1,21 @@
+@page "/"
+@attribute [Authorize]
+
+<PageTitle>Deployments · Talos Cluster Manager</PageTitle>
+<header>
+    <div class="container row">
+        <Brand />
+        <div class="actions">
+            <Appearance />
+            <a href="/security" data-enhance-nav="false">Security</a>
+            <form method="post" action="/logout">
+                <AntiforgeryToken />
+                <button type="submit">Sign out</button>
+            </form>
+        </div>
+    </div>
+</header>
+<main class="container workspace">
+    <Dashboard @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <noscript>Enable JavaScript to manage deployments.</noscript>
+</main>

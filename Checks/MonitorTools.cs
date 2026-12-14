@@ -1,0 +1,38 @@
+using Manager;
+using System.Text.Json;
+
+sealed class MonitorTools : ITools
+{
+    public bool Unavailable;
+    public int Requests;
+
+    public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
+        string? cwd = null, int seconds = 120, string? input = null)
+    {
+        if (tool != "kubectl" || args[^2] != "get" || !args.Contains("--server") ||
+            args[^1] is not ("--raw=/readyz" or "--raw=/api/v1/nodes" or "--raw=/apis/metrics.k8s.io/v1beta1/nodes") ||
+            File.ReadAllText(Path.Combine(cwd!, "kubeconfig")) != "sensitive-value")
+            throw new Exception("Unexpected probe");
+        Requests++;
+        if (Unavailable) return Task.FromResult(new Result(1, "", "sensitive-value"));
+        if (args[^1] == "--raw=/readyz") return Task.FromResult(new Result(0, "ok", ""));
+        if (args[^1].StartsWith("--raw=/apis/metrics"))
+            return Task.FromResult(new Result(0, JsonSerializer.Serialize(new
+            {
+                items = Enumerable.Range(1, 5).Select(i => new { metadata = new { name = "node" + i }, usage = new { cpu = "500m", memory = "1048576Ki" } })
+            }), ""));
+        var output = JsonSerializer.Serialize(new
+        {
+            items = Enumerable.Range(1, 5).Select(i => new
+            {
+                metadata = new { name = "node" + i, labels = i <= 3 ? new Dictionary<string, string> { ["node-role.kubernetes.io/control-plane"] = "" } : new() },
+                status = new
+                {
+                    addresses = new[] { new { type = "InternalIP", address = $"192.0.2.{i}" } },
+                    conditions = new[] { new { type = "Ready", status = i == 5 && Requests == 2 ? "False" : "True" } }
+                }
+            })
+        });
+        return Task.FromResult(new Result(0, output, ""));
+    }
+}

@@ -1,0 +1,74 @@
+@{
+    var start = DateTimeOffset.UtcNow.AddHours(-hours).ToUnixTimeSeconds() / 300;
+    var machines = Nodes.Select(n => n.Name).ToHashSet();
+    var series = Sample.History?.Where(s => machines.Contains(s.Machine) && s.At / 300 >= start)
+        .GroupBy(s => s.At / 300).Where(g => g.Count() == machines.Count).OrderBy(g => g.Key).ToArray();
+    var end = start + hours * 12;
+}
+<div class="stack">
+    <div class="row">
+        <strong>vCenter performance</strong>
+        <div class="select">
+            <select aria-label="History period in hours" @bind="hours">
+                <option value="1">Last hour</option>
+                <option value="6">Last 6 hours</option>
+                <option value="24">Last 24 hours</option>
+            </select>
+            <Icon Name="chevron-down" />
+        </div>
+    </div>
+    @if (series is not { Length: > 0 })
+    {
+        <p class="warning">No complete history for this period. Check VM identity and vCenter performance counter access. Kubernetes Metrics Server is optional.</p>
+    }
+    else
+    {
+        @if (series[^1].Max(s => s.Time) < DateTime.UtcNow.AddMinutes(-2))
+        {
+            <p class="warning">Historical values only. Last sample @series[^1].Max(s => s.Time).ToString("MM-dd HH:mm:ss") UTC.</p>
+        }
+        <div class="pair">
+            @foreach (var metric in Metrics)
+            {
+                var points = series.Select(g => (Bucket: g.Key, Value: Aggregate(g, metric.Get, metric.Percent))).ToArray();
+                var maximum = Math.Max(metric.Percent ? 100d : 1d, points.Max(p => p.Value) ?? 0);
+                var latest = points.Last().Value;
+                <div>
+                    <div class="row"><strong>@metric.Name</strong><span>@(latest?.ToString("0.##") ?? "—") @metric.Unit</span></div>
+                    <svg viewBox="0 0 300 68" width="100%" role="img" aria-label="@($"{metric.Name} history for {hours} hours. Chart maximum {maximum:0.##} {metric.Unit}")">
+                        <rect x="0" y="0" width="300" height="68" fill="var(--canvas)" />
+                        @foreach (var point in points)
+                        {
+                            if (point.Value is not double value) continue;
+                            var width = 300d / (end - start + 1);
+                            var height = Math.Max(.8, 64d * value / maximum);
+                            var time = DateTimeOffset.FromUnixTimeSeconds(point.Bucket * 300);
+                            <rect x="@Number((point.Bucket - start) * width)" y="@Number(67 - height)" width="@Number(width * .9)" height="@Number(height)" fill="var(--link)">
+                                <title>@time.ToString("MM-dd HH:mm") UTC · @value.ToString("0.##") @metric.Unit</title>
+                            </rect>
+                        }
+                    </svg>
+                    <div class="row"><span>@DateTimeOffset.FromUnixTimeSeconds(start * 300).ToString("HH:mm") UTC</span><span>Max scale @maximum.ToString("0.##")</span></div>
+                </div>
+            }
+        </div>
+        <p>Five-minute averages through @series[^1].Max(s => s.Time).ToString("MM-dd HH:mm:ss") UTC. Gaps indicate missing samples. @(Nodes.Length > 1 ? "CPU and memory are mean VM percentages. Throughput sums all VMs." : "")</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ClusterObservation Sample { get; set; } = null!;
+    [Parameter, EditorRequired] public Node[] Nodes { get; set; } = [];
+    private int hours = 1;
+    private static readonly (string Name, string Unit, bool Percent, Func<PerformancePoint,double?> Get)[] Metrics = [
+        ("CPU", "%", true, p => p.Cpu), ("Memory", "%", true, p => p.Memory),
+        ("Disk I/O", "KB/s", false, p => p.Disk), ("Network", "KB/s", false, p => p.Network)
+    ];
+    private static double? Aggregate(IEnumerable<PerformancePoint> group, Func<PerformancePoint,double?> select, bool percent)
+    {
+        var values = group.Select(select).ToArray();
+        if (values.Any(v => v == null)) return null;
+        return percent ? values.Average() : values.Sum();
+    }
+    private static string Number(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+}

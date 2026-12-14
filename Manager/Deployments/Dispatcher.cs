@@ -1,0 +1,264 @@
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
+
+namespace Manager;
+
+// A process lock on the data directory guarantees a single executor.
+// Write intent before issuing non-repeatable calls, including after a restart.
+public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store> factory, Vault vault, IVmware vm, ITalos talos,
+    ILogger<Dispatcher> logger) : BackgroundService
+{
+    readonly object gate = new();
+    (int Id, CancellationTokenSource Source)? active;
+
+    public async Task Cancel(Store db, int id)
+    {
+        var count = await db.Jobs.Where(j => j.Id == id && (j.Status == "Queued" || j.Status == "Running"))
+            .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Cancelling").SetProperty(j => j.Updated, DateTime.UtcNow));
+        if (count == 0)
+            count = await db.Jobs.Where(j => j.Id == id && (j.Status == "Teardown queued" || j.Status == "Destroying"))
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Stopping teardown").SetProperty(j => j.Updated, DateTime.UtcNow));
+        if (count == 0)
+            count = await db.Jobs.Where(j => j.Id == id && (j.Status == "Upgrade queued" || j.Status == "Upgrading"))
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Stopping upgrade").SetProperty(j => j.Updated, DateTime.UtcNow));
+        if (count == 0)
+            count = await db.Jobs.Where(j => j.Id == id && (j.Status == "Rollback queued" || j.Status == "Rolling back"))
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Stopping rollback").SetProperty(j => j.Updated, DateTime.UtcNow));
+        if (count == 0) throw new SafeError("Deployment is no longer running.");
+        lock (gate) if (active is { } run && run.Id == id) run.Source.Cancel();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (await Next(stoppingToken)) continue;
+            }
+            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError("Worker could not persist status ({Type}). Retrying after delay.", e.GetType().Name);
+            }
+            await Task.Delay(2000, stoppingToken);
+        }
+    }
+
+    public async Task<bool> Next(CancellationToken stop)
+    {
+        await using var db = await factory.CreateDbContextAsync(stop);
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var job = await db.Jobs.Where(j => j.Status == "Queued" || j.Status == "Running" || j.Status == "Cancelling" ||
+                j.Status == "Upgrade queued" || j.Status == "Upgrading" || j.Status == "Stopping upgrade" ||
+                j.Status == "Rollback queued" || j.Status == "Rolling back" || j.Status == "Stopping rollback" ||
+                j.Status == "Teardown queued" || j.Status == "Destroying" || j.Status == "Stopping teardown")
+            .OrderByDescending(j => j.Status == "Cancelling").ThenBy(j => j.Id).FirstOrDefaultAsync(stop);
+        if (job == null) return false;
+        if (job.Status == "Cancelling")
+        {
+            job.Status = "Cancelled";
+            job.Record("Cancelled. Retain listed VMs and check vCenter for pending tasks." + Recovery(job));
+            await db.SaveChangesAsync();
+            return true;
+        }
+
+        var rollback = job.Status is "Rollback queued" or "Rolling back" or "Stopping rollback";
+        var upgrade = rollback || job.Status is "Upgrade queued" or "Upgrading" or "Stopping upgrade";
+        var teardown = job.Status is "Teardown queued" or "Destroying" or "Stopping teardown";
+        lock (gate) active = (job.Id, run);
+        try
+        {
+            if (upgrade)
+            {
+                await Rollout(db, job, run.Token);
+                return true;
+            }
+            if (teardown)
+            {
+                await Teardown(db, job, run.Token);
+                return true;
+            }
+            if (job.Status == "Running" && job.Plan.NewPool is { Creating: true })
+                throw new SafeError("The worker stopped during resource pool creation.");
+            job.Status = "Running";
+            job.Record(job.History.Length > 0
+                ? "Rechecking deployment after " + job.Step
+                : "Started reconciliation");
+            await db.SaveChangesAsync(stop);
+            await Execute(db, job, run.Token);
+            job.Status = "Complete";
+            job.Record("Passed · " + job.Step);
+            job.Step = "Cluster ready";
+            job.Record(job.Step);
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException) { /* Durable cancellation takes precedence. */ }
+        catch (OperationCanceledException) when (run.IsCancellationRequested) { /* Recover from journal. */ }
+        catch (Exception e)
+        {
+            job.Status = rollback ? "Rollback paused" : upgrade ? "Upgrade paused" : teardown ? "Teardown paused" : "Paused";
+            var reason = e is SafeError ? e.Message : "Step failed. Check tool installation, connectivity and remote task state before retrying.";
+            job.Error = reason + (upgrade ? UpgradeRecovery(job) : teardown ? " Check the VM list and Recent Tasks before confirming teardown again." : Recovery(job));
+            job.Record("Paused during " + job.Step + " · " + job.Error);
+            await db.SaveChangesAsync();
+        }
+        finally { lock (gate) active = null; }
+        return true;
+    }
+
+    static string Recovery(Job job) => job.Plan.NewPool is { Creating: true } pool
+        ? $" Inspect Recent Tasks. Retry only after verifying an empty pool named {pool.Name} under {pool.Parent}. Retry reuses it and never repeats creation."
+        : job.Importing != null
+        ? $" Inspect import of {job.Importing} in vCenter. Retry only adopts a verified matching VM."
+        : job.BootstrapStarted && !job.BootstrapConfirmed
+            ? " Inspect etcd on the first control plane. Retry checks membership without repeating bootstrap." : "";
+
+    async Task Execute(Store db, Job job, CancellationToken ct)
+    {
+        var connection = vault.Read(await db.Admins.SingleAsync(ct));
+        var plan = job.Plan;
+        Vmware.VerifyParent(plan.Placement);
+        var nodes = job.Nodes;
+        string? previous = null;
+        async Task Checkpoint(string step)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (previous != null) job.Record("Passed · " + previous);
+            job.Step = previous = step;
+            job.Nodes = nodes;
+            await db.SaveChangesAsync(ct);
+        }
+
+        plan = await ResolvePool(connection, job, Checkpoint, ct);
+        if (plan.Folder is { } folder)
+        {
+            await Checkpoint("Checking VM folder · " + folder.Name);
+            var current = await vm.Folder(connection, plan.Placement, folder.Name, ct);
+            if (folder.Id != null && current.Id != folder.Id)
+                throw new SafeError("Restore the original VM folder under its selected parent before retrying.");
+            if (current.Occupied && !folder.Occupied && nodes.All(n => n.Id == null) && job.Importing == null)
+                throw new SafeError("The VM folder became non-empty after review. Check its contents and clear the conflict before retrying.");
+            if (current.Id == null)
+            {
+                if (folder.Creating)
+                    throw new SafeError("Folder creation outcome is unknown. Check vCenter and ensure an empty folder with the requested name exists under the selected parent before retrying.");
+                await Checkpoint("Validating parent placement and capacity");
+                await vm.Preflight(connection, plan, nodes, ct);
+                job.Plan = plan with { Folder = folder with { Creating = true } };
+                await Checkpoint("Creating VM folder · " + folder.Name);
+                await vm.CreateFolder(connection, plan.Placement, folder.Name, ct);
+                current = await vm.Folder(connection, plan.Placement, folder.Name, ct);
+                if (current.Id == null || current.Occupied)
+                    throw new SafeError("Verify the new VM folder is present and empty before retrying.");
+            }
+            job.Plan = plan with { Folder = folder with { Id = current.Id, Creating = false } };
+            plan = job.Plan.Target();
+        }
+
+        await Checkpoint("Checking VM identities");
+        for (int i = 0; i < nodes.Length; i++)
+        {
+            var node = nodes[i];
+            var found = await vm.Find(connection, plan, node, ct);
+            if (node.Id != null && node.Id != found)
+                throw new SafeError($"Restore or verify the original {node.Name} ({node.Id}) in vCenter.");
+            if (job.Importing == node.Name)
+            {
+                if (found == null) throw new SafeError("Previous import outcome is unknown.");
+                nodes[i] = node with { Id = found };
+                job.Importing = null;
+                await Checkpoint("Recovered " + node.Name);
+            }
+            else if (found != null && node.Id == null) throw new SafeError($"Unexpected VM {node.Name}. Resolve the name collision in vCenter.");
+        }
+
+        await Checkpoint("Validating placement, permissions and capacity");
+        await vm.Preflight(connection, plan, nodes, ct);
+        await Checkpoint("Generating and validating Talos configuration");
+        var dir = Directory.CreateDirectory(Path.Combine(scratch.Root, "talos-job-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            string purpose = $"job-{job.Id}";
+            if (job.Secrets == null)
+            {
+                job.Secrets = vault.Seal(purpose, await talos.Secrets(dir, ct, plan.TalosVersion));
+                await db.SaveChangesAsync(ct);
+            }
+            string[] files = ["controlplane.yaml", "worker.yaml", "talosconfig", .. (plan.Groups ?? []).Select(g => $"group-{g.Name}.yaml")];
+            if (job.Generated == null)
+            {
+                await talos.Generate(dir, plan, vault.Open(purpose, job.Secrets), ct);
+                var configs = files.ToDictionary(f => f, f => File.ReadAllText(Path.Combine(dir, f)));
+                job.Generated = vault.Seal(purpose, JsonSerializer.Serialize(configs));
+                await db.SaveChangesAsync(ct);
+            }
+            var saved = JsonSerializer.Deserialize<Dictionary<string, string>>(vault.Open(purpose, job.Generated))!;
+            // Keep only the client credential on disk while waiting for vCenter and Talos.
+            foreach (var file in files.Append("secrets.yaml"))
+                File.Delete(Path.Combine(dir, file));
+            await File.WriteAllTextAsync(Path.Combine(dir, "talosconfig"), saved["talosconfig"], ct);
+            string? ova = null;
+            if (nodes.Any(n => n.Id == null))
+            {
+                await Checkpoint("Verifying VMware OVA");
+                ova = await talos.Image(ct, plan.TalosVersion);
+                if (job.Plan.Folder is { } target)
+                {
+                    var current = await vm.Folder(connection, job.Plan.Placement, target.Name, ct);
+                    if (current.Id != target.Id || (current.Occupied && !target.Occupied && nodes.All(n => n.Id == null)))
+                        throw new SafeError("VM folder changed since review. Verify its identity and contents before retrying.");
+                }
+            }
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var node = nodes[i];
+                if (node.Id == null)
+                {
+                    job.Importing = node.Name;
+                    await Checkpoint("Importing " + node.Name);
+                    var id = await vm.Import(connection, plan, node, ova!, ct);
+                    nodes[i] = node = node with { Id = id };
+                    job.Importing = null;
+                }
+                await Checkpoint("Checking hardware and guestinfo · " + node.Name);
+                var disk = await vm.Configure(connection, plan, node, saved[node.Control ? "controlplane.yaml" : node.Group == null ? "worker.yaml" : $"group-{node.Group}.yaml"], ct);
+                nodes[i] = node = node with { DiskIdentity = disk };
+            }
+            await SeparateHosts(connection, job, plan, nodes, Checkpoint, ct);
+            foreach (var node in nodes)
+            {
+                await Checkpoint("Checking power · " + node.Name);
+                await vm.PowerOn(connection, plan, node, ct);
+            }
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var node = nodes[i];
+                await Checkpoint("Waiting for DHCP · " + node.Name);
+                var ip = await vm.Address(connection, plan, node, ct);
+                if (ip == plan.Vip || ip == plan.GatewayVip || ip == plan.F5Vip || nodes.Take(i).Any(n => n.Ip == ip))
+                    throw new SafeError("Duplicate guest IP or VIP detected. Verify DHCP leases and the reserved address.");
+                nodes[i] = node with { Ip = ip };
+            }
+            var first = nodes[0].Ip!;
+            job.Talosconfig = vault.Seal("talosconfig-" + job.Id, saved["talosconfig"]);
+            await Checkpoint("Authenticating Talos API · " + first);
+            await talos.WaitForApi(dir, first, ct);
+            if (!job.BootstrapStarted)
+            {
+                job.BootstrapStarted = true;
+                await Checkpoint("Bootstrapping etcd · " + first);
+                await talos.Bootstrap(dir, first, ct);
+            }
+            else if (!await talos.Bootstrapped(dir, first, ct))
+                throw new SafeError("Cannot confirm etcd membership. Verify quorum and the first node before retrying.");
+            job.BootstrapConfirmed = true;
+            await Checkpoint("Checking Talos, etcd, Kubernetes API and all expected nodes");
+            await talos.Ready(dir, plan, nodes, ct);
+            job.Kubeconfig = vault.Seal("kubeconfig-" + job.Id, await File.ReadAllTextAsync(Path.Combine(dir, "kubeconfig"), ct));
+            job.Talosconfig = vault.Seal("talosconfig-" + job.Id, await File.ReadAllTextAsync(Path.Combine(dir, "talosconfig"), ct));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
+
+public record Scratch(string Root);

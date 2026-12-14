@@ -1,0 +1,76 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<details>
+    <summary>Service logs</summary>
+    <div class="stack">
+        <p>Inspect the latest 80 lines on demand. Only timestamps, inferred severity and recognized categories are shown. Raw messages stay private. Categories are diagnostic hints.</p>
+        <label>Talos service
+            <span class="select">
+                <select @bind="selected" @bind:after="Clear" disabled="@loading">
+                    @foreach (var name in ObservationMonitor.SupportedLogs(Machine))
+                    {
+                        <option value="@name">@name</option>
+                    }
+                </select>
+                <Icon Name="chevron-down" />
+            </span>
+        </label>
+        <div><button type="button" disabled="@loading" @onclick="Read">@(loading ? "Checking…" : "Read latest logs")</button></div>
+        @if (error != null)
+        {
+            <p class="warning" role="alert">@error</p>
+        }
+        @if (lines != null)
+        {
+            <p role="status">@lines.Length lines · Read @at.ToString("HH:mm:ss") UTC</p>
+            @if (lines.Length > 0)
+            {
+                <div class="scroll" style="max-height:22rem">
+                    <table>
+                        <thead><tr><th>Timestamp (UTC)</th><th>Level</th><th>Category</th></tr></thead>
+                        <tbody>
+                            @foreach (var line in lines)
+                            {
+                                <tr><td>@(line.At?.ToString("MM-dd HH:mm:ss") ?? "—")</td><td>@line.Level</td><td>@line.Category</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public int Id { get; set; }
+    [Parameter, EditorRequired] public Node Machine { get; set; } = null!;
+    private readonly CancellationTokenSource stop = new();
+    private string selected = "kubelet";
+    private ServiceLine[]? lines;
+    private string? error;
+    private DateTime at;
+    private bool loading;
+
+    private void Clear() { lines = null; error = null; }
+
+    private async Task Read()
+    {
+        if (loading) return;
+        Clear();
+        loading = true;
+        try
+        {
+            lines = await Service.ObserveLog(Id, Machine.Name, selected, stop.Token);
+            at = DateTime.UtcNow;
+        }
+        catch (Exception) { error = "Logs unavailable. Confirm Talos access and the service name on this machine."; }
+        finally { loading = false; }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

@@ -1,0 +1,32 @@
+<div class="field-title">
+    @if (For is null)
+    {
+        <span>@Title</span>
+    }
+    else
+    {
+        <label for="@For">@Title</label>
+    }
+    <span class="hint @(pinned ? "pinned" : dismissed ? "dismissed" : "")"
+          @onmouseleave="Leave">
+        <button type="button" class="help" aria-label="About @Title" aria-describedby="@id"
+                aria-expanded="@pinned" @onclick="Toggle" @onblur="Close" @onkeydown="Key">?</button>
+        <span role="tooltip" id="@id">@ChildContent</span>
+    </span>
+</div>
+
+@code {
+    [Parameter] public string? For { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+    private readonly string id = "hint-" + Guid.NewGuid().ToString("N");
+    private bool pinned, dismissed;
+
+    private void Toggle() => (pinned, dismissed) = (!pinned, pinned);
+    private void Close() => (pinned, dismissed) = (false, false);
+    private void Leave() => dismissed = false;
+    private void Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") (pinned, dismissed) = (false, true);
+    }
+}

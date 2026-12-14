@@ -1,0 +1,93 @@
+@{
+    var pods = (Snapshot.Pods ?? []).Where(p => (ns == "" || p.Namespace == ns) &&
+        (search == "" || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        p.Node.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Owner.Contains(search, StringComparison.OrdinalIgnoreCase)) &&
+        (!issues || !p.Ready && p.State != "Succeeded")).OrderBy(p => p.Ready).ThenBy(p => p.Namespace).ThenBy(p => p.Name).ToArray();
+    var events = (Snapshot.Events ?? []).Where(e => !warnings || e.Warning).ToArray();
+}
+<details>
+    <summary>Workloads · @(Snapshot.Pods == null ? "Unavailable" : $"{Snapshot.Pods.Length} pods")</summary>
+    @if (Snapshot.Pods == null)
+    {
+        <p class="warning">Cannot list pods. Check the Kubernetes API and permission to list pods across namespaces.</p>
+    }
+    else
+    {
+        <div class="stack">
+            <div class="pair">
+                <label>Namespace
+                    <span class="select">
+                        <select @bind="ns" @bind:after="Reset">
+                            <option value="">All namespaces</option>
+                            @foreach (var value in Snapshot.Pods.Select(p => p.Namespace).Append(ns).Where(v => v != "").Distinct().Order())
+                            {
+                                <option value="@value">@value</option>
+                            }
+                        </select>
+                        <Icon Name="chevron-down" />
+                    </span>
+                </label>
+                <label>Pod, owner or node
+                    <input type="search" @bind="search" @bind:event="oninput" @bind:after="Reset" />
+                </label>
+            </div>
+            <button type="button" aria-pressed="@issues" @onclick="() => { issues = !issues; Reset(); }">@(issues ? "Show all pods" : "Show unready pods only")</button>
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Namespace / pod</th><th>Owner</th><th>Node</th><th>State</th><th>Ready</th><th>Restarts</th></tr></thead>
+                    <tbody>
+                        @foreach (var pod in pods.Take(show))
+                        {
+                            <tr><td>@pod.Namespace / @pod.Name</td><td>@pod.Owner</td><td>@pod.Node</td><td>@pod.State</td><td>@(pod.Ready ? "Yes" : "No")</td><td>@pod.Restarts</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p>Showing @Math.Min(show, pods.Length) of @pods.Length matching pods. Includes completed jobs. @(Snapshot.Pods.Length >= 1000 ? "Results limited to the first 1,000 pods." : "")</p>
+            @if (pods.Length > show)
+            {
+                <button type="button" @onclick="() => show += 50">Show 50 more</button>
+            }
+        </div>
+    }
+</details>
+<details>
+    <summary>Kubernetes events · @(Snapshot.Events == null ? "Unavailable" : $"{Snapshot.Events.Count(e => e.Warning)} warnings")</summary>
+    @if (Snapshot.Events == null)
+    {
+        <p class="warning">Cannot list events. Check the API and access to events across namespaces.</p>
+    }
+    else
+    {
+        <div class="stack">
+            <p>Newest 50 matching events from the last poll. Messages are withheld to protect credentials. @(Snapshot.Events.Length >= 1000 ? "Results limited to the first 1,000 events." : "")</p>
+            <button type="button" aria-pressed="@warnings" @onclick="() => warnings = !warnings">@(warnings ? "Show all events" : "Show warnings only")</button>
+            @if (events.Length == 0)
+            {
+                <p>No matching events.</p>
+            }
+            else
+            {
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>Last seen (UTC)</th><th>Namespace</th><th>Resource</th><th>Reason</th><th>Count</th></tr></thead>
+                        <tbody>
+                            @foreach (var item in events.Take(50))
+                            {
+                                <tr><td>@(item.Time?.ToString("MM-dd HH:mm:ss") ?? "—")</td><td>@item.Namespace</td><td>@item.Resource</td>
+                                    <td class="@(item.Warning ? "warning" : "")">@(item.Warning ? "Warning · " : "")@item.Reason</td><td>@item.Count</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+</details>
+@code {
+    [Parameter, EditorRequired] public ClusterObservation Snapshot { get; set; } = null!;
+    private bool warnings, issues;
+    private int show = 25;
+    private string ns = "", search = "";
+    private void Reset() => show = 25;
+}

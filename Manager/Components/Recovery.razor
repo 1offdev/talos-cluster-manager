@@ -1,0 +1,80 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+@if (candidate == null)
+{
+    <DiscoverClusters Selected="Choose" Open="Imported" />
+}
+else
+{
+    <fieldset class="stack" disabled="@busy">
+        <h2>@candidate.Plan.Name · @candidate.Key</h2>
+        <p>Verify all discovered nodes using the original talosconfig download. Recovery checks etcd and Kubernetes and retrieves a fresh kubeconfig. It cannot restore machine secrets.</p>
+        @if (repairing)
+        {
+            <p>Existing deployment · @vip</p>
+            <label><input type="checkbox" @bind="replace" /> Replace the pair of downloads if either is unreadable</label>
+        }
+        else
+        {
+            <p>Imports support monitoring and downloads only. Add the original address to the VIP pool first.</p>
+            <label for="recovery-vip">Existing Kubernetes API VIP</label>
+            <div class="select">
+                <select id="recovery-vip" @bind="vip">
+                    <option value="">Select approved VIP</option>
+                    @foreach (var entry in Entries.Where(e => e.Available))
+                    {
+                        <option value="@entry.Address">@entry.Address</option>
+                    }
+                </select><Icon Name="chevron-down" />
+            </div>
+        }
+        <label for="backup">Original talosconfig (64 KiB maximum)</label>
+        <InputFile id="backup" OnChange="e => file = e.File" />
+        @if (error != null) { <p role="alert" class="error">@error</p> }
+        <div class="actions">
+            <button type="button" @onclick="() => candidate = null">Back to discovery</button>
+            <button class="primary" type="button" disabled="@(file == null || vip == "" || repairing && !replace)" @onclick="Import">@(busy ? "Verifying cluster…" : !repairing ? "Verify and import" : "Verify and recover downloads")</button>
+        </div>
+    </fieldset>
+}
+@code {
+    [Parameter] public VipEntry[] Entries { get; set; } = [];
+    [Parameter] public EventCallback<int> Imported { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private IBrowserFile? file;
+    private DiscoveredCluster? candidate;
+    private bool repairing;
+    private bool busy, replace;
+    private string vip = "";
+    private string? error;
+
+    private void Choose(RecoveryResult item)
+    {
+        candidate = item.Cluster;
+        repairing = item.Repair;
+        vip = item.Vip ?? "";
+        replace = false;
+        error = null;
+        file = null;
+    }
+
+    private async Task Import()
+    {
+        if (busy || candidate == null || file == null) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (file.Size > 65536) throw new SafeError("Select a talosconfig no larger than 64 KiB.");
+            var ct = stop.Token;
+            using var reader = new StreamReader(file.OpenReadStream(65536, ct));
+            var id = await Service.Recover(candidate, vip, await reader.ReadToEndAsync(ct), replace, ct);
+            await Imported.InvokeAsync(id);
+        }
+        catch (OperationCanceledException) { error = "Verification stopped or timed out. Check cluster health and connectivity."; }
+        catch (Exception ex) { error = ex is SafeError ? ex.Message : "Unable to verify import. Check credentials, network and existing deployments."; }
+        finally { busy = false; }
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

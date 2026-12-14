@@ -10,7 +10,7 @@
         <summary>Disaster recovery · download an encrypted recovery kit</summary>
         <form method="post" action="/backups/kit" class="stack">
             <AntiforgeryToken />
-            <p>Export after saving S3 settings and whenever credentials or protection keys rotate. The kit contains S3 access and the current keys, including macOS Keychain material. Store it offline, separate from its passphrase.</p>
+            <p>Export a recovery kit after configuring backups and whenever S3 settings, credentials or encryption keys change. The kit contains your S3 connection settings, credentials and the encryption keys needed to restore the manager. Store it offline, separately from its passphrase.</p>
             <label>Local administrator password<input type="password" name="password" autocomplete="current-password" required /></label>
             <label>Separate recovery passphrase · at least 20 characters<input type="password" name="phrase" minlength="20" maxlength="512" autocomplete="new-password" required /></label>
             <label>Repeat recovery passphrase<input type="password" name="confirm" minlength="20" maxlength="512" autocomplete="new-password" required /></label>

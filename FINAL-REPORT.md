@@ -1,5 +1,9 @@
 # Talos Cluster Manager · 14 December 2026
 
+## v0.1.0-preview.5
+
+The recovery kit instructions now apply across deployments. The [backup guide](BACKUPS.md) covers key storage by host. The encryption and kit format are unchanged. The Release build and 46 isolated checks passed. Chromium verified the platform-neutral form and downloaded a kit. Local HTTPS S3 recovery checks passed, including restart, restore and recovered administrator login.
+
 ## v0.1.0-preview.4
 
 Deployment details now opens one task at a time. Use the section buttons on desktop or the section picker on a phone. Maintenance explains all nine operations, their risks and follow-up checks. Paused work opens on the relevant task where permitted.

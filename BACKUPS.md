@@ -26,7 +26,17 @@ Download a [recovery record and verified etcd snapshot](ETCD-RECOVERY.md) before
 
 ## Recover after losing the server
 
-You need a working recovery kit, its passphrase, the backed-up administrator password and access to the bucket and any KMS key. The kit contains S3 credentials, destination information and the protection key ring, including resolved Keychain material. Its passphrase protects it with AES-256-GCM and PBKDF2-HMAC-SHA256. A replica alone cannot recover encrypted credentials after loss of the original keys. Keep a separate offline database and key backup too.
+You need a working recovery kit, its passphrase, the backed-up administrator password and access to the bucket and any KMS key. The kit contains S3 connection settings, credentials and the manager’s data protection keys. Its passphrase protects it with AES-256-GCM and PBKDF2-HMAC-SHA256. A replica alone cannot recover encrypted credentials after loss of the original keys. Keep a separate offline database and key backup too.
+
+The manager reads its keys from the server where it runs. The browser’s operating system has no effect.
+
+| Deployment | Where the manager stores its keys |
+| --- | --- |
+| Docker Compose, including Docker Desktop and WSL | The persistent `keys` volume mounted at `/state/keys` inside the Linux container |
+| Native Linux | Private files in the manager’s key directory |
+| Native macOS | New installations use the login Keychain by default. Existing file-based installations keep using files until [migration](Manager/Security/KEYCHAIN.md). |
+
+When Keychain storage is active, the manager exports its own keys into the kit. Other Keychain entries stay private. A copy of the key directory alone contains references and cannot replace those keys. On Windows, use Linux containers or WSL. Native Windows execution is unsupported.
 
 **Stop or isolate the original manager first.** Use the same application version on the recovery host. Do not run initial administrator setup. Place the kit in your private working directory as `manager-recovery.tcm`. Use Bash in a trusted terminal with tracing off.
 

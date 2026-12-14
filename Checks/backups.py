@@ -120,6 +120,9 @@ def run(directory, endpoint):
             click("button", "Verify selected time")
             visible("Historical copy verified for " + restore_time + "Z")
             click("summary", "Disaster recovery")
+            instructions = browser.find_element("css selector", 'form[action="/backups/kit"] p').text
+            assert "S3 connection settings" in instructions and "encryption keys" in instructions
+            assert "macOS" not in instructions and "Keychain" not in instructions
             for name, value in [("password", password), ("phrase", phrase), ("confirm", phrase)]:
                 browser.find_element("css selector", f'form[action="/backups/kit"] input[name="{name}"]').send_keys(value)
             click("button", "Download recovery kit")

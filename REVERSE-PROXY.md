@@ -6,7 +6,7 @@ Use a dedicated hostname such as `https://manager.example.org` with a trusted TL
 
 Connect your proxy to a dedicated Docker network shared with the manager. For example, create the network once with `docker network create manager-edge` and attach your existing proxy service to it. Get the proxy's IP **on that network** with `docker network inspect manager-edge`. Reserve a stable proxy address or trust the subnet only if every container on it is trusted.
 
-Create a private `.env` next to [compose.yaml](compose.yaml). Replace the example hostname, proxy address and network name.
+For a [quick install](README.md#quick-install-with-docker-compose), save [compose.proxy.yaml](https://raw.githubusercontent.com/1offdev/talos-cluster-manager/main/compose.proxy.yaml) beside `compose.yaml`. Keep the image setting in `.env`, uncomment these four settings and replace the example hostname, proxy address and network name.
 
 ```dotenv
 COMPOSE_FILE=compose.yaml:compose.proxy.yaml
@@ -19,11 +19,11 @@ Use Docker Compose v2.24.4 or later on Linux or macOS. The [proxy override](comp
 
 ```sh
 docker compose config --quiet
-docker compose up -d --build --wait
+docker compose up -d --no-build --pull always --wait
 docker compose exec -T manager cat /state/data/setup-token
 ```
 
-Read the token only on first run. Leave `COMPOSE_FILE` in place for future updates. To deploy a published image use the [registry instructions](OPERATIONS.md#github-container-registry) with the same proxy settings.
+Read the token only on first run. Leave `COMPOSE_FILE` in place for future updates. For a [source build](OPERATIONS.md#docker-compose), leave `TALOS_MANAGER_IMAGE` unset and use `docker compose up -d --build --wait` instead.
 
 ## Proxy on the host
 

@@ -4,15 +4,28 @@ Create and manage Talos Kubernetes clusters on VMware vCenter from a self-hosted
 
 **Development status** · Work in progress. Test against disposable infrastructure before production use. See [known limitations and verification results](FINAL-REPORT.md). This is an independent project.
 
-## Docker Compose
+## Quick install with Docker Compose
 
-Run `docker compose up -d --build --wait` in the repository root. On first run, read the setup token with `docker compose exec -T manager cat /state/data/setup-token`. Open [localhost:5080](http://localhost:5080). The image bundles the approved tools. Compose uses separate persistent data and protection key volumes.
+Use Docker with Compose v2.24.4 or newer on Linux AMD64, Linux ARM64 or Docker Desktop. The [published image](https://github.com/1offdev/talos-cluster-manager/pkgs/container/talos-cluster-manager) includes all three CLI tools. No repository clone or local build is needed.
 
-For HTTPS behind Traefik, Nginx or Nginx Proxy Manager, see the [reverse proxy guide](REVERSE-PROXY.md) and [Compose override](compose.proxy.yaml).
+**[Download compose.yaml](https://raw.githubusercontent.com/1offdev/talos-cluster-manager/main/compose.yaml)** · **[Download .env](https://raw.githubusercontent.com/1offdev/talos-cluster-manager/main/.env.example)**
 
-For prebuilt images, see [GitHub Container Registry releases](OPERATIONS.md#github-container-registry).
+Save both files in a new directory, naming the second file `.env`. It comes preconfigured for the current preview on localhost. Or copy this block to download both files and start the manager in one step.
 
-See [deployment, backups and CLI compatibility](OPERATIONS.md) before switching from a native installation. Compose starts with independent state.
+```sh
+mkdir talos-manager && cd talos-manager &&
+base=https://raw.githubusercontent.com/1offdev/talos-cluster-manager/main &&
+curl -fsSL "$base/compose.yaml" -o compose.yaml &&
+curl -fsSL "$base/.env.example" -o .env &&
+docker compose up -d --no-build --pull always --wait &&
+docker compose exec -T manager cat /state/data/setup-token
+```
+
+If you downloaded the files manually, run the last two commands in their directory. Open **[http://localhost:5080](http://localhost:5080)** and use the one-time token to create your administrator. Enter vCenter credentials in the app.
+
+**HTTPS reverse proxy** · For Traefik, Nginx or Nginx Proxy Manager, follow the [proxy guide](REVERSE-PROXY.md). A containerized proxy also needs [compose.proxy.yaml](https://raw.githubusercontent.com/1offdev/talos-cluster-manager/main/compose.proxy.yaml).
+
+**Existing installation** · Keep your edited `.env` when upgrading. See [backups, updates and source builds](OPERATIONS.md) before switching from a native installation. Compose starts with independent state.
 
 ## Run locally
 

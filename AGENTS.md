@@ -43,6 +43,9 @@ These are reusable defaults. Apply the relevant sections to the work requested. 
 ## 5. Product design and interaction
 
 - Produce restrained, professional interfaces with clear hierarchy, deliberate spacing, readable typography, and purposeful color. Avoid neon glow, Matrix styling, gratuitous gradients, glass effects, and decorative motion.
+- For enterprise consoles, use neutral surfaces, restrained accents for primary actions and selection, and consistent semantic color tokens. Pair status colors with text or icons. Use the project's branding consistently across navigation, sign-in, and documentation.
+- Organize navigation around operator tasks. Give frequent actions a direct route and keep uncommon options under advanced settings. Avoid long stacks of collapsed panels. Keep navigation and availability consistent across pages and explain missing prerequisites.
+- Teach unfamiliar terms where the operator makes a decision. For consequential operations, explain when to use them, what changes, the risks, and what to verify afterward. Make help available by keyboard and touch. Link issue counts to affected items, reasons, and next steps.
 - Use the design skill from the ui.sh/Tailwind authors when available and relevant. Apply its design guidance without assuming its associated CSS framework or frontend stack must be adopted.
 - Make dense screens readable through layout and progressive disclosure. Do not solve crowding only by shrinking text, padding, or controls.
 - Support responsive layouts and appropriate appearance preferences, including light, dark, system theme, text size, and density where useful. Preserve contrast and keyboard usability in every supported mode.
@@ -50,7 +53,7 @@ These are reusable defaults. Apply the relevant sections to the work requested. 
 - Show read-only values as read-only. Use explicit edit states with Save and Cancel when appropriate. Protect destructive actions with clear consequences and confirmation or a safe undo; require reauthentication when the risk warrants it.
 - Provide meaningful loading, empty, error, success, pending, disconnected, and stale states. Prevent duplicate submissions. Never show success before the operation is confirmed.
 - Give controls accessible names, visible focus, usable hit areas, and predictable keyboard behavior. Dialogs must manage focus and cancellation correctly. Do not remove focus indicators to improve screenshots.
-- Persist useful user preferences. Resizable or movable panels must remain reachable, have usable minimum dimensions, and offer a reset.
+- Persist useful user preferences. Verify that the appearance selector and rendered theme stay in sync across links, filters, form submissions, browser history, and reloads. Resizable or movable panels must remain reachable, have usable minimum dimensions, and offer a reset.
 
 ## 6. Real-time behavior
 
@@ -64,6 +67,7 @@ These are reusable defaults. Apply the relevant sections to the work requested. 
 ## 7. Configuration and operations
 
 - Put application setup and routine administration in the UI whenever safely possible. Provide an initial setup flow when needed, with protected administrator provisioning and a clear completion state.
+- Aim for a first run with safe defaults and minimal CLI or `.env` work. Let authorized operators configure providers, storage, backups, schedules, and notifications in the application where applicable. Identify the source of settings managed externally and explain how to change them.
 - Let authorized operators configure integrations, validate settings, test connections, manage credentials, and inspect relevant health through understandable workflows.
 - Validate changes before applying them. Show pending and saved state, apply changes without restarting when safe, and clearly identify changes that require a restart.
 - Keep secrets out of source control, URLs, logs, exports, and ordinary configuration displays. Store them with supported protection mechanisms and respect administrative permissions.
@@ -71,6 +75,12 @@ These are reusable defaults. Apply the relevant sections to the work requested. 
 - For necessary out-of-band maintenance, provide a guided TUI when interaction helps and a scriptable CLI for automation. Reuse the underlying operation logic. Recovery paths must work when the web app or its database is unavailable.
 - Grant only the privileges each component needs. Do not give the web application unrestricted host, container-engine, or cluster access to make administration convenient.
 - Make relevant operational responsibilities visible: health, versions, backup and restore status, migrations, certificate or credential expiry, background failures, and retention. Add capabilities proportionate to the project's actual deployment.
+
+### Sign-in and account management
+
+- For applications with user accounts, consider passkeys and single sign-on. If the intended users or identity provider are unclear and the choice affects scope, ask the operator during planning. Respect existing identity infrastructure.
+- Use OpenID Connect (OIDC) for federated sign-in and OAuth 2.0 for delegated API access. Where the application manages sign-in, let administrators configure and test the provider in the UI. Show the exact callback URL, required scopes, and provider-side steps. Protect client secrets and retain a tested recovery path before enforcing SSO.
+- Let users register, name, review, and remove their own passkeys in account settings. Explain HTTPS and domain requirements and protect enrollment, removal, and account linking with appropriate identity verification.
 
 ## 8. Persistence and security
 
@@ -96,6 +106,21 @@ These are reusable defaults. Apply the relevant sections to the work requested. 
 - When a review ZIP is part of the workflow, include that report, relevant source or patches, validation evidence, useful screenshots, known limitations, exact operator steps, and revision identifiers. Include an inventory and checksums when required by the project. Exclude secrets, personal data, caches, irrelevant build output, and old review archives.
 - Keep setup, build, test, run, deployment, and recovery instructions accurate as they change. Put detailed operational procedures in appropriate documentation rather than expanding this file indefinitely.
 - Record significant project decisions briefly, with the constraint that motivated them. Do not add an architecture document or ceremony for every small change.
+
+## 11. Operator instructions and copyable commands
+
+- Separate numbered actions, runnable commands, expected results, and warnings. Identify the shell, working directory, prerequisites, and any values to replace. Keep flags, filenames, and sample values inline when they are part of a sentence.
+- Give every runnable command or script in the UI a consistent code block with an accessible **Copy** button, confirmation, and a manual selection fallback. Preserve newlines and quoting. Copy only the command, excluding prompts, output, credentials, and generated tokens.
+- In READMEs, guides, and GitHub release notes, use fenced code blocks with the appropriate language so the renderer provides its native copy control. This includes single-line Docker and Compose commands. Use plain, selectable code when the renderer lacks clipboard support.
+- Group commands only when safe to run together. Separate destructive steps and actions that depend on a successful result. Test copied instructions in a clean environment, including multiline scripts and placeholder handling.
+
+## 12. Quick install, containers, and release automation
+
+- For deployable applications, establish the intended hosting model. If container support or publishing would be useful and the operator has not specified a preference, ask whether they want a Docker image, Docker Compose, and a GitHub Actions build and publication workflow. Keep these optional for projects that do not need them.
+- Put a **Quick install** near the top of the README. State prerequisites, provide copyable steps, and show how to verify startup, open the application, and complete first-run setup. Distinguish fresh installation from upgrade and recovery.
+- When container delivery is requested, provide a versioned image and a Compose example that can run without cloning the repository or building locally. Link directly to the required files, including a commented `.env.example` if needed. Explain persistent data and key storage, ports, health checks, and optional reverse proxy settings.
+- For requested GitHub Actions publishing, test before publishing, use least-privilege permissions, and tie image tags to releases. Verify the published image on the supported architectures and check anonymous pulls for public images. Update quick-install references only after the image is available.
+- Include copyable install and upgrade instructions in release notes. Preserve existing configuration and volumes during upgrades. Call out migrations, required operator actions, and rollback limitations. Confirm the documented download links and image tag work.
 
 ## Code Review Rules
 

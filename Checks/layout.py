@@ -24,6 +24,51 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     def find(selector):
         return WebDriverWait(browser, 12).until(lambda d: d.find_element("css selector", selector))
 
+    def check_appearance(preference):
+        state = browser.execute_script("""
+            return [localStorage.getItem('talos.appearance'), document.documentElement.dataset.appearance,
+                document.querySelector('#appearance').value, getComputedStyle(document.body).colorScheme];
+        """)
+        expected = "light dark" if preference == "system" else preference
+        assert state == [preference, preference, preference, expected], (browser.current_url, state)
+
+    def audit_navigation(preference):
+        browser.execute_cdp_cmd("Emulation.setEmulatedMedia", {"features": [{
+            "name": "prefers-color-scheme", "value": "light" if preference == "dark" else "dark"}]})
+        browser.get(base + "/audit?actor=admin")
+        Select(find("#appearance")).select_by_value(preference)
+        check_appearance(preference)
+        browser.execute_script("window.auditLoads = 0; Blazor.addEventListener('enhancedload', () => window.auditLoads++);")
+        find('.audit-search a[href="/audit"]').click()
+        wait = WebDriverWait(browser, 8)
+        wait.until(lambda d: d.execute_script("return window.auditLoads > 0"))
+        assert browser.current_url == base + "/audit" and find('[name=actor]').get_attribute("value") == ""
+        check_appearance(preference)
+        find('.audit-search button[type=submit]').click()
+        wait.until(lambda d: "term=" in d.current_url)
+        find('.audit-search')
+        check_appearance(preference)
+        find('.audit-events a[href*="actor="]').click()
+        wait.until(lambda d: find('[name=actor]').get_attribute("value") != "")
+        check_appearance(preference)
+        browser.back()
+        wait.until(lambda d: find('[name=actor]').get_attribute("value") == "")
+        check_appearance(preference)
+        browser.forward()
+        wait.until(lambda d: find('[name=actor]').get_attribute("value") != "")
+        check_appearance(preference)
+        browser.execute_script("""
+            window.auditLoads = 0;
+            Blazor.addEventListener('enhancedload', () => window.auditLoads++);
+        """)
+        find('main .actions a[href^="/audit?actor="]').click()
+        wait.until(lambda d: d.execute_script("return window.auditLoads > 0"))
+        check_appearance(preference)
+        browser.refresh()
+        find('#appearance')
+        check_appearance(preference)
+        print("PASS audit navigation and history", preference, flush=True)
+
     def inspect(name):
         browser.execute_script("window.scrollTo(0,0)")
         assert browser.execute_script("return document.documentElement.scrollWidth <= innerWidth"), name
@@ -49,7 +94,14 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     browser.get(base)
     find("#password")
     inspect("login")
+    Select(find("#appearance")).select_by_value("light")
     find("#password").send_keys((root / "test-password").read_text(), Keys.ENTER)
+    find(".ops")
+    check_appearance("light")
+    for preference in ("light", "dark", "system"):
+        audit_navigation(preference)
+    browser.execute_cdp_cmd("Emulation.setEmulatedMedia", {"features": []})
+    browser.get(base)
     find(".ops")
     inspect("details")
     for task, selector in [("Virtual machines", ".ops-machines"), ("Health", ".ops-health"),
@@ -73,9 +125,10 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     find(".readiness")
     Select(find("#appearance")).select_by_value("light")
     browser.set_window_size(1340, 900)
-    for view in ["Review", "Recovery", "Vips", "Connection"]:
+    for view in ["Review", "Recovery", "Vips", "Connection", "GitOps"]:
         browser.get(base + "/?view=" + view)
         find(f'main[data-view="{view}"] h1')
+        check_appearance("light")
         inspect(view.lower())
     browser.get(base + "/?view=Clusters")
     find('main[data-view="Clusters"] button.primary').click()
@@ -85,10 +138,23 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         find(f'#navigation a[href="/{route}"]').click()
         find(f'#navigation a[aria-current="page"][href="/{route}"]')
         find("main h1")
+        check_appearance("light")
+        if route == "backups":
+            find("details:has(> .recovery-steps) > summary").click()
+            assert len(browser.find_elements("css selector", ".recovery-steps button")) == 3
+            browser.set_window_size(1340, 1800)
+            browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", find(".recovery-steps"))
+            find(".recovery-steps").screenshot(str(root / "restore-commands.png"))
+            browser.set_window_size(1340, 900)
         inspect(route)
         browser.set_window_size(320, 760)
         Select(find("#appearance")).select_by_value("dark")
+        check_appearance("dark")
         inspect(route + "-small")
+        if route == "backups":
+            browser.set_window_size(390, 2900)
+            browser.execute_script("arguments[0].scrollIntoView({block: 'center'})", find(".recovery-steps"))
+            find(".recovery-steps").screenshot(str(root / "restore-commands-small.png"))
         Select(find("#appearance")).select_by_value("light")
         browser.set_window_size(1340, 900)
     find('#navigation a[href="/?view=Machines"]').click()

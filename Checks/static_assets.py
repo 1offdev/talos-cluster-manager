@@ -96,6 +96,24 @@ def verify_browser(base, work):
     with webdriver.Chrome(options=options, service=Service(shutil.which("chromedriver"))) as browser:
         browser.get(base+"/login")
         verify_assets(browser, base)
+        browser.execute_cdp_cmd("Browser.grantPermissions", {"origin": base,
+            "permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]})
+        browser.find_element("css selector", ".token-guide summary").click()
+        commands = {
+            "Docker Compose": "docker compose exec -T manager cat /state/data/setup-token",
+            "Native Linux or macOS": 'cat "${TALOS_MANAGER_HOME:?}/setup-token"',
+            "Docker": "docker exec CONTAINER cat /state/data/setup-token",
+        }
+        for label, command in commands.items():
+            button = browser.find_element("css selector", f'button[aria-label="Copy {label} command"]')
+            button.click()
+            WebDriverWait(browser, 5).until(lambda d: button.find_element("xpath", "../..//*[@role='status']").text == label + " command copied.")
+            assert browser.execute_async_script("navigator.clipboard.readText().then(arguments[0])") == command
+        browser.execute_script("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
+        browser.find_element("css selector", ".command-block button").click()
+        assert browser.execute_script("return getSelection().toString()") == commands["Docker Compose"]
+        assert "Copy the selected command manually" in browser.find_element("css selector", ".command-block [role=status]").text
+        print("PASS setup command clipboard and manual fallback")
         password = secrets.token_hex(20)
         token = (work/"data"/"setup-token").read_text().strip()
         for name, value in (("token", token), ("password", password), ("confirm", password)):

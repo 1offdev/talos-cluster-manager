@@ -18,18 +18,18 @@
             }
             @if (setup)
             {
+                <div class="token-guide">
+                    <p id="token-help">Run the command for your installation on the manager host, then paste the result below.</p>
+                    <CommandBlock Label="Docker Compose" Hint="From the folder with compose.yaml" Command="docker compose exec -T manager cat /state/data/setup-token" />
+                    <CommandBlock Label="Native Linux or macOS" Command="@NativeCommand" />
+                    <details>
+                        <summary>Docker without Compose</summary>
+                        <CommandBlock Label="Docker" Hint="Replace CONTAINER with the container name or ID." Command="docker exec CONTAINER cat /state/data/setup-token" />
+                    </details>
+                </div>
                 <div>
                     <label for="token">Setup token</label>
-                    <input id="token" name="token" type="password" autocomplete="off" required aria-describedby="token-help token-command" />
-                    <p id="token-help">Run this command in a second terminal where the manager is running.</p>
-                    @if (Environment.GetEnvironmentVariable("TALOS_MANAGER_HOME") is null)
-                    {
-                        <code id="token-command">cat ~/.local/share/talos-manager/setup-token</code>
-                    }
-                    else
-                    {
-                        <code id="token-command">cat "${TALOS_MANAGER_HOME:?}/setup-token"</code>
-                    }
+                    <input id="token" name="token" type="password" autocomplete="off" required aria-describedby="token-help" />
                 </div>
             }
             else
@@ -70,6 +70,9 @@
     [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
     [SupplyParameterFromQuery(Name = "changed")] public bool Changed { get; set; }
     private bool setup;
+    private static string NativeCommand => Environment.GetEnvironmentVariable("TALOS_MANAGER_HOME") is null
+        ? "cat ~/.local/share/talos-manager/setup-token"
+        : "cat \"${TALOS_MANAGER_HOME:?}/setup-token\"";
 
     protected override async Task OnInitializedAsync() => setup = !await Service.Configured();
 }

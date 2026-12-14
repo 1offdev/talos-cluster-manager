@@ -58,7 +58,10 @@
                         <details>
                             <summary>Check a local copy offline</summary>
                             <p>Use the matching published build on a trusted workstation. Compare the digest with an independent record. This check never contacts a cluster.</p>
-                            <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>dotnet Manager.dll --verify-etcd @(name).snapshot @item.Digest</code></pre>
+                            @if (EtcdRecovery.ValidDigest(item.Digest))
+                            {
+                                <CommandBlock Label="Verify the snapshot" Command="@($"dotnet Manager.dll --verify-etcd {name}.snapshot {item.Digest}")" />
+                            }
                             <p>For retrieval when the manager is down, see ETCD-RECOVERY.md. Use the encrypted kit from this snapshot’s original backup stream.</p>
                         </details>
                     </form>
@@ -67,7 +70,12 @@
         }
         <h3>Recovery checklist</h3>
         <ol role="list">
-            <li>Check each reachable control plane with <code>talosctl -n IP etcd members</code> and <code>talosctl -n IP service etcd</code>. Restore quorum if possible. Stop if membership or VM ownership is uncertain.</li>
+            <li>
+                <p>Check each reachable control plane. Replace <code>IP</code> with its node address and use the cluster’s talosconfig.</p>
+                <CommandBlock Label="List etcd members" Command="talosctl -n IP etcd members" />
+                <CommandBlock Label="Inspect the etcd service" Command="talosctl -n IP service etcd" />
+                <p>Restore quorum if possible. Stop if membership or VM ownership is uncertain.</p>
+            </li>
             <li>Verify the snapshot checksum, cluster identity, original machine secrets and workload backups. Fence failed machines and suspend automation.</li>
             <li>Follow the <a href="https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery">Talos 1.14 recovery procedure</a> and the repository guide ETCD-RECOVERY.md. Only proceed once every intended control plane reports etcd Preparing.</li>
             <li>Recover on one control plane using the verified snapshot. Never repeat an uncertain bootstrap. Check etcd membership, the API VIP and all nodes before resuming automation.</li>

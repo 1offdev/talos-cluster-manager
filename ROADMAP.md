@@ -33,6 +33,11 @@ This checklist tracks source changes separately from lab validation. A checked i
 - [x] Optional signing region for custom S3 endpoints
 - [x] Software updates links directly to matched upstream GitHub releases
 
+## Preview 6
+
+- [x] Copyable setup, recovery and diagnostic commands with manual fallback
+- [x] Consistent first-run navigation and appearance across page transitions
+
 ## Lab validation
 
 Use a disposable cluster with approved addresses, tested backups and permission to make changes. Start with [the lab checklist](LAB-CHECKS.md).

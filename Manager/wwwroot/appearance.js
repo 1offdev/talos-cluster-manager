@@ -1,23 +1,35 @@
 // Apply the saved preference before first paint, including static sign-in pages.
 (() => {
     const key = "talos.appearance";
-    const root = document.documentElement;
-    function apply(preference) {
-        root.dataset.appearance = ["light", "dark"].includes(preference) ? preference : "system";
+    let preference = "system";
+    function apply() {
+        document.documentElement.dataset.appearance = preference;
         const selector = document.getElementById("appearance");
-        if (selector) selector.value = root.dataset.appearance;
+        if (selector) selector.value = preference;
     }
-    try { apply(localStorage.getItem(key)); }
-    catch { apply("system"); }
+    function restore() {
+        try {
+            const saved = localStorage.getItem(key);
+            preference = ["light", "dark"].includes(saved) ? saved : "system";
+        } catch { /* Keep the in-memory selection when storage is unavailable. */ }
+        apply();
+    }
+    restore();
 
-    window.addEventListener("pageshow", () => apply(root.dataset.appearance));
+    // Enhanced navigation patches the root attributes and form controls without a page load.
+    document.addEventListener("DOMContentLoaded", () => {
+        apply();
+        window.Blazor?.addEventListener("enhancedload", apply);
+    }, { once: true });
+    window.addEventListener("pageshow", restore);
     window.addEventListener("storage", e => {
-        if (e.key === key) apply(e.newValue);
+        if (e.key === key || e.key === null) restore();
     });
     document.addEventListener("change", e => {
         if (e.target.id !== "appearance") return;
-        apply(e.target.value);
-        try { localStorage.setItem(key, root.dataset.appearance); }
+        preference = e.target.value;
+        apply();
+        try { localStorage.setItem(key, preference); }
         catch { /* The preference still works in this document when storage is blocked. */ }
     });
 })();
@@ -52,3 +64,23 @@
         } else if (!event.target.closest("#navigation")) close();
     });
 })();
+
+// Shared by static and interactive pages. Only copy the displayed command, never a form value.
+document.addEventListener("click", async event => {
+    const button = event.target.closest(".command-block button");
+    if (!button) return;
+    const block = button.closest(".command-block");
+    const code = block.querySelector("code");
+    const status = block.querySelector('[role="status"]');
+    try {
+        await navigator.clipboard.writeText(code.textContent);
+        status.textContent = block.querySelector("strong").textContent + " command copied.";
+    } catch {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        status.textContent = "Clipboard unavailable. Copy the selected command manually.";
+    }
+});

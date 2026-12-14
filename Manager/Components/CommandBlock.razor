@@ -1,0 +1,18 @@
+<div class="command-block">
+    <div class="command-bar">
+        <strong>@Label</strong>
+        <button type="button" aria-label="Copy @Label command">
+            <Icon Name="document-duplicate" /> Copy
+        </button>
+    </div>
+    @if (Hint != null) { <p>@Hint</p> }
+    <pre><code>@Command</code></pre>
+    <span role="status"></span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Command { get; set; } = "";
+    [Parameter] public string? Hint { get; set; }
+    internal const string Nodes = "kubectl get nodes -o wide";
+}

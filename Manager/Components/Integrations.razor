@@ -96,7 +96,8 @@
                     <details>
                         <summary>How to check for conflicts</summary>
                         <p>A namespace groups resources inside Kubernetes. Check whether another installation owns the target namespace or runs the same controller elsewhere.</p>
-                        <p>Custom resource definitions (CRDs) add resource types to the entire cluster. Use <strong>kubectl get crds</strong> with this cluster’s kubeconfig and confirm ownership before installing overlapping types.</p>
+                        <p>Custom resource definitions (CRDs) add resource types to the entire cluster. Use this cluster’s kubeconfig to list existing types and confirm ownership before installing overlapping types.</p>
+                        <CommandBlock Label="List custom resource definitions" Command="kubectl get crds" />
                     </details>
                     @if (choice == "metallb") { <p>Gateway VIP · @(Job.Plan.GatewayVip ?? "No reservation"). Reserve this virtual IP for the gateway and exclude it from DHCP.</p> }
                     @if (choice == "f5")

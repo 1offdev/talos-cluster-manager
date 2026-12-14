@@ -28,9 +28,6 @@
 .gitops-controller legend { margin-bottom: .75rem; font-size: 1.0625rem; font-weight: 600; }
 .gitops-controller .well { margin-top: .75rem; }
 .gitops-controller details.well[open] summary { margin-bottom: .75rem; }
-.gitops-cli div { display: flex; gap: .5rem; align-items: center; }
-.gitops-cli code { flex: 1; white-space: pre-wrap; }
-.gitops-cli div + p { margin-top: 1rem; }
 @container fleet (width < 48rem) {
     .gitops-filters { grid-template-columns: 1fr; gap: .75rem; }
     .gitops td:nth-child(n) { min-width: 0; max-width: none; white-space: normal; }

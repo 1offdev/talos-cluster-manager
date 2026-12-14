@@ -46,7 +46,11 @@
         }
         @if (Job.Error is not null)
         {
-            <div class="error" role="alert">@Job.Error</div>
+            <div class="error" role="alert">@Job.Error.Replace(CommandBlock.Nodes, "the Kubernetes node list")</div>
+            @if (Job.Error.Contains(CommandBlock.Nodes, StringComparison.Ordinal))
+            {
+                <CommandBlock Label="Check Kubernetes node readiness" Command="@CommandBlock.Nodes" />
+            }
         }
         @if (actionError is not null)
         {

@@ -53,6 +53,12 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         return await db.Admins.AnyAsync();
     }
 
+    internal async Task<bool> HasSavedConnection(CancellationToken ct)
+    {
+        await using var db = await Authorized();
+        return await db.Admins.AnyAsync(admin => admin.Credentials != null, ct);
+    }
+
     private string? selectedEndpoint;
 
     public async Task<string[]> Endpoints()

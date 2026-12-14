@@ -34,7 +34,11 @@
                         </div>
                         <div>
                             <strong>@group.Key.Reason</strong>
-                            <p>@group.Key.Guidance</p>
+                            <p>@group.Key.Guidance.Replace(CommandBlock.Nodes, "Kubernetes nodes")</p>
+                            @if (group.Key.Guidance.Contains(CommandBlock.Nodes, StringComparison.Ordinal))
+                            {
+                                <CommandBlock Label="Check Kubernetes node readiness" Command="@CommandBlock.Nodes" />
+                            }
                             @if (count > 1)
                             {
                                 <details>

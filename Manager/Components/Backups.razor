@@ -19,14 +19,42 @@
     </details>
     <details class="well">
         <summary>Start a fresh manager from a backup</summary>
-        <p>Stop the original manager. On a fresh host, use the same build with empty data and key volumes. Run recovery before initial setup.</p>
-        <p>In Bash with your saved Compose files and encrypted kit, enter the recovery passphrase at the prompt.</p>
-        <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>read -rsp 'Recovery passphrase: ' phrase
-echo
-{ printf '%s\n' "$phrase"; cat manager-recovery.tcm; } |
-  docker compose run --rm --no-deps -T manager --recover
-unset phrase</code></pre>
-        <p>For a specific point, append a UTC timestamp such as <code>2026-01-15T14:30:00Z</code> after <code>--recover</code>.</p>
-        <p>After recovery succeeds, run <code>docker compose up -d --no-build --wait</code> and sign in with the original local administrator password. Review paused jobs and disabled accounts, then reconnect SSO, notifications and backups. Export a new kit.</p>
+        <ol class="recovery-steps">
+            <li>
+                <h3>Prepare a fresh host</h3>
+                <p>Stop or isolate the original manager. Use the same image version and empty data and key volumes. Skip initial administrator setup.</p>
+                <p>Open Bash in the directory with your saved Compose files, <code>.env</code> and encrypted kit named <code>manager-recovery.tcm</code>.</p>
+                <CommandBlock Label="Pull the matching image" Command="docker compose pull manager" />
+            </li>
+            <li>
+                <h3>Restore the manager database</h3>
+                <p>Paste the entire block into Bash. Press Enter for the latest backup or enter a retained UTC time such as <code>2026-01-15T14:30:00Z</code>. Then enter the recovery kit passphrase at the hidden prompt.</p>
+                <CommandBlock Label="Restore from the encrypted kit" Command="@Restore" />
+                <p class="warning">Continue only when you see <strong>Recovery complete</strong>. If recovery fails, resolve the error before starting the manager.</p>
+            </li>
+            <li>
+                <h3>Start the recovered manager</h3>
+                <p>Use the same Compose directory and project so the manager opens the restored volumes.</p>
+                <CommandBlock Label="Start the manager" Command="docker compose up -d --no-build --wait" />
+            </li>
+            <li>
+                <h3>Review access and resume services</h3>
+                <p>Sign in with the original local administrator password. Review paused jobs and disabled accounts. Reconnect SSO, notifications and backups, then export a new recovery kit.</p>
+            </li>
+        </ol>
     </details>
 </main>
+
+@code {
+    private const string Restore = """
+        (
+          set +x
+          set -o pipefail
+          IFS= read -rp 'UTC time (Enter for latest): ' at || exit 1
+          IFS= read -rsp 'Recovery passphrase: ' phrase || exit 1
+          echo
+          { printf '%s\n' "$phrase"; cat manager-recovery.tcm; } |
+            docker compose run --rm --no-deps -T manager --recover ${at:+"$at"}
+        )
+        """;
+}

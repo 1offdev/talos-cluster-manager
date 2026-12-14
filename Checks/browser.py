@@ -55,6 +55,18 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
             click('Create administrator')
             if token=='invalid': wait('Setup failed')
         wait('Connect to vCenter')
+        inventory = '#navigation section[aria-labelledby="inventory-title"]'
+        for route in ["audit", "backups", "users", "groups", "security", "updates"]:
+            driver.find_element("css selector", f'#navigation a[href="/{route}"]').click()
+            WebDriverWait(driver, 5).until(lambda d: d.find_element("css selector", f'#navigation a[aria-current="page"][href="/{route}"]'))
+            assert len(driver.find_elements("css selector", inventory + " button:disabled")) == 6, route
+            assert len(driver.find_elements("css selector", inventory + " a")) == 1, route
+        driver.find_element("css selector", inventory + ' a[href="/?view=Connection"]').click()
+        wait('Connect to vCenter')
+        print('PASS clean install infrastructure controls remain disabled across administration pages')
+        # Start the deployment flow at the default URL so refresh resumes the active job.
+        driver.get(base)
+        wait("Connect to vCenter")
         guide = driver.find_element('css selector', '.account-guide summary')
         guide.click()
         wait('VirtualMachine.Inventory.Delete')

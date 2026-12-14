@@ -31,7 +31,8 @@
                     </tbody>
                 </table>
             </div>
-            <p>Each VM must match a unique internal IP and role. Compare <span class="identifier">kubectl get nodes -o wide</span> with the Machines inventory. Unknown means a report lacks a recognized Talos or kubelet version. Run upgrade preflight to verify server versions before making changes.</p>
+            <p>Each VM must match a unique internal IP and role. Compare the node addresses below with the Machines inventory. Unknown means a report lacks a recognized Talos or kubelet version. Run upgrade preflight to verify server versions before making changes.</p>
+            <CommandBlock Label="List Kubernetes nodes and addresses" Command="@CommandBlock.Nodes" />
         }
     </ObservationFeed>
 </section>

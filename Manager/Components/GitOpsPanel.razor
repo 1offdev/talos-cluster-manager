@@ -30,7 +30,7 @@
             <p>Use the kubeconfig for @current.Name on a trusted workstation. Verify the context before inspecting controller workloads and the bootstrap resources. These commands only read status.</p>
             @foreach (var command in Commands(current, addon))
             {
-                <div><code>@command</code><CopyValue Label="command" Value="@command" /></div>
+                <CommandBlock Label="@command.Label" Command="@command.Text" />
             }
             <p>Before retrying a paused operation, check namespace ownership and any partial installation. The manager leaves existing resources in place.</p>
         </details>
@@ -191,17 +191,17 @@
         }
     </div>;
 
-    private static IEnumerable<string> Commands(Job job, AddOn app)
+    private static IEnumerable<(string Label, string Text)> Commands(Job job, AddOn app)
     {
-        yield return "kubectl config current-context";
-        yield return $"kubectl -n {app.Namespace} get deployments,statefulsets,pods";
+        yield return ("Check the current context", "kubectl config current-context");
+        yield return ("Inspect controller workloads", $"kubectl -n {app.Namespace} get deployments,statefulsets,pods");
         if (!System.Text.RegularExpressions.Regex.IsMatch(job.Name, @"\A[a-z0-9][a-z0-9-]*\z")) yield break;
         if (app.Id == "flux")
         {
-            yield return $"kubectl -n flux-system get gitrepositories.source.toolkit.fluxcd.io {job.Name}-bootstrap";
-            yield return $"kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io {job.Name}-bootstrap";
+            yield return ("Inspect the Flux repository", $"kubectl -n flux-system get gitrepositories.source.toolkit.fluxcd.io {job.Name}-bootstrap");
+            yield return ("Inspect the Flux sync", $"kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io {job.Name}-bootstrap");
         }
-        else yield return $"kubectl -n argocd get applications.argoproj.io {job.Name}-bootstrap";
+        else yield return ("Inspect the Argo CD application", $"kubectl -n argocd get applications.argoproj.io {job.Name}-bootstrap");
     }
 
     private void Reset()

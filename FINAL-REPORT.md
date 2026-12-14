@@ -1,5 +1,11 @@
 # Talos Cluster Manager · 14 December 2026
 
+## v0.1.0-preview.6
+
+Setup includes copyable commands for Docker Compose, standalone Docker and native installations. Recovery separates preparation, restore, startup and access review. The Bash script prompts for an optional UTC time. The sidebar consistently requires a saved vCenter for infrastructure pages. Appearance persists across Audit log filtering and browser history.
+
+The Release build and all 46 isolated checks passed. Chromium covered command copying and fallback, initial navigation, audit filters in all three appearance modes, and responsive layouts. The copied Bash script passed argument and binary input checks with a local Docker substitute. Litestream recovery used an isolated HTTPS S3 emulator. Live infrastructure remains untested.
+
 ## v0.1.0-preview.5
 
 The recovery kit instructions now apply across deployments. The [backup guide](BACKUPS.md) covers key storage by host. The encryption and kit format are unchanged. The Release build and 46 isolated checks passed. Chromium verified the platform-neutral form and downloaded a kit. Local HTTPS S3 recovery checks passed, including restart, restore and recovered administrator login.

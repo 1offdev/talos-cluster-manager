@@ -43,6 +43,39 @@ def wait_http(url, context=None):
     raise RuntimeError("Local test server did not start")
 
 
+def check_restore_commands(browser, base, directory):
+    browser.execute_cdp_cmd("Browser.grantPermissions", {"origin": base,
+        "permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]})
+    blocks = browser.find_elements("css selector", ".recovery-steps .command-block")
+    assert len(blocks) == 3
+    copied = []
+    for block in blocks:
+        button = block.find_element("tag name", "button")
+        browser.execute_script("arguments[0].scrollIntoView({block:'center'})", button)
+        button.click()
+        WebDriverWait(browser, 5).until(lambda _: "copied" in block.find_element("css selector", "[role=status]").text)
+        command = browser.execute_async_script("navigator.clipboard.readText().then(arguments[0])")
+        assert command == block.find_element("tag name", "code").get_attribute("textContent")
+        copied.append(command)
+    assert copied[0] == "docker compose pull manager"
+    assert copied[2] == "docker compose up -d --no-build --wait"
+    # Substitute a local shell function for Docker. Capture the arguments and binary stdin.
+    stub = r"""docker() { printf '%s\n' "$@" > args; cat > input; }
+"""
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        work = Path(tmp)
+        kit = b"TCM1\x00\xff\n"
+        (work/"manager-recovery.tcm").write_bytes(kit)
+        secret = r"  synthetic $value\with spaces  "
+        for stamp in ["", "2026-01-15T14:30:00Z"]:
+            subprocess.run(["bash", "-c", stub + copied[1]], input=f"{stamp}\n{secret}\n".encode(),
+                           cwd=work, check=True, timeout=5)
+            expected = "compose run --rm --no-deps -T manager --recover".split()
+            assert (work/"args").read_text().splitlines() == expected + ([stamp] if stamp else [])
+            assert (work/"input").read_bytes() == secret.encode() + b"\n" + kit
+    print("PASS clipboard and Bash recovery commands for latest and point-in-time restore")
+
+
 def run(directory, endpoint):
     base = "http://127.0.0.1:" + str(port())
     data = directory / "data"
@@ -86,6 +119,9 @@ def run(directory, endpoint):
         app = subprocess.Popen(command, env=env)
         try:
             login()
+            click("summary", "Start a fresh manager")
+            check_restore_commands(browser, base, directory)
+            click("summary", "Start a fresh manager")
             for label, value in [("Bucket", "example-backups"), ("Custom endpoint", endpoint),
                                  ("Access key ID", "example"), ("Secret access key", "test-only-$value")]:
                 field(label).send_keys(value)

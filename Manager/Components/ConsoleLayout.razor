@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject ConsoleService Service
 
 <a class="skip" href="@($"{Context.Request.Path}{Context.Request.QueryString}#workspace")" data-enhance-nav="false">Skip to content</a>
 <header class="masthead">
@@ -16,13 +17,21 @@
 <div class="console">
     @if (!Admin || Path != "/")
     {
-        <ConsoleNav Current="@Path" Administrator="@Admin" />
+        <ConsoleNav Current="@Path" Administrator="@Admin" Unavailable="@(!hasConnection)" />
     }
     @Body
 </div>
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private bool hasConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Admin && Path != "/")
+            hasConnection = await Service.HasSavedConnection(Context.RequestAborted);
+    }
+
     private bool Admin => Context.User.IsInRole("Administrator");
     private string Path => "/" + Context.Request.Path.Value!.Trim('/').ToLowerInvariant();
 }

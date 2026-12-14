@@ -26,7 +26,7 @@
                     var version = release?.Version;
                     <tr @key="source.Id">
                         <td><a href="@(release?.Page ?? source.Page)" target="_blank" rel="noopener noreferrer">@source.Label</a></td>
-                        <td>@(source.Current ?? "Source build")</td>
+                        <td>@(source.Id == "manager" ? ReleaseSource.ManagerBuild : source.Current)</td>
                         <td>@(version ?? "—")</td>
                         <td>@(Catalog.Latest == null ? "Unchecked" : ReleaseSource.Compare(source.Current, version))</td>
                     </tr>

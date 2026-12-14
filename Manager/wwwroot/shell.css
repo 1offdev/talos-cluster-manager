@@ -69,6 +69,14 @@
     flex-direction: column;
     gap: 1.25rem;
 }
+.manager-version {
+    margin-top: auto;
+    padding: 1rem .75rem 0;
+    border-top: 1px solid var(--line);
+    font-size: .8125rem;
+    font-variant-numeric: tabular-nums;
+    user-select: all;
+}
 #navigation section { display: grid; gap: .125rem; }
 #navigation section + section { border-top: 1px solid var(--line); padding-top: 1.25rem; }
 #navigation h2 {

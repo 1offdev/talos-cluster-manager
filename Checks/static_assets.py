@@ -83,7 +83,7 @@ def verify_assets(browser, base):
     print(f"PASS {len(seen)} asset URLs across three Accept-Encoding headers")
 
 
-def verify_browser(base, work):
+def verify_browser(base, work, release=None):
     options = webdriver.ChromeOptions()
     options.set_capability("goog:loggingPrefs", {"performance": "ALL", "browser": "ALL"})
     for arg in ("--headless", "--disable-background-networking", "--disable-component-update",
@@ -122,6 +122,13 @@ def verify_browser(base, work):
         wait = WebDriverWait(browser, 15)
         wait.until(lambda d: d.find_element("id", "vc-password"))
         verify_assets(browser, base)
+        version = browser.find_element("css selector", "#navigation .manager-version").get_attribute("textContent")
+        prefix = "Talos Cluster Manager version "
+        if release:
+            assert version == prefix + release, version
+        else:
+            assert re.fullmatch(r"Source build( · [0-9a-fA-F]{8})?", version.removeprefix(prefix)), version
+        print("PASS running version", version)
         panel = browser.find_element("xpath", "//summary[contains(., 'Manager tools')]")
         panel.click()
         assert "Verified" in panel.text
@@ -156,7 +163,9 @@ with tempfile.TemporaryDirectory() as temp:
     with host(["dotnet", "run", "--project", "Manager"], repo, root/"build") as url:
         verify_browser(url, root/"build")
     output = root/"publish"
-    subprocess.run(["dotnet", "publish", "Manager", "-c", "Release", "-o", output], cwd=repo, check=True)
+    release = "v0.0.0-preview.42"
+    subprocess.run(["dotnet", "publish", "Manager", "-c", "Release", "-o", output,
+                    "--artifacts-path", root/"artifacts", f"-p:ManagerRelease={release}"], cwd=repo, check=True)
     # Launch from a different directory to catch accidental reliance on the shell's cwd.
     with host(["dotnet", output/"Manager.dll"], root, root/"published") as url:
-        verify_browser(url, root/"published")
+        verify_browser(url, root/"published", release)

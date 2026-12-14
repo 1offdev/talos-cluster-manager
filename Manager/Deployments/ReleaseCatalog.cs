@@ -22,8 +22,18 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
         new("flux", "fluxcd/flux2", "v")
     ];
 
-    internal static string? ManagerTag => typeof(ReleaseSource).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+    private static string? ManagerTag { get; } = typeof(ReleaseSource).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .FirstOrDefault(a => a.Key == "ManagerRelease")?.Value;
+    internal static string ManagerBuild { get; } = ManagerTag ?? SourceBuild();
+
+    private static string SourceBuild()
+    {
+        var version = typeof(ReleaseSource).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var revision = version?.Split('+', 2).ElementAtOrDefault(1);
+        return revision is { Length: 40 or 64 } && revision.All(char.IsAsciiHexDigit)
+            ? $"Source build · {revision[..8]}" : "Source build";
+    }
+
     internal string Label => Id == "manager" ? "Talos Cluster Manager" : AddOn.Get(Id).Label;
     internal string? Current => Id == "manager" ? ManagerTag?.TrimStart('v') : AddOn.Get(Id).Version;
     internal string Page => $"https://github.com/{Project}/" + (Id == "f5" ? "tree/gh-pages/stable" : "releases");

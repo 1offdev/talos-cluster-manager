@@ -26,7 +26,8 @@ internal static class MaintenanceChecks
             INSERT INTO EtcdCopies(Stream,JobId,Stamp,ObjectKey,Result)
             VALUES({settings.Stream},{job.Id},{stamp},{key},'Running')
             """);
-        await EtcdRecovery.Record(db, settings, job, key, 3, System.Security.Cryptography.SHA256.HashData("abc"u8), default);
+        var bytes = BackupChecks.SnapshotBytes();
+        await EtcdRecovery.Record(db, settings, job, key, bytes.Length, System.Security.Cryptography.SHA256.HashData(bytes), default);
         fixture.Vms["demo-cp1"] = "vm-1";
         fixture.Imports = 1;
         fixture.Failure = "";

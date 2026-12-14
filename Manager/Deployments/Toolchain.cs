@@ -31,6 +31,7 @@ internal sealed class Toolchain
     internal static readonly Toolchain Current = new();
     internal ToolPin[] Pins { get; }
     internal string Root { get; }
+    internal string LegacyRoot { get; }
     internal string Platform { get; }
     internal bool Bundled { get; }
     private volatile string? problem;
@@ -60,7 +61,8 @@ internal sealed class Toolchain
         var parent = directory ?? Environment.GetEnvironmentVariable("TALOS_MANAGER_TOOLS") ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "talos-manager-tools");
         if (!Path.IsPathFullyQualified(parent)) throw new SafeError("TALOS_MANAGER_TOOLS requires an absolute path.");
-        Root = Path.Combine(parent, Platform, $"{m.Govc}-{m.Talosctl}-{m.Kubectl}");
+        LegacyRoot = Path.Combine(parent, Platform, $"{m.Govc}-{m.Talosctl}-{m.Kubectl}");
+        Root = $"{LegacyRoot}-{m.Litestream}-{m.Helm}";
     }
 
     private static async Task Verify(string path, string digest, string name, CancellationToken ct)
@@ -70,13 +72,28 @@ internal sealed class Toolchain
         if (actual != digest) throw new SafeError($"{name} failed SHA-256 verification. Execution blocked.");
     }
 
-    private async Task Install(ToolPin pin, string path, HttpClient client, CancellationToken ct)
+    private async Task Install(ToolPin pin, string path, HttpClient client, bool repair, CancellationToken ct)
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         Directory.CreateDirectory(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var staging = Directory.CreateDirectory(Path.Combine(Root, ".install-" + Guid.NewGuid().ToString("N")), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
         try
         {
+            var legacy = Path.Combine(LegacyRoot, pin.Name);
+            if (!repair && Stamp(legacy) != default)
+            {
+                // Keep previous releases usable offline. Only promote a private,
+                // reverified copy, never a link to another release's executable.
+                var copy = Path.Combine(staging, "prior");
+                File.Copy(legacy, copy);
+                await using var file = File.OpenRead(copy);
+                if (Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct)) == pin.Digest)
+                {
+                    File.SetUnixFileMode(copy, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                    File.Move(copy, path, overwrite: true);
+                    return;
+                }
+            }
             var download = Path.Combine(staging, "download");
             var binary = download;
             using var response = await client.GetAsync(pin.Url, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -135,7 +152,7 @@ internal sealed class Toolchain
                 {
                     if (!install || Bundled) throw new SafeError($"Missing managed {pin.Name} {pin.Version}.");
                     Console.WriteLine($"Installing verified {pin.Name} {pin.Version} for {Platform}…");
-                    await Install(pin, path, source ?? client!, timeout.Token);
+                    await Install(pin, path, source ?? client!, repair, timeout.Token);
                 }
                 var stamp = Stamp(path);
                 if (stamp == default) throw new SafeError($"Expected a regular managed {pin.Name} binary.");

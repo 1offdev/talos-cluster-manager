@@ -113,6 +113,9 @@ internal static class ManagerBackups
 
     public static Task Initialize(Store db) => db.Database.ExecuteSqlRawAsync("""
         CREATE TABLE IF NOT EXISTS BackupSettings (Id INTEGER PRIMARY KEY, Protected TEXT NOT NULL, Revision INTEGER NOT NULL, Probe TEXT);
+        CREATE TABLE IF NOT EXISTS BackupVerifications (
+            Stream TEXT NOT NULL, Revision INTEGER NOT NULL, Historical INTEGER NOT NULL, Attempt INTEGER NOT NULL,
+            Passed INTEGER NOT NULL, LastPass INTEGER, RecoveryPoint INTEGER, PRIMARY KEY(Stream, Historical));
         CREATE TABLE IF NOT EXISTS EtcdRequests (Stream TEXT NOT NULL, JobId INTEGER NOT NULL, PRIMARY KEY(Stream, JobId));
         CREATE TABLE IF NOT EXISTS KitExports (Id INTEGER PRIMARY KEY, Revision INTEGER NOT NULL, Fingerprint TEXT NOT NULL, Stamp INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS EtcdIntegrity (
@@ -120,6 +123,10 @@ internal static class ManagerBackups
             ClusterName TEXT NOT NULL, Vip TEXT NOT NULL, TalosVersion TEXT NOT NULL, KubernetesVersion TEXT NOT NULL,
             Bytes INTEGER NOT NULL, Digest TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS EtcdCopies (Stream TEXT NOT NULL, JobId INTEGER NOT NULL, Stamp INTEGER NOT NULL, ObjectKey TEXT PRIMARY KEY, Result TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS EtcdSources (
+            ObjectKey TEXT PRIMARY KEY REFERENCES EtcdCopies(ObjectKey) ON DELETE CASCADE,
+            SourceJson TEXT NOT NULL, EtcdRevision INTEGER);
+        CREATE INDEX IF NOT EXISTS IX_EtcdCopies_Schedule ON EtcdCopies(Stream,JobId,Stamp);
         """);
 
     internal static async Task<BackupSettings> Read(Store db, Vault vault, CancellationToken ct = default)

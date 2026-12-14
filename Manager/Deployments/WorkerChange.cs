@@ -66,6 +66,7 @@ public sealed partial class Dispatcher
             job.Plan = plan with { Maintenance = intent };
             job.Step = message;
             job.Record(message);
+            Audit.Step(db, job, "workers", $"{intent.Action} · {phase}");
             await db.SaveChangesAsync(ct);
         }
 

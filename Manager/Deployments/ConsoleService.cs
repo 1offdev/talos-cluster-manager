@@ -27,9 +27,24 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
     private async Task<Store> Authorized(int id, ClusterAction any)
     {
         await using var guard = await factory.CreateDbContextAsync();
-        if (!await ClusterAccess.Allows(guard, sessions, await Principal(), id, any))
-            throw new SafeError("Access denied. Check your session and permissions for this cluster.");
+        await RequireAccess(guard, id, any);
         return await factory.CreateDbContextAsync();
+    }
+
+    // Check permissions after acquiring the SQLite write lock for mutations.
+    // A grant may expire or be revoked while a request waits for another writer.
+    private async Task RequireAccess(Store db, int id, ClusterAction any)
+    {
+        if (!await ClusterAccess.Allows(db, sessions, await Principal(), id, any))
+            throw new SafeError("Access denied. Check your session and permissions for this cluster.");
+    }
+
+    private async Task Approve(Store db, Job job, string action)
+    {
+        var actor = (await Principal()).Identity?.Name ?? throw new SafeError("Sign in again.");
+        if (job.Plan.Window is { } w && job.Status.EndsWith("queued", StringComparison.Ordinal))
+            action += $" · start {w.Start:u} to {w.End:u}";
+        db.AuditEvents.Add(new() { Actor = actor, Category = "Approval", Action = action, JobId = job.Id });
     }
 
     public async Task<bool> Configured()
@@ -111,6 +126,7 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
                 throw new SafeError("This endpoint already exists. Select it before updating credentials.");
             entries[index] = c;
         }
+        await Audit.Write(db, "admin", "Inventory", index == -1 ? $"Added vCenter #{entries.Length}" : $"Updated vCenter #{index + 1}");
         admin.Credentials = vault.Seal("vcenter", JsonSerializer.Serialize(entries));
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -171,6 +187,7 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         db.Jobs.Add(job);
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 }) { throw Duplicate(); }
+        await Audit.Write(db, "admin", "Approval", $"Deploy {job.Name} · {job.Nodes.Length} VMs · {plan.TalosVersion} · Kubernetes {plan.KubernetesVersion}", job.Id);
         await transaction.CommitAsync();
         return job.Id;
     }
@@ -199,7 +216,9 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
     public async Task<Readiness?> ReadinessFor(int id, CancellationToken ct)
     {
         await using var db = await Authorized(id, ClusterAction.Monitor);
-        return await monitor.Read(id, ct);
+        var readiness = await monitor.Read(id, ct);
+        await using var check = await Authorized(id, ClusterAction.Monitor);
+        return readiness;
     }
 
     public async Task<Job[]> Jobs()
@@ -208,14 +227,15 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         if (!sessions.Authenticated(user)) throw new SafeError("Session expired. Sign in again.");
         await using var db = await factory.CreateDbContextAsync();
         var admin = sessions.Valid(user);
-        var visible = db.Visible(user);
+        var visible = db.Visible(user, sessions);
         if (!admin && !await db.Current(user).AnyAsync()) throw new SafeError("Account changed. Sign in again.");
         // Keep sealed credentials and machine configs out of long-lived circuit state.
-        return await db.Jobs.AsNoTracking().Where(j => admin || visible.Any(g => g.JobId == j.Id)).OrderByDescending(j => j.Id)
+        var rights = admin ? null : (await visible.AsNoTracking().ToListAsync()).ToLookup(g => g.JobId);
+        var result = await db.Jobs.AsNoTracking().Where(j => admin || visible.Any(g => g.JobId == j.Id)).OrderByDescending(j => j.Id)
             .Select(j => new Job
             {
                 Id = j.Id,
-                Permissions = admin ? ClusterAccess.All : visible.Where(g => g.JobId == j.Id).OrderBy(g => g.AccountId).Select(g => g.Actions).FirstOrDefault(),
+                Permissions = admin ? ClusterAccess.All : ClusterAction.None,
                 Name = j.Name,
                 Vip = j.Vip,
                 Intent = j.Intent,
@@ -226,20 +246,34 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
                 Step = j.Step,
                 Error = j.Error,
                 Importing = j.Importing,
-                HasKubeconfig = j.Kubeconfig != null,
-                HasTalosconfig = j.Talosconfig != null
+                HasKubeconfig = j.Kubeconfig != null && (admin || visible.Any(g => g.JobId == j.Id &&
+                    (g.Actions & (ClusterAction.Monitor | ClusterAction.DownloadKubeconfig)) != 0)),
+                HasTalosconfig = j.Talosconfig != null && (admin || visible.Any(g => g.JobId == j.Id &&
+                    (g.Actions & ClusterAction.DownloadTalosconfig) != 0))
             }).ToArrayAsync();
+        if (rights == null) return result;
+        foreach (var job in result)
+        {
+            foreach (var grant in rights[job.Id])
+                job.Permissions |= grant.Actions;
+            // Surface the earliest upcoming deadline when multiple sources apply.
+            job.GrantExpiresUtc = rights[job.Id].Min(g => g.ExpiresUtc);
+        }
+        if (!sessions.Authenticated(user)) throw new SafeError("Session expired. Sign in again.");
+        return result.Where(j => j.Allows(ClusterAction.View)).ToArray();
     }
 
     public async Task Destroy(Job reviewed, string confirmation)
     {
-        await using var db = await Authorized(reviewed.Id, ClusterAction.Destroy);
+        await using var db = await factory.CreateDbContextAsync();
         await using var transaction = await db.Database.BeginTransactionAsync();
+        await RequireAccess(db, reviewed.Id, ClusterAction.Destroy);
         await IntegrationWorker.RequireIdle(db, reviewed.Id);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         if (!job.CanDestroy || confirmation != job.Name || job.Status != reviewed.Status ||
             job.Resources != reviewed.Resources || job.Intent != reviewed.Intent || job.Updated != reviewed.Updated)
             throw new SafeError("Check the cluster name and refresh the deployment before confirming teardown.");
+        await Approve(db, job, $"Destroy {job.Name} · {job.Nodes.Length} recorded VMs");
         job.Status = "Teardown queued";
         job.Error = null;
         job.Step = "Waiting for teardown checks";
@@ -251,14 +285,18 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
     public async Task Cancel(int id)
     {
         await using var db = await Authorized(id, ClusterAction.Cancel);
-        await dispatcher.Cancel(db, id);
+        await dispatcher.Cancel(db, id, (await Principal()).Identity!.Name!, () => RequireAccess(db, id, ClusterAction.Cancel));
     }
 
     public async Task Retry(int id)
     {
-        await using var db = await Authorized(id, ClusterAction.Retry);
+        await using var db = await factory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await RequireAccess(db, id, ClusterAction.Retry);
         var changed = await db.Jobs.Where(j => j.Id == id && (j.Status == "Paused" || j.Status == "Cancelled"))
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Queued").SetProperty(j => j.Error, (string?)null).SetProperty(j => j.Updated, DateTime.UtcNow));
         if (changed == 0) throw new SafeError("Deployment is no longer paused. Refresh its status.");
+        await Audit.Write(db, (await Principal()).Identity!.Name!, "Approval", "Retry deployment", id);
+        await tx.CommitAsync();
     }
 }

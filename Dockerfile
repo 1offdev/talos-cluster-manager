@@ -7,7 +7,8 @@ COPY Manager/Manager.csproj Manager/packages.lock.json Manager/
 COPY Manager/Components/App.razor Manager/Components/
 RUN --mount=type=cache,target=/root/.nuget/packages dotnet restore Manager --locked-mode
 COPY Manager/ Manager/
-RUN --mount=type=cache,target=/root/.nuget/packages dotnet publish Manager --no-restore -c Release -o /out
+ARG MANAGER_RELEASE
+RUN --mount=type=cache,target=/root/.nuget/packages dotnet publish Manager --no-restore -c Release -o /out -p:ManagerRelease="$MANAGER_RELEASE"
 # Run on the target architecture so the installer also exercises every binary.
 RUN TALOS_MANAGER_TOOLS=/tools dotnet /out/Manager.dll --install-tools && chmod -R a+rX /tools
 

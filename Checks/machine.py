@@ -1,4 +1,5 @@
 """Run against a fresh Checks --browser --machine instance only."""
+import sqlite3
 import sys
 from pathlib import Path
 from selenium import webdriver
@@ -48,6 +49,27 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         wait("workload=beta")
         click("//summary[contains(.,'Version history')]")
         wait("workload=alpha")
+        click("//button[contains(.,'Review label rollback')]")
+        wait("Review label rollback on demo-cp1")
+        assert [e.text for e in browser.find_elements("xpath", "//tr[td='workload']/td")] == ["workload", "beta", "alpha"]
+        assert not element("//button[contains(.,'Queue label rollback')]").is_enabled()
+        click("//button[contains(.,'Cancel rollback')]")
+        wait("Edit a KubeNodeConfig label")
+        click("//button[contains(.,'Review label rollback')]")
+        element("//label[contains(.,'Type ROLLBACK demo-cp1')]/input").send_keys("ROLLBACK demo-cp1")
+        click("//button[contains(.,'Queue label rollback')]")
+        wait("Verified label rollback")
+        click("//summary[contains(.,'Machine configuration')]")
+        Select(element("//select[option='Choose a VM']")).select_by_value("vm-1")
+        click("//button[contains(.,'Inspect live')]")
+        wait("workload=alpha")
+        wait("Version history · 3")
+        with sqlite3.connect(root / "manager.db") as db:
+            rows = db.execute("SELECT Actor,Action FROM AuditEvents WHERE JobId=1").fetchall()
+            assert any(a == "admin" and "Roll back labels" in b for a, b in rows)
+            assert any(a == "system:configuration" and "Verified label rollback" in b for a, b in rows)
+            assert not any(x in str(rows) for x in ["sensitive-value", "alpha", "beta"])
+        print("PASS reviewed label rollback, cancellation, history and audit", flush=True)
         template = browser.execute_async_script("""
             const done = arguments[0];
             fetch('/template/1').then(r => r.text()).then(done);

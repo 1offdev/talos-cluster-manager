@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace Manager;
@@ -40,6 +39,7 @@ public sealed class MonitoringWorker(IDbContextFactory<Store> factory, Observati
         await using var db = await factory.CreateDbContextAsync(ct);
         await Alerts.Clean(db, ct);
         var ids = await db.Jobs.Where(j => j.Status == "Complete").Select(j => j.Id).ToArrayAsync(ct);
+        monitor.ForgetInactiveIntegrations(ids);
         await Parallel.ForEachAsync(ids, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = 2 },
             async (id, token) =>
             {
@@ -48,10 +48,23 @@ public sealed class MonitoringWorker(IDbContextFactory<Store> factory, Observati
                     ClusterObservation? sample = null;
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     timeout.CancelAfter(TimeSpan.FromSeconds(75));
-                    try { sample = await monitor.Read(id, timeout.Token); }
-                    catch (Exception) when (!token.IsCancellationRequested) { /* Feed the missing-sample rule. */ }
+                    bool? integrationIssue = null;
+                    async Task CollectCluster()
+                    {
+                        try { sample = await monitor.Read(id, timeout.Token); }
+                        catch (Exception) when (!token.IsCancellationRequested) { /* Feed the missing-sample rule. */ }
+                    }
+                    async Task CollectIntegrations()
+                    {
+                        try { integrationIssue = await monitor.ScanIntegrations(id, timeout.Token); }
+                        catch (Exception) when (!token.IsCancellationRequested)
+                        {
+                            logger.LogWarning("Integration health unavailable for deployment {Deployment}. Check database access and tools.", id);
+                        }
+                    }
+                    await Task.WhenAll(CollectCluster(), CollectIntegrations());
                     await using var current = await factory.CreateDbContextAsync(token);
-                    await Alerts.EvaluateJob(current, id, sample, token);
+                    await Alerts.EvaluateJob(current, id, sample, token, integrationIssue);
                     if (sample?.Hosts?.Machines is { Length: > 0 } machines)
                     {
                         var job = await current.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id && j.Status == "Complete", token);
@@ -72,7 +85,7 @@ public sealed class MonitoringWorker(IDbContextFactory<Store> factory, Observati
 internal static class AlertWebhook
 {
     private record Delivery(long Id, int JobId, string Name, string Code, string Event, long NextAttempt,
-        long Opened, long? Resolved, int Attempts, string Endpoint);
+        long Opened, long? Resolved, int Attempts, string Endpoint, string Format);
 
     internal static Uri Validate(string url)
     {
@@ -93,7 +106,8 @@ internal static class AlertWebhook
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var item = await db.Database.SqlQuery<Delivery>($"""
-                SELECT q.Id, n.JobId, j.Name, n.Code, q.Event, q.NextAttempt, n.Opened, n.Resolved, q.Attempts, s.Endpoint
+                SELECT q.Id, n.JobId, j.Name, n.Code, q.Event, q.NextAttempt, n.Opened, n.Resolved, q.Attempts, s.Endpoint,
+                    COALESCE(json_extract(s.Settings, '$.Format'), 'JSON') AS Format
                 FROM WebhookQueue q JOIN Notifications n ON q.AlertId=n.Id JOIN Jobs j ON n.JobId=j.Id
                 CROSS JOIN NotificationSettings s
                 WHERE s.Endpoint IS NOT NULL AND j.Status!='Destroyed' AND q.State='Pending' AND q.NextAttempt<={now}
@@ -108,14 +122,8 @@ internal static class AlertWebhook
                 using var request = new HttpRequestMessage(HttpMethod.Post, url);
                 var key = $"talos-{item.Id}-{item.Opened}";
                 request.Headers.Add("Idempotency-Key", key);
-                request.Content = JsonContent.Create(new
-                {
-                    id = key,
-                    cluster = item.Name,
-                    rule = item.Code,
-                    action = item.Event,
-                    at = DateTimeOffset.FromUnixTimeSeconds(item.Event == "opened" ? item.Opened : item.Resolved!.Value)
-                });
+                var at = DateTimeOffset.FromUnixTimeSeconds(item.Event == "opened" ? item.Opened : item.Resolved!.Value);
+                request.Content = new AlertMessage(key, item.Name, item.Code, item.Event, at).Content(item.Format);
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
                 if (response.IsSuccessStatusCode) state = "Delivered";
                 else if ((int)response.StatusCode < 500 && response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout))

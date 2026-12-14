@@ -84,6 +84,9 @@ public partial class ConsoleService
         await using var db = await Authorized();
         var c = vault.Read(await db.Admins.SingleAsync(), selectedEndpoint);
         profile.Validate(await vm.Discover(c, profile.Placement, CancellationToken.None));
+        await using var tx = await db.Database.BeginTransactionAsync();
         await Profiles.Save(db, c.Url, profile, previous);
+        await Audit.Write(db, "admin", "Inventory", $"Saved profile {profile.Name}");
+        await tx.CommitAsync();
     }
 }

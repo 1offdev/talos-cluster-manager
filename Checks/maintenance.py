@@ -32,6 +32,11 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         element("//*[@id='password']").send_keys((root / "test-password").read_text())
         click("//form[@action='/session']/button[@type='submit']")
         wait("Cluster maintenance")
+        click("//*[@id='restore-inspection']/summary")
+        click("//button[contains(.,'Compare VM inventory')]")
+        wait("1 of 2 VM identities matched")
+        wait("Hold changes.")
+        click("//*[@id='restore-inspection']/summary")
         summary = "//summary[contains(.,'Cluster maintenance')]"
 
         def select(action, worker=None):

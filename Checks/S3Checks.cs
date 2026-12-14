@@ -48,7 +48,24 @@ internal sealed class S3Checks : ITools
         using var obj = await client.GetObjectAsync(settings.Bucket, first.ObjectKey);
         using var copy = new MemoryStream();
         await EtcdRecovery.Verify(obj.ResponseStream, copy, first, default);
-        if (copy.Length != 100000) throw new Exception("Unexpected snapshot size.");
+        if (!copy.ToArray().SequenceEqual(BackupChecks.SnapshotBytes())) throw new Exception("Unexpected snapshot content.");
+        var output = Path.Combine(root, "verified.snapshot");
+        await EtcdOperator.Fetch(settings, first, output, default);
+        if (!File.ReadAllBytes(output).SequenceEqual(copy.ToArray())) throw new Exception("Offline recovery content changed.");
+        if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(output) & ~(UnixFileMode.UserRead | UnixFileMode.UserWrite)) != 0)
+            throw new Exception("Snapshot file permissions too broad.");
+        foreach (var invalid in new[] { first, first with { Stream = Guid.NewGuid().ToString("N") }, first with { Digest = new string('0', 64) } })
+        {
+            try
+            {
+                await EtcdOperator.Fetch(settings, invalid, first == invalid ? output : output + ".new", default);
+                throw new Exception("Unsafe snapshot export accepted.");
+            }
+            catch (SafeError) { }
+        }
+        if (File.Exists(output + ".new") || Directory.GetFiles(root, "*.partial").Length != 0)
+            throw new Exception("Incomplete snapshot remained on disk.");
+        Console.WriteLine("PASS native S3 recovery, overwrite refusal, destination and checksum gates");
         Console.WriteLine("PASS S3 etcd scheduled upload, duplicate check, manual copy and verified download");
     }
 
@@ -57,7 +74,7 @@ internal sealed class S3Checks : ITools
     {
         if (tool != "talosctl" || args[0] != "etcd" || args[1] != "snapshot" ||
             File.ReadAllText(Path.Combine(cwd!, "talosconfig")) != "test-only") throw new Exception("Unexpected operation");
-        File.WriteAllBytes(args[2], new byte[100000]);
+        File.WriteAllBytes(args[2], BackupChecks.SnapshotBytes());
         return Task.FromResult(new Result(0, "", ""));
     }
 }

@@ -11,8 +11,10 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
     readonly object gate = new();
     (int Id, CancellationTokenSource Source)? active;
 
-    public async Task Cancel(Store db, int id)
+    public async Task Cancel(Store db, int id, string actor = "system:dispatcher", Func<Task>? authorize = null)
     {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        if (authorize != null) await authorize();
         var count = await db.Jobs.Where(j => j.Id == id && (j.Status == "Queued" || j.Status == "Running"))
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Cancelling").SetProperty(j => j.Updated, DateTime.UtcNow));
         if (count == 0)
@@ -25,6 +27,8 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             count = await db.Jobs.Where(j => j.Id == id && (j.Status == "Rollback queued" || j.Status == "Rolling back"))
                 .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Stopping rollback").SetProperty(j => j.Updated, DateTime.UtcNow));
         if (count == 0) throw new SafeError("Deployment is no longer running.");
+        await Audit.Write(db, actor, "Approval", "Stop operation", id);
+        await tx.CommitAsync();
         lock (gate) if (active is { } run && run.Id == id) run.Source.Cancel();
     }
 
@@ -143,6 +147,7 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             ct.ThrowIfCancellationRequested();
             if (previous != null) job.Record("Passed · " + previous);
             job.Step = previous = step;
+            Audit.Step(db, job, "deployment", step);
             job.Nodes = nodes;
             await db.SaveChangesAsync(ct);
         }

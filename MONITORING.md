@@ -36,6 +36,8 @@ The local administrator can open **Alerts** and **Configure alerts**. Rules appl
 
 An optional HTTPS webhook sends JSON fields `id`, `cluster`, `rule`, `action` (opened or resolved) and `at`. The URL is encrypted in SQLite. Use a trusted fully qualified DNS endpoint and restrict outbound traffic as appropriate. Redirects are disabled. The manager checks its queue every 15 seconds and retries transient failures twice after 30 and 60 seconds. Deduplicate by the Idempotency-Key header, including after manager restarts. Replacing or removing the endpoint cancels pending deliveries. An in-flight request might still complete.
 
+[Cluster integrations](INTEGRATIONS.md#check-integration-health) reports controller readiness and GitOps reconciliation on completed managed clusters. The integration alert rule covers failures, missing resources and unconfirmed reads. Open the affected cluster to see the individual status and sample time.
+
 Open **Clusters → Compare clusters** with at least two eligible clusters. Select two clusters, optionally filter to differences and check sample timestamps. Health refreshes about every 30 seconds.
 
 For an individual machine, open **Service logs** and choose **Follow service**. Streaming starts with up to 20 recent lines and displays a rolling window of 80 summaries. Bursts can drop older entries. Up to four streams run concurrently for up to five minutes each, with access checks every second. Choose **Stop following** to end a stream early.
@@ -45,3 +47,17 @@ For an individual machine, open **Service logs** and choose **Follow service**. 
 Protected credentials are opened in private temporary directories and removed after each probe. The manager does not query VM guestinfo for these panels. Raw tool output, arbitrary Kubernetes event messages, pod environment variables, annotations and service log messages are excluded from displayed and persisted observations. Log summaries show recognized timestamps, estimated severity and predefined categories only. Use the native administrative tools on a trusted workstation when the underlying diagnostic text is needed.
 
 Run `dotnet run --project Checks` for deterministic source, redaction, retention, failure isolation and cache tests. Local simulator and browser checks use isolated test data. Live Talos service, etcd, Kubernetes and vCenter data were not tested against customer infrastructure.
+
+## Fleet health and diagnostics
+
+**Fleet health** compares saved Talos and Kubernetes versions with reviewed patch paths. Imported clusters are read-only. Open a cluster to run the live upgrade preflight. The observed column compares the OS image and kubelet version from each matched node with the recorded plan. Unavailable, stale and incomplete readings cannot confirm a match. Client expiry covers the two downloaded administrative credentials. The summary counts clusters with either credential due within 30 days. The alert threshold is independently configurable.
+
+The manager retains seven days of hourly counts for completed clusters. Select a cluster’s check counts and expand a day for hourly detail. A pass requires a ready API, all expected nodes Ready and consistent etcd membership. Missing evidence is unknown unless a failure was observed. No samples are added for periods when the manager is offline. Historical counts describe checks, not elapsed downtime. Workload, integration, host and service alerts remain separate.
+
+**Deployment details → Diagnostics and audit** links to [audit history and diagnostic downloads](AUDIT.md). The ZIP contains a snapshot of manager and cluster metadata, health counts and alert and activity totals. It omits raw logs, free-form errors and configuration files.
+
+## Notification destinations
+
+The default webhook format is generic JSON. Keep the URL empty on a fresh installation for in-app alerts only. On an existing installation a blank URL retains the saved destination. Use **Disable and remove saved webhook** to disconnect it.
+
+For an optional chat destination, set **Webhook format** and enter the corresponding private HTTPS URL under **Configure alerts**. Slack uses an incoming webhook text message. Microsoft Teams uses an Adaptive Card sent to a compatible Teams Workflows webhook. The receiver must accept the webhook URL directly. The manager does not sign in as a chat user. Use an approved channel because messages include the cluster name, condition, rule, event ID and UTC time. Saving enables delivery of future opens and resolutions. Changing the format cancels pending deliveries. The receiver may still process an in-flight request. Generic JSON, Slack and Teams share a single destination and retry queue.

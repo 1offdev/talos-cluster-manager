@@ -1,0 +1,135 @@
+.fleet-view {
+    display: grid;
+    gap: 1.25rem;
+    container: fleet / inline-size;
+}
+.fleet-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding-block: .25rem 1.25rem;
+    border-bottom: 1px solid var(--divider);
+}
+.fleet-stats dl + dl {
+    border-inline-start: 1px solid var(--divider);
+    padding-left: clamp(1rem, 3cqi, 2.5rem);
+}
+.fleet-stats dt, .fleet-tools [role=status], .fleet-table small {
+    color: var(--muted);
+    font-size: .8125rem;
+}
+.fleet-stats dd {
+    color: var(--text);
+    margin-top: .375rem;
+    font-size: clamp(1.625rem, 3cqi, 2rem);
+    font-weight: 600;
+    letter-spacing: -.04em;
+    line-height: 1.25;
+}
+.fleet-tools {
+    display: flex;
+    gap: .75rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.fleet-search { position: relative; flex: 1 1 18rem; }
+.fleet-search input { padding-left: 2.375rem; }
+.fleet-search svg {
+    position: absolute;
+    color: var(--muted);
+    left: .8125rem;
+    top: calc(50% - .5rem);
+    pointer-events: none;
+}
+.fleet-tools .select { flex: 0 1 13rem; }
+.fleet-tools [role=status] { margin-left: auto; }
+.fleet-table, .fleet-compare .scroll {
+    overflow: auto;
+    max-height: 65dvh;
+    scroll-padding-top: 3rem;
+}
+.fleet-table table, .fleet-compare table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.fleet-table :is(td, th), .fleet-compare :is(td, th) {
+    padding: .8125rem;
+    color: var(--text);
+}
+.fleet-view thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--subdued-surface);
+    font-size: .8125rem;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.fleet-table td:first-child {
+    max-width: 17rem;
+    white-space: normal;
+}
+.fleet-table button.text-link { text-align: left; padding: 0; }
+.fleet-table small { display: block; }
+.fleet-table tbody tr:hover { background: color-mix(in srgb, var(--selected) 40%, transparent); }
+.fleet-table .badge {
+    border-radius: var(--round);
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    padding: .1875rem .5rem;
+    font-size: .8125rem;
+}
+.fleet-table .warning { color: var(--warning); }
+.fleet-ready progress {
+    display: block;
+    width: 5rem;
+    height: .625rem;
+    accent-color: var(--success);
+}
+.fleet-checks {
+    display: flex;
+    height: .375rem;
+    border-radius: var(--round);
+    overflow: hidden;
+    margin-bottom: .25rem;
+}
+.fleet-checks span:first-child { background: var(--success); }
+.fleet-checks span:nth-child(2) { background: var(--danger); }
+.fleet-checks span:last-child { background: var(--control-border); }
+.fleet-empty {
+    text-align: center;
+    background: var(--subdued-surface);
+    padding: 3rem 1rem;
+    border-radius: var(--round);
+}
+.fleet-compare { border-top: 0; padding-top: 0; }
+.fleet-compare .fleet-change { background: color-mix(in srgb, var(--selected) 50%, transparent); }
+.fleet-compare tbody th { position: static; }
+.fleet-view > p:last-child { font-size: .8125rem; max-width: 92ch; }
+@container fleet (width < 48rem) {
+    .fleet-stats { grid-template-columns: 1fr 1fr; row-gap: 1.25rem; }
+    .fleet-stats dl:nth-child(odd) { padding-left: 0; border: 0; }
+    .fleet-tools [role=status] { margin-left: 0; }
+    .fleet-table { max-height: none; overflow: visible; }
+    .fleet-table thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+    .fleet-table :is(table, tbody, tr, td) { display: block; white-space: normal; }
+    .fleet-table tr { border-block-start: 1px solid var(--divider); padding-block: .625rem; }
+    .fleet-table td {
+        display: flow-root;
+        padding: .375rem 0 .375rem 38%;
+        border: 0;
+    }
+    .fleet-table td:first-child { max-width: none; }
+    .fleet-table td::before {
+        content: attr(data-label);
+        float: left;
+        margin-left: -61%;
+        width: 57%;
+        font-size: .8125rem;
+        font-weight: 550;
+        color: var(--muted);
+    }
+    .fleet-table button.text-link { min-height: 2rem; }
+}
+@container fleet (width < 36rem) {
+    .fleet-tools .select, .fleet-search { flex: 1 1 100%; }
+    .fleet-tools :is(input, select) { font-size: 1rem; }
+}

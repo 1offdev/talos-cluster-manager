@@ -112,6 +112,8 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
         {
             var settings = await ManagerBackups.Read(db, vault, ct);
             if (settings.Stream == "" || !settings.Enabled && point == null) throw new SafeError("Enable streaming first.");
+            if (point > DateTime.UtcNow) throw new SafeError("Choose a UTC time in the past.");
+            await BackupHealth.Begin(db, settings, point.HasValue, ct);
             var marker = Guid.NewGuid().ToString("N");
             string[] when = [];
             if (point == null)
@@ -122,7 +124,6 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
             }
             else
             {
-                if (point > DateTime.UtcNow) throw new SafeError("Choose a UTC time in the past.");
                 when = ["-timestamp", point.Value.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture)];
                 LastCheck = "Restoring selected time into temporary storage";
             }
@@ -144,7 +145,8 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
             var sealedSettings = (string)(await cmd.ExecuteScalarAsync(ct))!;
             if (System.Text.Json.JsonSerializer.Deserialize<BackupSettings>(vault.Open("backup-s3", sealedSettings))?.Stream != settings.Stream)
                 throw new SafeError("The selected point does not belong to this backup stream.");
-            LastCheck = point == null ? $"Restored, integrity checked and current at {DateTime.UtcNow:u}"
+            await BackupHealth.Passed(db, settings, point, ct);
+            LastCheck = point == null ? $"Restored, integrity checked and marker verified at {DateTime.UtcNow:u}"
                 : $"Historical copy verified for {when[1]}. Live state unchanged.";
             if (Status.StartsWith("Litestream running")) Status = "Litestream running";
         }

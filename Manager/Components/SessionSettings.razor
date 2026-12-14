@@ -1,0 +1,53 @@
+@inject Sessions Sessions
+
+<section class="well stack">
+    <h2><Icon Name="computer-desktop" /> Active sessions</h2>
+    <p>@(Sessions.Valid(Context.User) ? "Your current session and up to 99 recent sessions across all accounts." : "Your current session and up to 99 other recent sessions.") Times are UTC. Reload to refresh. Signing out stops further requests. Queued jobs continue.</p>
+    @if (Revoked) { <p role="status">Other sessions signed out.</p> }
+    @if (Ended) { <p role="status">Selected session ended.</p> }
+    @foreach (var item in Sessions.List(Context.User))
+    {
+        <div class="row" @key="item.Reference">
+            <div>
+                <strong>@item.Name · @item.Method</strong>
+                <p>Expires @item.Expires.ToString("MMM d, HH:mm") · @(item.Reference.ToString("N")[..8])</p>
+            </div>
+            @if (item.Current) { <span>Current session</span> }
+            else
+            {
+                <form method="post" action="/security/revoke-session">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="reference" value="@item.Reference.ToString("N")" />
+                    <button type="submit">End session</button>
+                </form>
+            }
+        </div>
+    }
+    <form method="post" action="/security/revoke-others">
+        <AntiforgeryToken />
+        <button type="submit">Sign out other sessions</button>
+        <p>Applies to your own account only.</p>
+    </form>
+    <details open="@(Change != null)">
+        <summary>Change local password</summary>
+        <form method="post" action="/security/password" class="stack">
+            <AntiforgeryToken />
+            @if (Change != null)
+            {
+                <p class="error" role="alert">@(Change == "denied" ? "Check your current password." : "Use a different password with 14–1,024 characters and confirm it.")</p>
+            }
+            <p>Changing your local password signs you out everywhere. Your passkeys and linked sign-in stay enabled.</p>
+            <label>Current password<input name="current" type="password" autocomplete="current-password" minlength="14" maxlength="1024" required /></label>
+            <label>New password<input name="replacement" type="password" autocomplete="new-password" minlength="14" maxlength="1024" required /></label>
+            <label>Confirm new password<input name="repeat" type="password" autocomplete="new-password" minlength="14" maxlength="1024" required /></label>
+            <div><button type="submit">Change password and sign out</button></div>
+        </form>
+    </details>
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "revoked")] public bool Revoked { get; set; }
+    [SupplyParameterFromQuery(Name = "ended")] public bool Ended { get; set; }
+    [SupplyParameterFromQuery(Name = "change")] public string? Change { get; set; }
+}

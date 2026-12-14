@@ -1,8 +1,20 @@
 # Talos Cluster Manager · 14 December 2026
 
-## Review build
+## v0.1.0-preview.3
 
-This report covers `v0.1.0-preview.2`. The sandbox application is stopped.
+The [roadmap](ROADMAP.md) separates implemented work from [lab checks](LAB-CHECKS.md) and later enterprise validation.
+
+### Changes since preview 2
+
+The console now has shared navigation for infrastructure and administration, a compact phone menu, filterable inventory tables, a capacity summary during creation and section links inside deployment details. The existing T mark uses three blue facets across the header, sign-in, favicon and README. Inter and Heroicons are served locally.
+
+- [Audit log](AUDIT.md) distinguishes account approvals, downloads, sign-ins and system actions. Local retention is bounded. Keep independent copies for evidence.
+- Administrators can assign grants through **Users → Groups** (`/groups`). Direct and local group grants combine. Signed OpenID Connect group mappings require a linked account and a provider sign-in. Recovery disables groups for review.
+- Members can register passkeys. Per-cluster grants can expire. Both account types can rotate their password and end sessions. The administrator can revoke another user's session.
+- Fleet health tracks observed versions, patch paths, certificate dates and hourly check counts. Administrators can download an aggregate diagnostic ZIP. Configuration rollback applies to the five supported scheduling labels.
+- Backup health, offline snapshot verification and read-only vCenter inspection help operators investigate after a restore. Quorum and real recovery remain operator decisions.
+- Integration health covers controllers and GitOps sync. Setup options include a retained vSphere StorageClass and an HTTPS listener. Slack and Teams webhook formats are opt-in.
+- On-demand public release comparison and isolated candidate checks now cover the manager catalog and all five CLI tools respectively. No candidate was promoted.
 
 Run `dotnet run --project Manager --urls http://localhost:5080` from the repository root with the pinned SDK. Before updating an existing installation, stop it and preserve its database and protection keys. See [operations](OPERATIONS.md) and [macOS Keychain](Manager/Security/KEYCHAIN.md).
 
@@ -18,14 +30,15 @@ Run `dotnet run --project Manager --urls http://localhost:5080` from the reposit
 
 | Area | Result |
 | --- | --- |
-| Build | Locked restore, formatting, Release build with zero warnings or errors, isolated Checks suite, Compose validation and local ARM64 image build passed. |
+| Build | Locked restore, formatting, Release build with zero warnings or errors, isolated Checks suite (40 passes), candidate CLI run (50 passes including repeated checks), Compose validation and local ARM64 image build passed. |
 | Infrastructure | Real govc against local vcsim, kubectl against a loopback HTTPS fixture and Talos configuration validation passed. Simulated tests covered duplicates, timeouts, ambiguous mutations, restart, cancellation and redaction. |
-| Browser | Isolated Chromium flows covered setup, both themes, deployment, account restrictions and revocation, signed test OIDC, maintenance, integration queue and pause, and two vCenters with overlapping VM IDs. |
-| Recovery | Real Litestream 0.5.20 against a local HTTPS Moto S3 emulator passed private CA, sync, snapshot, restart, latest and point-in-time restores, wrong-passphrase rejection, overwrite refusal and recovered administrator login. Scheduled and manual etcd uploads used synthetic bytes. |
+| Browser | Isolated Chromium flows covered setup, both themes, deployment, account restrictions and revocation, member passkeys, expiring grants, signed test OIDC group matching, stale mapping rejection, audit filtering, fleet health, maintenance, integration queue and pause, and two vCenters with overlapping VM IDs. |
+| Accessibility and layout | Chromium keyboard and responsive checks passed from 320px to desktop. Axe-core 4.10.3 found no violations in 23 sampled states using WCAG 2.0 and 2.1 A/AA tags. This is partial automated coverage. Manual assistive technology testing remains outstanding. |
+| Recovery | Real Litestream 0.5.20 against a local HTTPS Moto S3 emulator passed private CA, sync, snapshot, restart, latest and point-in-time restores, wrong-passphrase rejection, overwrite refusal and recovered administrator login. Scheduled and manual etcd uploads used synthetic bytes. Offline checks covered authenticated retrieval, tamper rejection and overwrite refusal. |
 | Packaging and HTTP | Verified pinned tool downloads and nine integration artifacts. Rendered six charts offline with Helm 4.3.3. Linux development and published assets returned HTTP 200 and Blazor upgraded with HTTP 101. Loopback Nginx and Traefik TLS checks passed. See [proxy configuration](REVERSE-PROXY.md). |
 
 ## Limits
 
-**Live cluster deployment was not tested.** Credentials and deployment settings will be supplied at runtime. No live infrastructure was modified. Guest address reporting, bootstrap, live maintenance, controller installation, Git reconciliation, webhook delivery, production S3/KMS and real disaster recovery remain unverified. This run did not exercise native macOS, live Compose networking or a new registry release.
+**Live cluster deployment was not tested.** Credentials and deployment settings will be supplied at runtime. No live infrastructure was modified. Guest address reporting, bootstrap, live maintenance, controller installation, Git reconciliation, webhook delivery, production S3/KMS and real disaster recovery remain unverified. This run did not exercise native macOS, physical passkeys, a production identity provider, or live Compose networking. Live GHES and F5 testing is deferred to an authorized enterprise environment.
 
 Cancellation retains resources. Check recorded VM IDs, placement and vCenter tasks before retrying. Uncertain bootstrap requires evidence of etcd membership. Teardown is separately confirmed and destructive. It leaves folders and external storage in place. Prior backups may retain secrets.

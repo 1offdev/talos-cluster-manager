@@ -3,7 +3,6 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Cryptography;
 
 namespace Manager;
 
@@ -68,6 +67,14 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
         }
     }
 
+    internal static long? Revision(string output)
+    {
+        // Only retain the revision number from the pinned talosctl status line.
+        var revision = System.Text.RegularExpressions.Regex.Match(output,
+            @"(?m)^snapshot info: hash [0-9a-f]{8}, revision ([0-9]{1,19}), total keys ");
+        return revision.Success && long.TryParse(revision.Groups[1].Value, out var value) && value > 0 ? value : null;
+    }
+
     internal async Task Capture(Store db, BackupSettings settings, int id, CancellationToken ct)
     {
         var job = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id && j.Status == "Complete", ct);
@@ -93,7 +100,7 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
             using var client = Client(settings);
             await using var data = File.OpenRead(file);
             var bytes = data.Length;
-            var hash = await SHA256.HashDataAsync(data, ct);
+            var hash = Convert.FromHexString(await EtcdRecovery.Checksum(data, bytes, null, ct));
             data.Position = 0;
             var upload = new PutObjectRequest { BucketName = settings.Bucket, Key = key, InputStream = data };
             if (settings.KmsKey.Length > 0)
@@ -104,9 +111,9 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
             if (settings.StorageClass.Length > 0) upload.StorageClass = S3StorageClass.FindValue(settings.StorageClass);
             await client.PutObjectAsync(upload, ct);
             using var restored = await client.GetObjectAsync(settings.Bucket, key, ct);
-            var downloaded = await SHA256.HashDataAsync(restored.ResponseStream, ct);
+            var downloaded = Convert.FromHexString(await EtcdRecovery.Checksum(restored.ResponseStream, bytes, null, ct));
             if (!hash.SequenceEqual(downloaded)) throw new SafeError("Snapshot checksum mismatch.");
-            await EtcdRecovery.Record(db, settings, job, key, bytes, hash, ct);
+            await EtcdRecovery.Record(db, settings, job, key, bytes, hash, ct, Revision(result.Output));
             // Only retire this installation's recorded copies following a verified replacement.
             if (!settings.Retention || (await ManagerBackups.Read(db, vault, ct)).Revision != settings.Revision) return;
             var cutoff = now - settings.KeepDays * 86400L;

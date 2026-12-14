@@ -22,6 +22,7 @@ static class NodeChecks
         {
             Environment.SetEnvironmentVariable("TALOS_MANAGER_VM_ROOT", placement.Folder);
             data = await vm.ReadNodes(conn, plan, [node], ct);
+            await CheckRestore(conn, plan, node);
             await Reject(() => vm.ReadNodes(conn, plan, [node with { DiskIdentity = "uuid=other" }], ct));
             await Reject(() => vm.ReadNodes(conn, plan, [node with { Name = "renamed" }], ct));
             await Reject(() => vm.ReadNodes(conn, plan with { Placement = placement with { Folder = "Folder:other" } }, [node], ct));
@@ -66,14 +67,52 @@ static class NodeChecks
         throw new Exception("Expected VM identity, address or scope rejection.");
     }
 
+    private static async Task CheckRestore(Connection connection, Plan plan, Node control)
+    {
+        var tools = new ObservationTools();
+        IRestoreInspection inventory = new Vmware(tools);
+        Task<VmComparison[]> Inspect(params Node[] nodes) => inventory.CompareInventory(connection, plan, nodes, default);
+        if ((await Inspect(control)).Single().Problem != null)
+            throw new Exception("Healthy restored inventory failed comparison.");
+        var worker = new Node("testing-01234567-w1", false, "VirtualMachine:vm2", DiskIdentity: "uuid=worker");
+        if ((await Inspect(control, worker))[1].Problem?.Contains("absent") != true ||
+            (await Inspect(control with { DiskIdentity = null }))[0].Problem?.Contains("unavailable") != true ||
+            (await Inspect(control with { DiskIdentity = "uuid=other" }))[0].Problem?.Contains("Disk identity changed") != true)
+            throw new Exception("Stale backup or disk identity was overlooked.");
+        tools.Extra = true;
+        if ((await Inspect(control))[1].Problem?.Contains("Unrecorded") != true ||
+            (await Inspect(control, worker))[2].Problem?.Contains("different VM ID") != true)
+            throw new Exception("Untracked worker or replacement missed.");
+        tools.Changing = true;
+        await Reject(() => Inspect(control));
+        await Reject(() => Inspect(control, control));
+        await Reject(() => inventory.CompareInventory(connection,
+            plan with { Placement = plan.Placement with { Datacenter = "other" } }, [control], default));
+        Console.WriteLine("PASS read-only vCenter comparison, stale backups, disk changes, extra, missing and replaced workers, concurrent inventory change");
+    }
+
     private sealed class ObservationTools : ITools
     {
+        public bool Extra;
+        public bool Changing;
         public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
             string? cwd = null, int seconds = 120, string? input = null)
         {
             if (tool != "govc" || args.Contains("config.extraConfig")) throw new Exception("Overbroad inventory operation.");
             if (args[0] == "about")
                 return Task.FromResult(new Result(0, """{"about":{"apiType":"VirtualCenter","instanceUuid":"11111111-1111-1111-1111-111111111111"}}""", ""));
+            if (args is ["collect", "-json", "-type", "m", "Folder:root", "name"])
+            {
+                static string Row(string id, string name) => JsonSerializer.Serialize(new
+                {
+                    obj = new { type = "VirtualMachine", value = id },
+                    changeSet = new[] { new { name = "name", val = name } }
+                });
+                var result = Row("vm1", "testing-01234567-cp1") + Row("vm5", "other-01234567-w1");
+                if (Extra) result += Row("vm3", "testing-01234567-w1");
+                if (Changing) Extra = !Extra;
+                return Task.FromResult(new Result(0, result, ""));
+            }
             if (args[0] != "collect" || args[2] != "VirtualMachine:vm1") throw new Exception("Unscoped VM probe.");
             var values = new Dictionary<string, object>
             {
@@ -105,5 +144,15 @@ static class NodeChecks
             var output = JsonSerializer.Serialize(values.Where(x => args.Contains(x.Key)).Select(x => new { name = x.Key, val = x.Value }));
             return Task.FromResult(new Result(0, output, ""));
         }
+    }
+}
+
+sealed partial class Fixture : IRestoreInspection
+{
+    Task<VmComparison[]> IRestoreInspection.CompareInventory(Connection connection, Plan plan, Node[] saved, CancellationToken ct)
+    {
+        VmComparison[] rows = [.. saved.Select(n => new VmComparison(n.Name, n.Id, null)),
+            new("demo-w99", "vm-99", "Unrecorded VM with this deployment prefix.")];
+        return Task.FromResult(rows);
     }
 }

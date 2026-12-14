@@ -2,7 +2,7 @@
 @inject IDbContextFactory<Store> Factory
 @inject Vault Vault
 
-<details class="well">
+<details class="well" id="etcd-recovery">
     <summary>Recover Kubernetes from an etcd snapshot</summary>
     <div class="stack">
         <p class="warning">A snapshot contains Kubernetes secrets. Save it to encrypted storage. Restoring it discards newer cluster state and does not recover persistent volumes.</p>
@@ -16,24 +16,57 @@
         }
         else
         {
-            <p>Up to 50 recent snapshots at the saved destination, including earlier backup streams. Refresh this page for new copies. The server checks size and SHA-256 again before sending the file.</p>
+            <p>Up to 50 recent snapshots from this destination. Refresh the page for new copies. These records reflect saved inventory. Check current VM ownership and live etcd quorum independently.</p>
             @foreach (var item in items)
             {
+                var recorded = item.SourceJson == null ? [] :
+                    System.Text.Json.JsonSerializer.Deserialize<EtcdRecovery.Control[]>(item.SourceJson) ?? [];
+                var warning = EtcdRecovery.Review(item, deployments.GetValueOrDefault(item.JobId), recorded);
+                var name = $"etcd-{item.JobId}-{item.Stamp}";
                 <details>
                     <summary>@item.ClusterName · @DateTimeOffset.FromUnixTimeSeconds(item.Stamp).ToString("u") · @item.Bytes.ToString("N0") bytes</summary>
                     <form method="post" action="/backups/etcd" class="stack">
                         <AntiforgeryToken />
                         <input type="hidden" name="snapshot" value="@item.ObjectKey" />
                         <p>Deployment @item.JobId · VIP @item.Vip · Talos @item.TalosVersion · Kubernetes @item.KubernetesVersion</p>
-                        <p>SHA-256 <code style="overflow-wrap:anywhere">@item.Digest</code></p>
+                        <div>
+                            <h3>Control planes at capture</h3>
+                            @if (item.EtcdRevision is long revision) { <p>etcd revision @revision</p> }
+                            @foreach (var node in recorded)
+                            {
+                                <p>@node.Name · @(node.Id ?? "ID unavailable") · @(node.Ip ?? "IP unavailable")</p>
+                            }
+                            @if (warning != null)
+                            {
+                                <p class="warning">@warning</p>
+                            }
+                            else
+                            {
+                                <p>Saved control-plane and version records match. @(recorded.Length == 1 ? "The sole member must be healthy." : "Quorum requires two of three members.")</p>
+                            }
+                        </div>
+                        <div>
+                            <h3>Verify the file</h3>
+                            <p>SHA-256 <code style="overflow-wrap:anywhere">@item.Digest</code></p>
+                            <p>Snapshot downloads check size, the embedded etcd checksum and the recorded SHA-256. The JSON record contains inventory and checksums for retrieving this file with the matching recovery kit. Keep it private.</p>
+                        </div>
                         <label>Local administrator password<input type="password" name="password" required autocomplete="current-password" /></label>
-                        <div><button type="submit">Verify and download snapshot</button></div>
+                        <div class="actions">
+                            <button type="submit" name="operation" value="record">Download recovery record</button>
+                            <button type="submit" name="operation" value="snapshot">Verify and download snapshot</button>
+                        </div>
+                        <details>
+                            <summary>Check a local copy offline</summary>
+                            <p>Use the matching published build on a trusted workstation. Compare the digest with an independent record. This check never contacts a cluster.</p>
+                            <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>dotnet Manager.dll --verify-etcd @(name).snapshot @item.Digest</code></pre>
+                            <p>For retrieval when the manager is down, see ETCD-RECOVERY.md. Use the encrypted kit from this snapshot’s original backup stream.</p>
+                        </details>
                     </form>
                 </details>
             }
         }
         <h3>Recovery checklist</h3>
-        <ol>
+        <ol role="list">
             <li>Check each reachable control plane with <code>talosctl -n IP etcd members</code> and <code>talosctl -n IP service etcd</code>. Restore quorum if possible. Stop if membership or VM ownership is uncertain.</li>
             <li>Verify the snapshot checksum, cluster identity, original machine secrets and workload backups. Fence failed machines and suspend automation.</li>
             <li>Follow the <a href="https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery">Talos 1.14 recovery procedure</a> and the repository guide ETCD-RECOVERY.md. Only proceed once every intended control plane reports etcd Preparing.</li>
@@ -45,6 +78,7 @@
 
 @code {
     private EtcdRecovery.Snapshot[] items = [];
+    private Dictionary<int, Job> deployments = [];
     private bool error;
 
     protected override async Task OnInitializedAsync()
@@ -56,6 +90,13 @@
             if (settings.Stream == "") return;
             var recent = await EtcdRecovery.Verified(db, settings).OrderByDescending(s => s.Stamp).Take(50).ToArrayAsync();
             items = recent.Where(item => EtcdRecovery.Matches(settings, item)).ToArray();
+            var ids = items.Select(item => item.JobId).Distinct().ToArray();
+            deployments = await db.Jobs.AsNoTracking().Where(j => ids.Contains(j.Id))
+                .Select(j => new Job
+                {
+                    Id = j.Id, Name = j.Name, Vip = j.Vip, Status = j.Status, Intent = j.Intent, Resources = j.Resources,
+                    HasTalosconfig = j.Talosconfig != null, HasKubeconfig = j.Kubeconfig != null
+                }).ToDictionaryAsync(j => j.Id);
         }
         catch (Exception) { error = true; }
     }

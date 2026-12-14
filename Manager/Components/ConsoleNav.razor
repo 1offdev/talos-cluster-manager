@@ -1,0 +1,68 @@
+<nav id="navigation" aria-label="Main navigation" data-enhance-nav="false">
+    @if (Administrator)
+    {
+        <section aria-labelledby="inventory-title">
+            <h2 id="inventory-title">Infrastructure</h2>
+            @foreach (var item in Inventory)
+            {
+                @if (Navigate.HasDelegate)
+                {
+                    <button type="button" disabled="@Unavailable" @onclick="() => Navigate.InvokeAsync(item.Key)" aria-current="@(Current == item.Key ? "page" : null)">
+                        <Icon Name="@item.Icon" />@item.Label
+                    </button>
+                }
+                else
+                {
+                    <a href="/?view=@item.Key"><Icon Name="@item.Icon" />@item.Label</a>
+                }
+            }
+            @if (Navigate.HasDelegate)
+            {
+                @ChildContent
+            }
+            else
+            {
+                <a href="/?view=Connection"><Icon Name="computer-desktop" />vCenter settings</a>
+            }
+        </section>
+        <section aria-labelledby="management-title">
+            <h2 id="management-title">Administration</h2>
+            @foreach (var item in Management)
+            {
+                <a href="@item.Key" aria-current="@(Current == item.Key ? "page" : null)"><Icon Name="@item.Icon" />@item.Label</a>
+            }
+        </section>
+    }
+    else
+    {
+        <section aria-labelledby="account-title">
+            <h2 id="account-title">My workspace</h2>
+            <a href="/" aria-current="@(Current == "/" ? "page" : null)"><Icon Name="squares2-x2" />Assigned clusters</a>
+            <a href="/my-security" aria-current="@(Current == "/my-security" ? "page" : null)"><Icon Name="shield-check" />My security</a>
+        </section>
+    }
+</nav>
+
+@code {
+    [Parameter] public bool Unavailable { get; set; }
+    [Parameter] public bool Administrator { get; set; }
+    [Parameter] public string? Current { get; set; }
+    [Parameter] public EventCallback<string> Navigate { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private record Item(string Key, string Label, string Icon);
+    private static readonly Item[] Inventory = [
+        new("Clusters", "Clusters", "squares2-x2"),
+        new("Machines", "Machines", "server-stack"),
+        new("Review", "Fleet health", "heart"),
+        new("Vips", "VIP pool", "globe-alt"),
+        new("Recovery", "Recovery", "arrow-path-rounded-square")
+    ];
+    private static readonly Item[] Management = [
+        new("/audit", "Audit log", "clipboard-document-list"),
+        new("/backups", "Backups", "circle-stack"),
+        new("/users", "Users", "users"),
+        new("/groups", "Groups", "user-group"),
+        new("/security", "Security", "shield-check"),
+        new("/updates", "Software updates", "arrow-up-circle")
+    ];
+}

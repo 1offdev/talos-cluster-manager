@@ -50,11 +50,13 @@ public partial class ConsoleService
 {
     public async Task QueueRollback(Job reviewed, string confirmation, bool backup, bool risk)
     {
-        await using var db = await Authorized(reviewed.Id, ClusterAction.Rollback);
+        await using var db = await factory.CreateDbContextAsync();
         await using var tx = await db.Database.BeginTransactionAsync();
+        await RequireAccess(db, reviewed.Id, ClusterAction.Rollback);
         await IntegrationWorker.RequireIdle(db, reviewed.Id);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         PrepareRollback(job, reviewed, confirmation, backup, risk, (await Principal()).Identity?.Name ?? "operator");
+        await Approve(db, job, $"Roll back Talos to {job.Plan.Upgrade!.Rollback!.Source.From}");
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
@@ -81,7 +83,9 @@ public partial class ConsoleService
 
     public async Task DiscardRollback(Job reviewed)
     {
-        await using var db = await Authorized(reviewed.Id, ClusterAction.Rollback);
+        await using var db = await factory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await RequireAccess(db, reviewed.Id, ClusterAction.Rollback);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         if (job.Status != "Rollback paused" || job.Updated != reviewed.Updated ||
             job.Plan.Upgrade is not { Verified: 0, Pending: null, Rollback: { Drained: null } request })
@@ -91,7 +95,9 @@ public partial class ConsoleService
         job.Error = null;
         job.Step = "Rollback cancelled before any node changes";
         job.Record(job.Step);
+        await Approve(db, job, "Cancel unstarted rollback");
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 }
 
@@ -145,6 +151,7 @@ public sealed partial class Dispatcher
             job.Plan = plan with { Upgrade = state };
             job.Step = step;
             job.Record(step);
+            Audit.Step(db, job, "rollback", step);
             await db.SaveChangesAsync(ct);
         }
 

@@ -124,6 +124,22 @@ var recovered = (await vm.DiscoverClusters(connection, p, ct)).Single();
 if (recovered.Warning != null || recovered.Plan.ControlCount != 1 || recovered.Plan.WorkerCount != 0 ||
     recovered.Plan.Groups?.Single() is not { Name: "runner", Disk: 60, Cpu: 4, Ram: 8 })
     throw new Exception("Custom topology discovery failed. " + recovered.Warning);
+var inspection = (IRestoreInspection)vm;
+var recorded = custom with { Placement = p };
+var compared = await inspection.CompareInventory(connection, recorded, recovered.Nodes, ct);
+if (compared.Length != 2 || compared.Any(row => row.Problem != null))
+    throw new Exception("Saved workers did not match visible inventory.");
+var oldCopy = await inspection.CompareInventory(connection, recorded, recovered.Nodes.Where(n => n.Control).ToArray(), ct);
+if (oldCopy.Length != 2 || oldCopy.Count(row => row.Problem?.Contains("Unrecorded") == true) != 1)
+    throw new Exception("An older backup failed to expose an additional grouped worker.");
+Environment.SetEnvironmentVariable("TALOS_MANAGER_VM_ROOT", null);
+try
+{
+    var entireDc = await inspection.CompareInventory(connection, recorded, recovered.Nodes, ct);
+    if (!entireDc.SequenceEqual(compared)) throw new Exception("Comparison differed across datacenter and folder.");
+}
+finally { Environment.SetEnvironmentVariable("TALOS_MANAGER_VM_ROOT", p.Folder); }
+Console.WriteLine("PASS post-restore inspection and additional worker detection across datacenter and folder scopes.");
 foreach (var machine in recovered.Nodes) await vm.Destroy(connection, custom, machine, ct);
 Console.WriteLine("PASS custom topology discovery and worker sizing.");
 

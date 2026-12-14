@@ -6,6 +6,10 @@ internal record AddOn(string Id, string Label, string Version, string Namespace,
 {
     internal static readonly AddOn[] Catalog =
     [
+        new("storage", "vSphere storage class", "v1", "", "", "",
+            "Requires the installed vSphere CSI driver and an existing vCenter storage policy. Future claims explicitly selecting this class can provision disks. Released volumes are retained."),
+        new("listener", "Envoy HTTPS listener", "v1", "talos-ingress", "", "",
+            "Publishes HTTPS on the reserved gateway VIP through MetalLB. Requires Envoy Gateway, MetalLB and a matching TLS Secret in the existing talos-ingress namespace. Only HTTPRoutes in that namespace may attach."),
         new("argo-sync", "Argo CD repository", "1", "argocd", "", "", "Requires Argo CD."),
         new("flux-sync", "Flux CD repository", "1", "flux-system", "", "", "Requires Flux CD."),
         new("cpi", "vSphere Cloud Provider", "1.37.0", "kube-system",
@@ -46,6 +50,15 @@ internal record AddOn(string Id, string Label, string Version, string Namespace,
             "Installs Flux controllers and CRDs. No Git credentials or reconciliation sources are created.")
     ];
 
+    internal string[] Dependencies => Id switch
+    {
+        "storage" => ["csi"],
+        "listener" => ["gateway", "metallb"],
+        "argo-sync" => ["argo"],
+        "flux-sync" => ["flux"],
+        _ => []
+    };
+
     internal static AddOn Get(string id) => Catalog.SingleOrDefault(x => x.Id == id) ?? throw new SafeError("Select a supported integration.");
 }
 
@@ -57,6 +70,7 @@ public record IntegrationOptions(string User = "", string Password = "", string 
     {
         if (job.Status != "Complete" || job.Plan.Imported || job.Plan.Maintenance != null || job.Plan.Upgrade != null || job.Kubeconfig == null)
             throw new SafeError("Select a completed managed cluster with no maintenance pending.");
+        ValidateService(app.Id, job.Plan);
         if (app.Id is "flux-sync" or "argo-sync")
         {
             GitOps.Validate(job, app, Git);
@@ -84,5 +98,24 @@ public record IntegrationOptions(string User = "", string Password = "", string 
         if (!Regex.IsMatch(Scope, @"\A[A-Za-z0-9][A-Za-z0-9_. -]{0,100}\z") ||
             !Regex.IsMatch(Thumbprint, @"\A([A-Fa-f0-9]{2}:){19}[A-Fa-f0-9]{2}\z"))
             throw new SafeError("Enter a datacenter name and the trusted, colon-separated SHA-1 certificate thumbprint used by VMware.");
+    }
+
+    internal void ValidateService(string app, Plan plan)
+    {
+        if (app == "storage")
+        {
+            if (Scope.Length is < 1 or > 128 || Scope.Trim() != Scope || Scope.Any(char.IsControl))
+                throw new SafeError("Enter an existing vCenter storage policy name without leading or trailing spaces.");
+            return;
+        }
+        if (app == "listener")
+        {
+            if (plan.GatewayVip == null) throw new SafeError("Reserve a gateway VIP before exposing HTTPS.");
+            const string dnsLabel = @"\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z";
+            if (Target.Length > 253 || !Target.Contains('.') || Uri.CheckHostName(Target) != UriHostNameType.Dns ||
+                !Target.Split('.').All(label => Regex.IsMatch(label, dnsLabel)) || !Regex.IsMatch(Scope, dnsLabel))
+                throw new SafeError("Enter a lower-case DNS hostname and the name of a TLS Secret (one DNS label).");
+            return;
+        }
     }
 }

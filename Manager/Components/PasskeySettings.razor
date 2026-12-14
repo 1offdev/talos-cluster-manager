@@ -1,11 +1,9 @@
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.AspNetCore.WebUtilities
-@using Microsoft.EntityFrameworkCore
-@inject Store Db
 @inject PasskeyOrigin Origin
 @inject PasskeyStore Keys
 
-<h2>Passkeys</h2>
+<h2><Icon Name="key" /> Passkeys</h2>
 @if (!Origin.Allows(Context.Request))
 {
     <p>Open the manager on @Origin.Domain to use passkeys. WebAuthn needs HTTPS or localhost. An IP address cannot serve as the passkey domain.</p>
@@ -16,7 +14,7 @@ else if (unreadable)
 }
 else
 {
-    <p>Use a device PIN, fingerprint, face scan or security key to sign in on <strong>@Origin.Domain</strong>. Keep your local administrator password for recovery.</p>
+    <p>Use a device PIN, fingerprint, face scan or security key to sign in on <strong>@Origin.Domain</strong>. Keep your local password for recovery.</p>
     @if (registered.Count == 0)
     {
         <p>No passkeys registered.</p>
@@ -33,12 +31,12 @@ else
                 </div>
                 <details>
                     <summary>Remove @key.Name</summary>
-                    <p>This revokes future sign-ins with this passkey. Existing sessions stay signed in. Remove the saved passkey from your device separately.</p>
+                    <p>This revokes future sign-ins with this passkey. This browser stays signed in. Other sessions are revoked. Remove the saved passkey from your device separately.</p>
                     <form method="post" class="stack" data-passkey="remove">
                         <AntiforgeryToken />
                         <input name="id" type="hidden" value="@id" />
                         <div>
-                            <label for="remove-@id">Current administrator password</label>
+                            <label for="remove-@id">Current @PasswordKind password</label>
                             <input id="remove-@id" name="password" type="password" maxlength="1024" autocomplete="current-password" required />
                         </div>
                         <div>
@@ -59,7 +57,7 @@ else
                 <input id="passkey-name" name="label" maxlength="48" placeholder="Work laptop" autocomplete="off" required />
             </div>
             <div>
-                <label for="passkey-password">Current administrator password</label>
+                <label for="passkey-password">Current @PasswordKind password</label>
                 <input id="passkey-password" name="password" type="password" maxlength="1024" autocomplete="current-password" required />
             </div>
             <div><button type="submit" id="passkey-register" disabled>Add passkey</button></div>
@@ -77,12 +75,13 @@ else
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IList<UserPasskeyInfo> registered = [];
     private bool unreadable;
+    private string PasswordKind => Context.User.IsInRole("Administrator") ? "administrator" : "local";
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Origin.Allows(Context.Request) || !Context.User.IsInRole("Administrator")) return;
+        if (!Origin.Allows(Context.Request)) return;
         var ct = Context.RequestAborted;
-        try { registered = await Keys.GetPasskeysAsync(await Db.Admins.SingleAsync(ct), ct); }
+        try { registered = await Keys.GetPasskeysAsync(await Keys.Current(Context.User, ct), ct); }
         catch (System.Security.Cryptography.CryptographicException) { unreadable = true; }
     }
 }

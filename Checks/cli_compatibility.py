@@ -42,37 +42,78 @@ def release(project):
     return version(data["tag_name"]), {a["name"]: a["digest"] for a in data["assets"]}
 
 
+def archived_tool(name, pins, url, member, archive):
+    expected = digest(archive)
+    if expected == pins[name + "Archive"]:
+        return pins[name]
+    raw = fetch(url)
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError(f"{name} archive verification failed")
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
+        entries = [e for e in tar if e.name == member]
+        if len(entries) != 1 or not entries[0].isfile() or not 0 < entries[0].size <= 256 << 20:
+            raise ValueError(f"Invalid {name} executable")
+        with tar.extractfile(entries[0]) as executable:
+            return hashlib.file_digest(executable, "sha256").hexdigest()
+
+
 def latest(approved):
     govc, gov = release("vmware/govmomi")
     talos, ctl = release("siderolabs/talos")
     kube = version(fetch("https://dl.k8s.io/release/stable.txt").decode().strip())
+    helm, _ = release("helm/helm")
+    litestream, assets = release("benbjohnson/litestream")
     platforms = {}
     for target, pins in approved["Platforms"].items():
         system, arch = target.split("-")
         file = f"govc_{system.title()}_{'x86_64' if arch == 'amd64' else arch}.tar.gz"
         archive = digest(gov[file].removeprefix("sha256:"))
-        binary = pins["Govc"]
-        if archive != pins["GovcArchive"]:
-            raw = fetch(f"https://github.com/vmware/govmomi/releases/download/v{govc}/{file}")
-            if hashlib.sha256(raw).hexdigest() != archive:
-                raise ValueError("govc archive verification failed")
-            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
-                if not tar.getmember("govc").isfile():
-                    raise ValueError("Invalid govc archive")
-                binary = hashlib.sha256(tar.extractfile("govc").read()).hexdigest()
+        binary = archived_tool("Govc", pins,
+                               f"https://github.com/vmware/govmomi/releases/download/v{govc}/{file}",
+                               "govc", archive)
+        helm_url = f"https://get.helm.sh/helm-v{helm}-{target}.tar.gz"
+        helm_archive = digest(fetch(helm_url + ".sha256").decode().strip())
+        helm_binary = archived_tool("Helm", pins, helm_url, target + "/helm", helm_archive)
+        cpu = "x86_64" if arch == "amd64" else arch
+        file = f"litestream-{litestream}-{system}-{cpu}.tar.gz"
+        ls_archive = digest(assets[file].removeprefix("sha256:"))
+        ls_binary = archived_tool("Litestream", pins,
+                                  f"https://github.com/benbjohnson/litestream/releases/download/v{litestream}/{file}",
+                                  "litestream", ls_archive)
         url = f"https://dl.k8s.io/release/v{kube}/bin/{system}/{arch}/kubectl.sha256"
         platforms[target] = dict(GovcArchive=archive, Govc=binary,
-                                 Helm=pins["Helm"], HelmArchive=pins["HelmArchive"],
-                                 Litestream=pins["Litestream"], LitestreamArchive=pins["LitestreamArchive"],
+                                 Helm=helm_binary, HelmArchive=helm_archive,
+                                 Litestream=ls_binary, LitestreamArchive=ls_archive,
                                  Talosctl=digest(ctl["talosctl-" + target].removeprefix("sha256:")),
                                  Kubectl=digest(fetch(url).decode().strip()))
-    candidate = dict(Govc=govc, Talosctl=talos, Kubectl=kube, Litestream=approved["Litestream"], Helm=approved["Helm"], Platforms=platforms)
-    for name in ("Govc", "Talosctl", "Kubectl"):
+    candidate = dict(Govc=govc, Talosctl=talos, Kubectl=kube, Litestream=litestream, Helm=helm, Platforms=platforms)
+    for name in ("Govc", "Talosctl", "Kubectl", "Helm", "Litestream"):
         if candidate[name] == approved[name]:
             for target in platforms:
-                if platforms[target][name] != approved["Platforms"][target][name]:
+                if any(value != approved["Platforms"][target][key] for key, value in platforms[target].items()
+                       if key in (name, name + "Archive")):
                     raise ValueError(f"Unexpected digest change for approved {name} on {target}")
     return candidate
+
+
+def verify_commands(tool_dir, env, work):
+    contracts = {
+        ("helm", "install"): ["--wait", "watcher", "--values", "--wait-for-jobs", "--namespace", "--timeout"],
+        ("litestream", "list"): ["-socket", "-json"],
+        ("litestream", "sync"): ["-socket", "-wait", "-timeout"],
+        ("litestream", "ltx"): ["-config", "-no-expand-env", "-level", "-json"],
+        ("litestream", "restore"): ["-config", "-no-expand-env", "-timestamp", "-o"],
+        ("litestream", "replicate"): ["-config", "-no-expand-env", "-once", "-force-snapshot", "-enforce-retention"],
+        ("litestream", "reset"): ["-config", "-no-expand-env"],
+    }
+    for (tool, command), flags in contracts.items():
+        result = subprocess.run([tool_dir / tool, command, "-h"], env=env, cwd=work,
+                                capture_output=True, text=True, timeout=15)
+        help_text = result.stdout + result.stderr
+        missing = [flag for flag in flags if not re.search(r"(?<![\w-])" + re.escape(flag) + r"(?![\w-])", help_text)]
+        if missing:
+            raise ValueError(f"{tool} {command} no longer advertises {missing}")
+    print("PASS Helm and Litestream command contracts")
 
 
 def main():
@@ -100,6 +141,7 @@ def main():
         run("dotnet", "run", "--project", "Checks", "-c", "Release", "--no-restore")
         tool_dir, = (work/"tools").glob("*/*")
         env["PATH"] = str(tool_dir) + os.pathsep + env["PATH"]
+        verify_commands(tool_dir, env, work)
         run(sys.executable, "Checks/kubectl_probe.py")
         if sys.platform == "linux":
             run("sh", "VmwareChecks/run.sh")

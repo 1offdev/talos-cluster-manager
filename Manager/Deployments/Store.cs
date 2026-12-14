@@ -7,11 +7,14 @@ namespace Manager;
 
 public class Store(DbContextOptions<Store> options) : DbContext(options)
 {
+    internal DbSet<AccessGroup> AccessGroups => Set<AccessGroup>();
+    internal DbSet<GroupMember> GroupMembers => Set<GroupMember>();
     public DbSet<LocalAccount> Accounts => Set<LocalAccount>();
     public DbSet<ClusterGrant> Grants => Set<ClusterGrant>();
     public DbSet<Admin> Admins => Set<Admin>();
     public DbSet<ReservedVip> Vips => Set<ReservedVip>();
     public DbSet<Job> Jobs => Set<Job>();
+    internal DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 }
 
 public class Admin
@@ -45,6 +48,7 @@ public class Job
     public string? Generated { get; set; }
     [NotMapped] public bool HasTalosconfig { get; init; }
     [NotMapped] public ClusterAction Permissions { get; set; }
+    [NotMapped] public DateTime? GrantExpiresUtc { get; set; }
     public bool Allows(ClusterAction any) => (Permissions & any) != 0;
     [NotMapped] public bool HasKubeconfig { get; init; }
     public string? Kubeconfig { get; set; }

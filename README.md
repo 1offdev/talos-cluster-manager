@@ -1,8 +1,10 @@
-# Talos Cluster Manager
+<h1><img src="Manager/wwwroot/brand.svg" width="40" height="40" align="absmiddle" alt="" /> Talos Cluster Manager</h1>
 
 Create and manage Talos Kubernetes clusters on VMware vCenter from a self-hosted Blazor application. The manager uses a background worker and SQLite to retain progress across browser sessions and restarts.
 
 **Development status** · Work in progress. Test against disposable infrastructure before production use. See [known limitations and verification results](FINAL-REPORT.md). This is an independent project.
+
+[Roadmap](ROADMAP.md) · [Lab checklist](LAB-CHECKS.md) · [Operator guide](OPERATIONS.md)
 
 ## Quick install with Docker Compose
 
@@ -53,7 +55,7 @@ Keep the dashboard on loopback. The data directory and encryption keys must stay
 - **Add vCenter** saves another encrypted connection. Choose the destination from **Clusters** before creating or recovering a cluster. All endpoints share the VIP pool and cluster names. Existing jobs keep their original connection.
 - **Deployment details** offers [maintenance and worker changes](MAINTENANCE.md), [background monitoring and alerts](MONITORING.md) and [optional integrations and GitOps bootstrap](INTEGRATIONS.md). Flux and Argo CD reconcile directly from Git even when the manager is offline.
 
-These features require `v0.1.0-preview.2` or later.
+The quick install uses [`v0.1.0-preview.3`](https://github.com/1offdev/talos-cluster-manager/releases/tag/v0.1.0-preview.3). The redesigned console groups **Infrastructure** and **Administration** in a sidebar, with a menu on smaller screens. Other additions include the [audit log](AUDIT.md), [local groups and OpenID Connect mappings](ACCESS-AND-CONFIGURATION.md), expiring grants, member passkeys, [fleet health](MONITORING.md), restore inspections and [software update checks](OPERATIONS.md#release-comparison).
 
 ## Administrator security
 

@@ -40,13 +40,47 @@
                         <li>
                             @if (version.Time != default) { <time>@version.Time.ToString("yyyy-MM-dd HH:mm:ss") UTC</time> }
                             @version.Source · @version.Snapshot.Digest[..16] · @Labels(version.Snapshot)
+                            @if (!Paused && !report.Drift && MachineEdit.Differences(report.Current, version.Snapshot).Length > 0)
+                            {
+                                <div><button type="button" @onclick="() => Review(version)">Review label rollback</button></div>
+                            }
                         </li>
                     }
                 </ol>
+                @if (report.Drift && !Paused)
+                {
+                    <p>Resolve drift in Talos and inspect this VM again before rolling back labels.</p>
+                }
             </details>
             @if (report.Pending is { } pending)
             {
-                <p class="warning">Requested @pending.Key=@pending.Value. Check the live value above. Acknowledging accepts the observed outcome and records a changed version as the new baseline. No patch will be sent.</p>
+                @if (pending.Rollback is { } target)
+                {
+                    <p>Requested label rollback to @target.ShortDigest. Compare all editable labels above with that version in the history.</p>
+                }
+                else
+                {
+                    <p>Requested @pending.Key=@pending.Value. Check the live value above.</p>
+                }
+                <p class="warning">Acknowledging accepts the observed outcome and records a changed version as the new baseline. No patch will be sent.</p>
+            }
+            else if (rollback is { } source)
+            {
+                <h3>Review label rollback on @report.Name</h3>
+                <p>Restore scheduling labels from @(source.Time == default ? "the generated configuration" : source.Time.ToString("yyyy-MM-dd HH:mm:ss") + " UTC") · @source.ShortDigest. The manager sends only the changes below and records the result as a new version.</p>
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>Label</th><th>Current</th><th>After rollback</th></tr></thead>
+                        <tbody>
+                            @foreach (var change in changes)
+                            {
+                                <tr><td>@change.Key</td><td>@(change.Before ?? "Unset")</td><td>@(change.After ?? "Remove label")</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="warning">These changes can affect scheduling. Keep other configuration writers idle. The manager checks both Talos configurations and runs a no-reboot dry run before applying.</p>
+                <div><button type="button" @onclick="Clear">Cancel rollback</button></div>
             }
             else
             {
@@ -64,11 +98,11 @@
                 </div>
                 <p>@key · @(report.Current.Labels.GetValueOrDefault(key) ?? "Unset") → @value</p>
             }
-            <label>Type @report.Name to confirm
+            <label>Type @Confirmation to confirm
                 <input autocomplete="off" @bind="confirm" @bind:event="oninput" />
             </label>
-            <div><button type="button" disabled="@(confirm != report.Name || !Paused && value.Length == 0)" @onclick="Apply">
-                @(Paused ? "Acknowledge current version" : "Queue label change")
+            <div><button type="button" disabled="@(confirm != Confirmation || !Paused && rollback == null && value.Length == 0)" @onclick="Apply">
+                @(Paused ? "Acknowledge current version" : rollback != null ? "Queue label rollback" : "Queue label change")
             </button></div>
         }
         @if (error != null) { <p role="alert" class="error">@error</p> }
@@ -85,11 +119,33 @@
     private DateTime checkedAt;
     private MachineView? view;
     private string? error;
+    private MachineVersion? rollback;
+    private LabelChange[] changes = [];
+    private string? Confirmation => rollback == null ? view?.Name : $"ROLLBACK {view?.Name}";
+
+    private void Review(MachineRevision version)
+    {
+        Clear();
+        if (view == null || Paused) return;
+        try
+        {
+            var edit = MachineEdit.Restore(view, version);
+            changes = edit.Review(view.Current, view.History);
+            rollback = edit.Rollback;
+        }
+        catch (SafeError ex) { error = ex.Message; }
+    }
 
     private static string Labels(MachineSnapshot snapshot) => snapshot.Labels.Count == 0 ? "None" :
         string.Join(", ", snapshot.Labels.Select(l => $"{l.Key}={l.Value}"));
     private void ClearConfirmation() => confirm = "";
-    private void Clear() => confirm = value = "";
+    private void Clear()
+    {
+        confirm = value = "";
+        error = null;
+        rollback = null;
+        changes = [];
+    }
     private void Reset() { Clear(); view = null; error = null; }
     private Task Inspect() => Run(false);
     private Task Apply() => Run(true);
@@ -102,7 +158,7 @@
         {
             if (apply)
             {
-                await Service.ChangeMachine(Job, view!, key, value, confirm);
+                await Service.ChangeMachine(Job, view!, key, value, confirm, rollback);
                 Reset();
                 await Changed.InvokeAsync();
             }

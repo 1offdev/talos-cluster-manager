@@ -2,15 +2,48 @@
 @implements IDisposable
 
 <details>
-    <summary>Cluster integrations</summary>
+    <summary>
+        Cluster integrations
+        @if (Attention > 0) { <span class="warning"> · Needs attention (@Attention)</span> }
+    </summary>
     <div class="stack">
         <p>Controller installation requires cluster-wide permissions. Only install on a cluster without a conflicting provider, namespace or custom resource definition. No automatic removal or upgrade is performed.</p>
+        @if (history.Length > 0)
+        {
+            <p>The manager queries Kubernetes about every 30 seconds. Installation outcomes are historical. A ready controller does not verify external service access.</p>
+        }
         @foreach (var entry in history)
         {
             <div class="well" @key="entry.App">
-                <strong>@(AddOn.Catalog.FirstOrDefault(a => a.Id == entry.App)?.Label ?? entry.App) @entry.Version · @entry.Status</strong>
-                <p class="@(entry.Status == "Paused" ? "warning" : "")">@entry.Message</p>
-                <small>@DateTimeOffset.FromUnixTimeSeconds(entry.Changed).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</small>
+                <strong>@(AddOn.Catalog.FirstOrDefault(a => a.Id == entry.App)?.Label ?? entry.App) @entry.Version</strong>
+                @if (entry.Health is { } health)
+                {
+                    <p class="@(health.Stale || health.NeedsAttention ? "warning" : "")">
+                        <strong>@(health.Stale ? "Stale" : health.State)</strong>
+                        · @(health.Stale ? "Last result" : "Checked") @Stamp(health.Checked)
+                    </p>
+                    <p>@health.Detail</p>
+                    @if (entry.Status == "Paused")
+                    {
+                        <small>Observed resources may be from an earlier install. Verify ownership before retrying.</small>
+                    }
+                }
+                else if (entry.Status is "Installed" or "Paused")
+                {
+                    <p>Health check pending. Verify manager tools if this persists.</p>
+                }
+                @if (entry.Health != null && entry.Status == "Installed")
+                {
+                    <details>
+                        <summary>Installed @Stamp(DateTimeOffset.FromUnixTimeSeconds(entry.Changed).UtcDateTime)</summary>
+                        <p>@entry.Message</p>
+                    </details>
+                }
+                else
+                {
+                    <p class="@(entry.Status == "Paused" ? "warning" : "")">@entry.Status · @entry.Message</p>
+                    <small>Recorded @Stamp(DateTimeOffset.FromUnixTimeSeconds(entry.Changed).UtcDateTime)</small>
+                }
             </div>
         }
         @if (error != null) { <p class="warning" role="alert">@error</p> }
@@ -28,7 +61,20 @@
                     <Icon Name="chevron-down" />
                 </span>
             </label>
-            @if (choice != "")
+            @if (choice is "storage" or "listener")
+            {
+                var selected = AddOn.Get(choice);
+                var missing = selected.Dependencies.Where(dep => !history.Any(h => h.App == dep && h.Status == "Installed")).ToArray();
+                @if (missing.Length > 0)
+                {
+                    <p>Install @string.Join(" and ", missing.Select(dep => AddOn.Get(dep).Label)) first, then return to this component.</p>
+                }
+                else
+                {
+                    <ClusterServiceSetup Job="Job" App="@choice" @key="choice" Queued="Queued" Cancelled="Cancel" />
+                }
+            }
+            else if (choice != "")
             {
                 var selected = AddOn.Get(choice);
                 <p>Target namespace <strong>@selected.Namespace</strong> on <strong>@Job.Name</strong>.</p>
@@ -74,11 +120,15 @@
     [Parameter, EditorRequired] public Job Job { get; set; } = default!;
     private IntegrationState[] history = [];
     private string GitOpsKey => string.Join(',', history.Where(h => h.Status == "Installed").Select(h => h.App).Order());
+    private int Attention => history.Count(entry => entry.Status == "Paused" ||
+        entry.Health?.NeedsAttention == true || entry.Health?.Stale == true);
     private bool Active => history.Any(x => x.Status is "Queued" or "Running");
     private string choice = "", target = "", scope = "", thumbprint = "", username = "", password = "", confirmation = "";
     private bool busy;
     private string? error;
     private readonly CancellationTokenSource stop = new();
+
+    private static string Stamp(DateTime time) => time.ToString("yyyy-MM-dd HH:mm:ss 'UTC'");
 
     private void Reset()
     {
@@ -92,8 +142,17 @@
 
     private async Task Load()
     {
-        try { history = await Service.IntegrationHistory(Job.Id); }
-        catch (Exception) { error = "Cannot read installations. Check administrator access."; }
+        const string unavailable = "Cannot read installations. Check administrator access.";
+        try
+        {
+            history = await Service.IntegrationHistory(Job.Id);
+            if (error == unavailable) error = null;
+        }
+        catch (Exception)
+        {
+            history = [];
+            error = unavailable;
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -107,11 +166,19 @@
             {
                 if (busy) continue;
                 var previous = history;
+                var oldError = error;
                 await Load();
-                if (!ct.IsCancellationRequested && (!previous.SequenceEqual(history) || error != null)) StateHasChanged();
+                if (!ct.IsCancellationRequested && (!previous.SequenceEqual(history) || oldError != error ||
+                    history.Any(e => e.Health?.Stale == true))) StateHasChanged();
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task Queued()
+    {
+        Cancel();
+        await Load();
     }
 
     private async Task Install()
@@ -121,8 +188,7 @@
         try
         {
             await Service.Install(Job.Id, choice, new(username, password, target, scope, thumbprint), confirmation);
-            Cancel();
-            await Load();
+            await Queued();
         }
         catch (SafeError ex) { error = ex.Message; }
         catch (Exception) { error = "Cannot confirm installation request. Check installation history before retrying."; }

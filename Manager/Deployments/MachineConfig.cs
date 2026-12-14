@@ -11,16 +11,14 @@ internal record MachineSnapshot(string Digest, string Role, string[] Documents, 
 {
     internal static readonly string[] Editable = ["workload", "environment", "tier", "zone", "region"];
 
-    internal static string Patch(string key, string value)
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? ProtectedDigest { get; init; }
+
+    internal static void ValidateLabel(string key, string value)
     {
-        if (!Editable.Contains(key) || value.Length > 63 || Topology.Pairs(key + "=" + value).GetValueOrDefault(key) != value)
+        if (!Editable.Contains(key) || value.Length is 0 or > 63 ||
+            Topology.Pairs(key + "=" + value).GetValueOrDefault(key) != value)
             throw new SafeError("Enter a single Kubernetes label value, up to 63 characters.");
-        return JsonSerializer.Serialize(new
-        {
-            apiVersion = "v1alpha1",
-            kind = "KubeNodeConfig",
-            labels = new Dictionary<string, string> { [key] = value }
-        });
     }
 
     internal static MachineSnapshot Read(string yaml, Plan plan, Node node)
@@ -35,15 +33,32 @@ internal record MachineSnapshot(string Digest, string Role, string[] Documents, 
             throw new SafeError("Machine role or cluster identity differs from the deployment. Verify the VM and Talos endpoint.");
         var labels = new Dictionary<string, string>();
         var kubeNode = docs.Single(d => Text(d, "kind") == "KubeNodeConfig");
+        var digest = Fingerprint(docs);
+        // Hash every other setting separately to detect changes outside the
+        // reviewed labels, including the role labels and control-plane taints.
         if (kubeNode.Children.TryGetValue("labels", out var map))
+        {
+            var labelMap = (YamlMappingNode)map;
             foreach (var key in Editable)
-                if (Text(map, key) is { } value && value.Length <= 63)
-                    labels[key] = value;
+            {
+                if (!labelMap.Children.ContainsKey(key)) continue;
+                if (Text(labelMap, key) is not { Length: <= 63 } value)
+                    throw new SafeError("Cannot verify the scheduling labels on this VM.");
+                labels[key] = value;
+                labelMap.Children.Remove(key);
+            }
+            if (labelMap.Children.Count == 0) kubeNode.Children.Remove("labels");
+        }
         string[] visible = ["KubeNodeConfig", "KubeClusterConfig", "KubeletConfig", "EthernetConfig", "Layer2VIPConfig",
             "UnattendedInstallConfig", "KubeNetworkConfig", "KubeAPIServerConfig", "KubeEtcdConfig", "HostnameConfig"];
         var kinds = docs.Select(d => Text(d, "kind")).OfType<string>().Where(visible.Contains).ToArray();
+        return new(digest, role, kinds, labels) { ProtectedDigest = Fingerprint(docs) };
+    }
+
+    private static string Fingerprint(YamlMappingNode[] docs)
+    {
         var normalized = JsonSerializer.Serialize(docs.Select(Canonical));
-        return new(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized))), role, kinds, labels);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 
     // Compare the complete document stream, ignoring comments and mapping order.
@@ -62,7 +77,7 @@ internal record MachineView(string VmId, string Name, MachineSnapshot Current, M
 {
     public bool Drift => History.Last().Snapshot.Digest != Current.Digest;
 }
-internal record MachineEdit(string VmId, string Before, string Key, string Value);
+
 
 internal static class MachineLedger
 {
@@ -94,6 +109,8 @@ internal static class MachineLedger
     internal static async Task Finish(Store db, Vault vault, Job job, MachineView view, string outcome, bool record)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
+        if (view.Pending == null || await Pending(db, vault, job.Id) != view.Pending)
+            throw new SafeError("The pending machine operation changed. Inspect the VM again.");
         if (record)
         {
             var history = view.History.Append(new(DateTime.UtcNow, outcome, view.Current)).TakeLast(40).ToArray();
@@ -104,6 +121,10 @@ internal static class MachineLedger
                 """);
         }
         await db.Database.ExecuteSqlAsync($"DELETE FROM MachineEdits WHERE JobId = {job.Id}");
+        var acknowledged = job.Status == "Config paused";
+        if (view.Pending?.Rollback is { } target)
+            await Audit.Write(db, acknowledged ? "admin" : "system:configuration", acknowledged ? "Approval" : "Lifecycle",
+                acknowledged ? $"{view.Name} · label rollback to {target.ShortDigest} · {outcome}" : $"{view.Name} · {outcome}", job.Id);
         job.Status = "Complete";
         job.Step = $"{view.Name} · {outcome}";
         job.Error = null;
@@ -151,15 +172,17 @@ internal sealed class MachineConfig(ITools tools, Dispatcher dispatcher, Vault v
             var current = await Stable();
             if (apply)
             {
-                if (pending == null || current.Digest != pending.Before) throw new SafeError("Configuration changed after review.");
-                var patch = MachineSnapshot.Patch(pending.Key, pending.Value);
+                if (pending == null) throw new SafeError("Missing machine change request.");
+                var changes = pending.Review(current, history);
+                var patch = MachineEdit.Patch(changes);
                 await File.WriteAllTextAsync(Path.Combine(path, "patch.json"), patch, ct);
                 string[] args = ["patch", "machineconfig", "--mode", "no-reboot", "--patch-file", "patch.json"];
                 await Run([.. args, "--dry-run"]);
                 if ((await Stable()).Digest != pending.Before) throw new SafeError("Configuration changed during validation.");
                 await Run(args);
-                current = await Stable();
-                if (current.Labels.GetValueOrDefault(pending.Key) != pending.Value) throw new SafeError("Label readback differs.");
+                var after = await Stable();
+                MachineEdit.Verify(current, after, changes);
+                current = after;
             }
             return new(node.Id!, node.Name, current, history, pending);
         }

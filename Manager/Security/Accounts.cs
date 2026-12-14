@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
@@ -19,17 +20,26 @@ internal static class Accounts
             CREATE UNIQUE INDEX IF NOT EXISTS IX_Accounts_Name ON Accounts(Name);
             CREATE UNIQUE INDEX IF NOT EXISTS IX_Accounts_Issuer_Subject ON Accounts(Issuer, Subject);
             CREATE TABLE IF NOT EXISTS Grants (
-                AccountId TEXT NOT NULL, JobId INTEGER NOT NULL, Actions INTEGER NOT NULL,
+                AccountId TEXT NOT NULL, JobId INTEGER NOT NULL, Actions INTEGER NOT NULL, ExpiresUtc TEXT,
                 PRIMARY KEY (AccountId, JobId)
             );
             """);
+        if (!await db.Database.SqlQueryRaw<int>(
+            "SELECT 1 AS Value FROM pragma_table_info('Grants') WHERE name = 'ExpiresUtc'").AnyAsync())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE Grants ADD COLUMN ExpiresUtc TEXT");
+        await AccessGroups.Initialize(db);
         if (!await db.Admins.AnyAsync())
         {
+            await db.GroupMembers.ExecuteDeleteAsync();
+            await db.AccessGroups.ExecuteDeleteAsync();
             await db.Grants.ExecuteDeleteAsync();
             await db.Accounts.ExecuteDeleteAsync();
         }
         await tx.CommitAsync();
     }
+
+    private static string Describe(ClusterGrant grant) =>
+        $"{grant.Actions} ({(grant.ExpiresUtc is DateTime expires ? $"until {expires:yyyy-MM-dd HH:mm} UTC" : "no expiry")})";
 
     private static IResult Return(string id, string status) =>
         Results.Redirect($"/users?id={Uri.EscapeDataString(id)}&status={status}");
@@ -72,6 +82,7 @@ internal static class Accounts
             }
             account.Enabled = form.ContainsKey("enabled");
             account.Revision = Guid.NewGuid().ToString("N");
+            var oldLink = (account.Issuer, account.Subject);
             var subject = form["subject"].ToString();
             if (subject == "") account.Issuer = account.Subject = null;
             else if (subject != account.Subject || form["issuer"].ToString() != account.Issuer)
@@ -84,23 +95,20 @@ internal static class Accounts
                 account.Issuer = provider.Issuer;
             }
 
-            var known = (await db.Jobs.Select(j => j.Id).ToListAsync()).ToHashSet();
-            await db.Grants.Where(g => g.AccountId == account.Id).ExecuteDeleteAsync();
-            foreach (var key in form.Keys.Where(k => k.StartsWith("grant-", StringComparison.Ordinal)))
-            {
-                if (!int.TryParse(key.AsSpan(6), out var job) || !known.Contains(job)) return Results.BadRequest();
-                var actions = ClusterAction.View;
-                foreach (var value in form[key])
-                {
-                    if (!Enum.TryParse<ClusterAction>(value, out var action) || action == ClusterAction.None ||
-                        !Enum.IsDefined(action)) return Results.BadRequest();
-                    actions |= action;
-                }
-                if (actions.HasFlag(ClusterAction.Logs)) actions |= ClusterAction.Monitor;
-                db.Grants.Add(new ClusterGrant { AccountId = account.Id, JobId = job, Actions = actions });
-            }
+            var grantError = await ReplaceGrants(db, form, account.Id, account.Name);
+            if (grantError != null) return Return(id, grantError);
+            var reset = id != "" && (!account.Enabled || password != "" || form.ContainsKey("reset-passkeys"));
+            if (reset)
+                await db.Database.ExecuteSqlAsync($"DELETE FROM MemberPasskeys WHERE AccountId = {account.Id}");
+            List<string> changes = [account.Name, id == "" ? "created" : "updated", account.Enabled ? "enabled" : "disabled"];
+            if (id != "" && password != "") changes.Add("password reset");
+            if (reset) changes.Add("passkeys cleared");
+            if (oldLink != (account.Issuer, account.Subject))
+                changes.Add(account.Subject == null ? "SSO unlinked" : oldLink.Subject == null ? "SSO linked" : "SSO link changed");
+            await Audit.Write(db, "admin", "Access", string.Join(" · ", changes));
             await db.SaveChangesAsync();
             await tx.CommitAsync();
+            sessions.Revoke(account.Id);
             return Return(account.Id, "saved");
         }
         catch (DbUpdateConcurrencyException) { return Return(id, "stale"); }
@@ -109,5 +117,47 @@ internal static class Accounts
             return Return(id, "duplicate");
         }
         finally { sso.Gate.Release(); }
+    }
+
+    // Callers own a transaction. A validation failure rolls back the replacement and its audit rows.
+    internal static async Task<string?> ReplaceGrants(Store db, IFormCollection form, string owner, string label)
+    {
+        var known = (await db.Jobs.Select(j => j.Id).ToListAsync()).ToHashSet();
+        var prior = await db.Grants.AsNoTracking().Where(g => g.AccountId == owner).ToDictionaryAsync(g => g.JobId);
+        await db.Grants.Where(g => g.AccountId == owner).ExecuteDeleteAsync();
+        foreach (var key in form.Keys.Where(k => k.StartsWith("grant-", StringComparison.Ordinal)))
+        {
+            if (!int.TryParse(key.AsSpan(6), out var job) || key != $"grant-{job}" || !known.Contains(job)) return "invalid";
+            var actions = ClusterAction.View;
+            foreach (var value in form[key])
+            {
+                if (!Enum.TryParse<ClusterAction>(value, out var action) || action == ClusterAction.None ||
+                    !Enum.IsDefined(action) || value != action.ToString()) return "invalid";
+                actions |= action;
+            }
+            if (actions.HasFlag(ClusterAction.Logs)) actions |= ClusterAction.Monitor;
+            var expiration = form[$"expires-{job}"];
+            var original = prior.GetValueOrDefault(job)?.ExpiresUtc;
+            if (expiration.Count > 1 || original != null && expiration.Count == 0)
+                return "expiry";
+            DateTime? expiresUtc = null;
+            if (expiration.ToString() != "")
+            {
+                if (!DateTime.TryParseExact(expiration.ToString(), "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed) ||
+                    parsed <= DateTime.UtcNow && parsed != original)
+                    return "expiry";
+                expiresUtc = parsed;
+            }
+            var grant = new ClusterGrant { AccountId = owner, JobId = job, Actions = actions, ExpiresUtc = expiresUtc };
+            db.Grants.Add(grant);
+            if (!prior.Remove(job, out var before))
+                await Audit.Write(db, "admin", "Access", $"{label} · granted {Describe(grant)}", job);
+            else if (before.Actions != actions || before.ExpiresUtc != expiresUtc)
+                await Audit.Write(db, "admin", "Access", $"{label} · {Describe(before)} → {Describe(grant)}", job);
+        }
+        foreach (var removed in prior.Values)
+            await Audit.Write(db, "admin", "Access", $"{label} · revoked {Describe(removed)}", removed.JobId);
+        return null;
     }
 }

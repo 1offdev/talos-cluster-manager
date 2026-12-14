@@ -75,7 +75,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         assert "cluster-2" not in find("body").text
         assert not browser.find_elements("css selector", 'a[href="/users"]')
         assert "Retry deployment" not in find("body").text
-        for path in ["/users", "/backups", "/security"]:
+        for path in ["/users", "/groups", "/backups", "/security", "/audit", "/updates", "/audit/export", "/diagnostics/1"]:
             assert status(path) == 403, path
         assert status("/template/1") == 404
         assert status("/download/1/kubeconfig") == 200
@@ -92,6 +92,26 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         browser.get(base)
         enter("password", admin)
         submit("/session")
+        browser.get(base + "/audit")
+        wait("Issued kubeconfig")
+        find("input[name=actor]").send_keys("reviewer")
+        find("form[action='/audit'] button").click()
+        wait("Denied talosconfig")
+        assert "Provisioned local administrator" not in find("body").text
+        data = browser.execute_async_script("""
+            const done = arguments[0];
+            fetch('/audit/export?actor=reviewer&jobId=1').then(r => r.json()).then(done);
+        """)
+        assert {r["Action"] for r in data["Events"]} == {"Issued kubeconfig", "Denied talosconfig"}
+        assert not any(value in str(data) for value in [admin, member, "kube-1", "talos-1"])
+        for width, theme in [(1280, "dark"), (390, "light")]:
+            browser.set_window_size(width, 800)
+            browser.execute_script("localStorage.setItem('talos.appearance', arguments[0])", theme)
+            browser.refresh()
+            wait("Issued kubeconfig")
+            assert browser.execute_script("return document.body.scrollWidth <= innerWidth")
+            browser.save_screenshot(str(root / ("audit-" + theme + ".png")))
+        print("PASS audit access, actor filter, scoped export and redaction")
         browser.get(edit_url)
         find("input[name=enabled]").click()
         enter("admin-password", admin)

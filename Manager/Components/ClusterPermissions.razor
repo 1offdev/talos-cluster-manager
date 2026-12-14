@@ -1,0 +1,57 @@
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<Store> Factory
+
+<section class="stack">
+    <h2>Cluster permissions</h2>
+    @ChildContent
+    <p>Any grant includes viewing that cluster. Logs also require monitoring. New clusters start with no access.</p>
+    <p>Set an optional UTC expiration on each cluster. Leave it blank for ongoing access. To restore expired access, enter a future time or clear the expiration.</p>
+    <p class="warning">Configuration downloads give direct administrative access outside this manager. Revoking a grant cannot recall a downloaded credential. Teardown deletes VMs and disks.</p>
+    @if (clusters.Length == 0)
+    {
+        <p>No clusters are recorded yet. You can assign permissions after deployment.</p>
+    }
+    @foreach (var cluster in clusters)
+    {
+        var grant = grants.GetValueOrDefault(cluster.Id);
+        var rights = grant?.Actions ?? ClusterAction.None;
+        var expires = grant?.ExpiresUtc;
+        <details @key="cluster.Id">
+            <summary>
+                @cluster.Name · @(rights == ClusterAction.None ? "No access" : $"{ClusterAccess.Choices.Count(c => rights.HasFlag(c.Action))} permissions")
+                @if (expires.HasValue)
+                {
+                    <span> · @(expires.Value <= DateTime.UtcNow ? "Expired" : "Expires") @expires.Value.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                }
+            </summary>
+            <label>Access expires (UTC)
+                <input type="datetime-local" name="@($"expires-{cluster.Id}")" value="@(expires?.ToString("yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture))" />
+            </label>
+            <div class="pair">
+                @foreach (var choice in ClusterAccess.Choices)
+                {
+                    <label>
+                        <input name="@($"grant-{cluster.Id}")" type="checkbox" value="@choice.Action" checked="@rights.HasFlag(choice.Action)" />
+                        @choice.Label
+                    </label>
+                }
+            </div>
+        </details>
+    }
+</section>
+
+@code {
+    [Parameter] public string? AccountId { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private record Cluster(int Id, string Name);
+    private Cluster[] clusters = [];
+    private Dictionary<int, ClusterGrant> grants = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await using var db = await Factory.CreateDbContextAsync();
+        clusters = await db.Jobs.OrderBy(j => j.Name).Select(j => new Cluster(j.Id, j.Name)).ToArrayAsync();
+        grants = AccountId == null ? [] : await db.Grants.AsNoTracking()
+            .Where(g => g.AccountId == AccountId).ToDictionaryAsync(g => g.JobId);
+    }
+}

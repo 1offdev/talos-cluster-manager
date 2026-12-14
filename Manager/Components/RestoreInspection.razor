@@ -1,0 +1,66 @@
+@implements IDisposable
+@inject ConsoleService Service
+
+<details id="restore-inspection">
+    <summary>Compare restored records with vCenter</summary>
+    <div class="stack">
+        <p>Read-only check of VM IDs, names, ownership markers, disk identities and placement. Looks for additional VMs with the same deployment prefix. Visibility depends on vCenter permissions and the configured inventory scope.</p>
+        <div class="row">
+            <button type="button" disabled="@busy" @onclick="Inspect">@(busy ? "Checking inventory…" : "Compare VM inventory")</button>
+            @if (busy)
+            {
+                <button type="button" @onclick="Cancel">Cancel inspection</button>
+            }
+        </div>
+        @if (error != null)
+        {
+            <p role="alert" class="error">@error</p>
+        }
+        @if (review is { } report)
+        {
+            <p role="status">Checked @report.Checked.ToString("u") · @report.Machines.Count(m => m.Problem == null) of @report.Machines.Length VM identities matched</p>
+            <ul role="list" style="overflow-wrap:anywhere">
+                @foreach (var row in report.Machines)
+                {
+                    <li><strong>@row.Name</strong> · @(row.Id ?? "ID unavailable") · @(row.Problem ?? "Matched")</li>
+                }
+            </ul>
+            @if (report.Pending || report.Machines.Any(m => m.Problem != null))
+            {
+                <p class="warning">Hold changes. @(report.Pending ? "The saved operation or node count needs review." : "") Compare vCenter tasks with Kubernetes membership. Check for worker additions, replacements or removals since the backup. Locate a newer manager backup before retrying any operation. Never adopt or delete VMs based on names alone.</p>
+            }
+            else
+            {
+                <p>Visible inventory matches the saved VM records. Verify Kubernetes membership, etcd quorum, versions and recent vCenter tasks separately before resuming operations.</p>
+            }
+        }
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public int JobId { get; set; }
+    private CancellationTokenSource? inspection;
+    private bool busy => inspection != null;
+    private string? error;
+    private RestoreReview? review;
+
+    private async Task Inspect()
+    {
+        if (busy) return;
+        using var source = new CancellationTokenSource();
+        inspection = source;
+        error = null;
+        review = null;
+        try { review = await Service.InspectRestore(JobId, source.Token); }
+        catch (SafeError e) { error = e.Message; }
+        catch (OperationCanceledException)
+        {
+            error = source.IsCancellationRequested ? "Inspection cancelled." : "Inspection timed out. Check vCenter connectivity and permissions.";
+        }
+        catch (Exception) { error = "Cannot compare inventory. Check the saved connection, protection keys and inventory visibility."; }
+        finally { inspection = null; }
+    }
+
+    private void Cancel() => inspection?.Cancel();
+    public void Dispose() => Cancel();
+}

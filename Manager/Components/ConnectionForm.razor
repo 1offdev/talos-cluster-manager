@@ -1,13 +1,12 @@
 @inject ConsoleService Service
 
-<form method="post" @onsubmit="Submit" @onsubmit:preventDefault>
+<form class="connection-form" method="post" @onsubmit="Submit" @onsubmit:preventDefault>
     <fieldset class="stack" disabled="@busy">
         <div>
             <StepTitle>Connect to vCenter</StepTitle>
-            <p>Use a dedicated vSphere account. Limit VM creation, configuration and deletion rights to a parent folder reserved for this manager.</p>
+            <p>Use a dedicated vSphere account with VM permissions limited to the folder managed by Talos.</p>
         </div>
         <div>
-            <AccountGuide />
             <FieldTitle For="url" Title="vCenter URL">Use the HTTPS address of vCenter Server. Its certificate must cover the exact DNS name or IP address. A saved deployment stays bound to this endpoint.</FieldTitle>
             <input type="url" placeholder="https://vcenter.example.com/" id="url" name="url" required @bind="url" @bind:event="oninput" @bind:after="Reset" readonly="@Locked" />
             @if (Locked)
@@ -31,12 +30,15 @@
                 }
             </div>
         </div>
-        <details open="@(Saved?.CaPem.Length > 0)">
-            <summary>Certificate trust</summary>
-            <p>TLS verification is required. For a private certificate authority, paste its PEM certificate below. The server certificate must cover the host in the URL.</p>
-            <FieldTitle For="ca" Title="Trusted CA certificate (optional)">Paste the issuing CA certificate chain in PEM format for private PKI. This controls trust for vCenter only. Hostname and validity checks still apply. Never paste a private key.</FieldTitle>
-            <textarea id="ca" name="ca" spellcheck="false" rows="5" maxlength="20000" @bind="pem" @bind:event="oninput" @bind:after="Reset"></textarea>
-        </details>
+        <div class="connection-options">
+            <details open="@(Saved?.CaPem.Length > 0)">
+                <summary>Certificate trust</summary>
+                <p>TLS verification is required. For a private certificate authority, paste its PEM certificate below. The server certificate must cover the host in the URL.</p>
+                <FieldTitle For="ca" Title="Trusted CA certificate (optional)">Paste the issuing CA certificate chain in PEM format for private PKI. This controls trust for vCenter only. Hostname and validity checks still apply. Never paste a private key.</FieldTitle>
+                <textarea id="ca" name="ca" spellcheck="false" rows="5" maxlength="20000" @bind="pem" @bind:event="oninput" @bind:after="Reset"></textarea>
+            </details>
+            <AccountGuide />
+        </div>
         @if (error is not null)
         {
             <div class="error" role="alert">@error</div>
@@ -45,7 +47,8 @@
         {
             <div role="status" class="success">Connection verified. @count datacenter@(count == 1 ? "" : "s") visible.</div>
         }
-        <div class="actions">
+        <div class="actions provision-submit">
+            <span class="trust-note"><Icon Name="lock-closed" /> TLS verification required</span>
             @if (Saved is not null)
             {
                 <button type="button" @onclick="OnCancel">Cancel</button>

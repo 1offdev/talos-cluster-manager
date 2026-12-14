@@ -57,7 +57,7 @@ def verify_assets(browser, base):
                 ...Object.keys(map.integrity ?? {})].map(p => new URL(p, document.baseURI).pathname);
     """)
     pending = set(paths)
-    for filename in ("app.css", "appearance.js", "brand.svg", "InterVariable.woff2",
+    for filename in ("app.css", "shell.css", "fleet.css", "progress.css", "provision.css", "appearance.js", "brand.svg", "InterVariable.woff2",
                      "_framework/blazor.web.js", "_framework/blazor.server.js"):
         stem, ext = filename.rsplit(".", 1)
         assert any(re.fullmatch(r"/" + re.escape(stem) + r"\.[a-z0-9]+\." + ext, p)

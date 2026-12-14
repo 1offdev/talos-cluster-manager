@@ -5,10 +5,12 @@ namespace Manager;
 
 public sealed record AlertRules
 {
+    public string Format { get; set; } = "JSON";
     public bool Api { get; set; } = true;
     public bool Nodes { get; set; } = true;
     public bool Etcd { get; set; } = true;
     public bool Services { get; set; } = true;
+    public bool Integrations { get; set; } = true;
     public bool Workloads { get; set; } = true;
     public bool Inventory { get; set; } = true;
     public bool Certificates { get; set; } = true;
@@ -20,6 +22,7 @@ public sealed record AlertRules
 
     internal void Validate()
     {
+        if (Format is not ("JSON" or "Slack" or "Teams")) throw new SafeError("Choose JSON, Slack or Teams.");
         if (Samples is < 1 or > 10 || Cpu is < 1 or > 100 || Memory is < 1 or > 100 || Days is < 1 or > 365)
             throw new SafeError("Use 1–10 consecutive checks, 1–100 percent and 1–365 days.");
     }
@@ -36,6 +39,7 @@ internal static class Alerts
 {
     internal static async Task Initialize(Store db)
     {
+        await FleetHealth.Initialize(db);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TABLE IF NOT EXISTS NotificationSettings (
                 Id INTEGER PRIMARY KEY CHECK (Id=1), Settings TEXT NOT NULL, Revision INTEGER NOT NULL, Endpoint TEXT
@@ -92,7 +96,7 @@ internal static class Alerts
             """, ct);
         if (changed != 1) throw new SafeError("Alert settings changed in another session. Reopen the editor.");
         // Never forward a previous destination's pending messages to a replacement.
-        if (target != saved.Endpoint)
+        if (target != saved.Endpoint || rules.Format != JsonSerializer.Deserialize<AlertRules>(saved.Settings)!.Format)
             await db.Database.ExecuteSqlRawAsync("UPDATE WebhookQueue SET State='Cancelled' WHERE State='Pending'", ct);
         await db.Database.ExecuteSqlRawAsync("UPDATE MonitoringScans SET Streaks=json_object()", ct);
         await tx.CommitAsync(ct);
@@ -133,7 +137,7 @@ internal static class Alerts
         ];
     }
 
-    internal static async Task EvaluateJob(Store db, int jobId, ClusterObservation? sample, CancellationToken ct)
+    internal static async Task EvaluateJob(Store db, int jobId, ClusterObservation? sample, CancellationToken ct, bool? integrationIssue = null)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var job = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == jobId && j.Status == "Complete", ct);
@@ -148,7 +152,8 @@ internal static class Alerts
         var rules = JsonSerializer.Deserialize<AlertRules>(settings.Settings)!;
         Condition[] conditions = sample == null ? [new("monitor", "A background sample could not be collected", true)] :
             Evaluate(rules, sample, job.Nodes.Count(n => !n.Removed && !n.Removing));
-        if (sample == null) counts = counts.Where(x => x.Key == "monitor").ToDictionary();
+        conditions = [.. conditions, new("integrations", "Integration health or GitOps sync needs attention", rules.Integrations ? integrationIssue : false)];
+        if (sample == null) counts = counts.Where(x => x.Key is "monitor" or "integrations").ToDictionary();
         var active = await db.Database.SqlQuery<string>(
             $"SELECT Code AS Value FROM Notifications WHERE JobId={jobId} AND Resolved IS NULL").ToArrayAsync(ct);
         foreach (var condition in conditions)
@@ -177,6 +182,7 @@ internal static class Alerts
                 SELECT Id,{action},{timestamp} FROM Notifications WHERE JobId={jobId} AND Code={code} ORDER BY Id DESC LIMIT 1
                 """, ct);
         }
+        await FleetHealth.Record(db, job, sample, timestamp, ct);
         var streaks = JsonSerializer.Serialize(counts);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO MonitoringScans (JobId, Captured, Streaks) VALUES ({jobId},{timestamp},{streaks})
@@ -196,6 +202,7 @@ internal static class Alerts
     internal static async Task Clean(Store db, CancellationToken ct)
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        await db.Database.ExecuteSqlAsync($"DELETE FROM HealthHours WHERE Hour < {now - 168 * 3600}", ct);
         await db.Database.ExecuteSqlAsync($"""
             UPDATE Notifications SET Resolved={now}
             WHERE Resolved IS NULL AND JobId IN (SELECT Id FROM Jobs WHERE Status='Destroyed')

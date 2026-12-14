@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Manager;
 
-internal sealed class IntegrationInstaller(ITools tools, string dir, AddOn app, CancellationToken ct)
+internal sealed partial class IntegrationInstaller(ITools tools, string dir, AddOn app, CancellationToken ct)
 {
     private readonly Dictionary<string, string> environment = new()
     {
@@ -64,6 +64,11 @@ internal sealed class IntegrationInstaller(ITools tools, string dir, AddOn app, 
         if (info.RootElement.GetProperty("major").GetString() != expected[0] ||
             info.RootElement.GetProperty("minor").GetString() != expected[1])
             throw new SafeError("Refresh the deployment. Its recorded Kubernetes minor version differs from the server.");
+        if (app.Id is "storage" or "listener")
+        {
+            await ConfigureService(job, options);
+            return;
+        }
         var canInstall = await Run("kubectl", ["auth", "can-i", "create", "clusterroles.rbac.authorization.k8s.io"],
             "The cluster credentials cannot create cluster roles.");
         if (canInstall.Trim() != "yes") throw new SafeError("Cluster role creation is unavailable.");

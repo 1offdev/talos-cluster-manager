@@ -66,6 +66,7 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault)
         await Gate.WaitAsync();
         try
         {
+            await using var tx = await db.Database.BeginTransactionAsync();
             if (provider == null) await db.Database.ExecuteSqlRawAsync("DELETE FROM Sso");
             else
             {
@@ -74,6 +75,8 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault)
                 var data = vault.Seal("oidc", JsonSerializer.Serialize(provider));
                 await db.Database.ExecuteSqlAsync($"INSERT OR REPLACE INTO Sso (Id,Protected) VALUES (1,{data})");
             }
+            await Audit.Write(db, "admin", "Access", provider == null ? "Disabled OpenID Connect" : "Saved OpenID Connect settings");
+            await tx.CommitAsync();
             sessions.Provider = provider?.Revision;
             Current = provider;
             cache.TryRemove("oidc");
@@ -130,6 +133,7 @@ internal static class SsoEndpoints
             bool Active(HttpRequest request, AuthenticationProperties? props) =>
                 provider != null && provider == config.Current && provider.Matches(request) &&
                 props != null && props.Items.TryGetValue("revision", out var version) && version == provider.Revision;
+            var tokenKey = new object();
             o.Events = new()
             {
                 OnRedirectToIdentityProvider = ctx =>
@@ -150,7 +154,13 @@ internal static class SsoEndpoints
                     if (!Active(ctx.Request, ctx.Properties) || ctx.SecurityToken.Issuer != provider!.Issuer ||
                         string.IsNullOrWhiteSpace(subject) || subject.Length > 512)
                         ctx.Fail("The identity did not match.");
-                    else ctx.Properties!.Items["verified-sub"] = subject;
+                    else
+                    {
+                        ctx.Properties!.Items["verified-sub"] = subject;
+                        // Use claims only from this signed ID token, after the remote
+                        // handler has also finished its nonce and protocol checks.
+                        ctx.HttpContext.Items[tokenKey] = ctx.SecurityToken;
+                    }
                     return Task.CompletedTask;
                 },
                 OnTicketReceived = async ctx =>
@@ -167,11 +177,23 @@ internal static class SsoEndpoints
                                 a.Enabled && a.Issuer == provider.Issuer && a.Subject == subject);
                             if (member == null)
                             {
+                                await Audit.Write(db, "anonymous:login", "Session", "Denied unmapped OpenID Connect sign-in");
                                 ctx.Response.Redirect("/login?error=sso");
                                 return;
                             }
                         }
-                        await sessions.SignIn(ctx.HttpContext, provider.Revision, member);
+                        if (member != null && ctx.HttpContext.Items[tokenKey] is System.IdentityModel.Tokens.Jwt.JwtSecurityToken token)
+                        {
+                            var db = ctx.HttpContext.RequestServices.GetRequiredService<Store>();
+                            var revisions = await AccessGroups.Match(db, provider.Revision, token.Claims);
+                            if (revisions.Length > 0 && token.ValidTo <= DateTime.UtcNow)
+                            {
+                                ctx.Response.Redirect("/login?error=sso");
+                                return;
+                            }
+                            await sessions.SignIn(ctx.HttpContext, provider.Revision, member, revisions, token.ValidTo);
+                        }
+                        else await sessions.SignIn(ctx.HttpContext, provider.Revision, member);
                         // Complete cross-site navigation before using the Strict session cookie.
                         ctx.Response.ContentType = "text/html; charset=utf-8";
                         await ctx.Response.WriteAsync("""<!doctype html><meta http-equiv="refresh" content="0;url=/"><a href="/">Continue to dashboard</a>""");

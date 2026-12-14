@@ -1,0 +1,122 @@
+/* Adapt the form to the workspace and the pool editor to either of its hosts. */
+.cluster-form { container: cluster / inline-size; }
+.connection-form { container: connection / inline-size; }
+.vip-manager { container: vip / inline-size; }
+.cluster-form fieldset, .connection-form fieldset { min-inline-size: 0; width: 100%; }
+.cluster-layout { display: grid; gap: 1.5rem; align-items: start; }
+.cluster-fields.stack, .connection-form .stack, .vip-manager.stack { gap: 1rem; }
+.cluster-form .pair, .connection-form .pair { grid-template-columns: 1fr; gap: 1rem; align-items: start; }
+.cluster-form .placement-fields { gap: 1rem; }
+.cluster-fields > details, .connection-options > details, .vip-summary details, details.placement-guide {
+    border: 0;
+    border-top: 1px solid var(--divider);
+    padding: 0;
+}
+.cluster-fields > details + details { margin-top: -1rem; }
+.cluster-fields > details > summary, .connection-options > details > summary { padding-block: .85rem; }
+.cluster-fields > details[open], .connection-options > details[open] { padding-bottom: 1rem; }
+.cluster-form .placement-guide, .vip-summary details { border: 0; }
+.cluster-form .placement-guide summary, .vip-summary summary { color: var(--link); padding-block: .4rem; }
+.cluster-form .placement-guide { margin-top: -.875rem; }
+.placement-guide .pair { padding: 1rem; background: var(--subdued-surface); border-radius: var(--round); }
+.provision-submit {
+    border-top: 1px solid var(--divider);
+    padding-top: 1rem;
+    margin-top: 1.25rem;
+    gap: .75rem;
+}
+.connection-form .provision-submit { margin: 0; }
+.provision-submit > p, .provision-submit .trust-note { margin-right: auto; color: var(--muted); }
+.trust-note, .capacity-count { display: flex; gap: .5rem; align-items: center; }
+.trust-note svg { color: var(--success); }
+.connection-options details > p { margin: 0 0 1rem; }
+.cluster-form .placement-preview { display: grid; gap: .45rem; padding: .875rem 1rem; }
+.cluster-form .placement-preview div { display: grid; grid-template-columns: 7.25rem 1fr; }
+.cluster-form .placement-preview strong { font-weight: 550; margin: 0; }
+.cluster-form .placement-options dd { margin: .125rem 0 0; }
+.cluster-form .resource-id summary { font-weight: 450; color: var(--link); }
+.cluster-form .review-basics {
+    padding-block: 1rem;
+    border-block: 1px solid var(--divider);
+}
+.review-basics dd { margin-top: .2rem; }
+.cluster-form .advanced-settings h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 1.5rem 0 .85rem;
+}
+.cluster-form .advanced-settings h3:first-of-type { margin-top: .25rem; }
+.cluster-form .advanced-settings > .pair { margin-block: .875rem; }
+.cluster-form .advanced-settings > label { margin-block: .5rem; }
+.cluster-form .advanced-settings > input { margin-bottom: .5rem; }
+.cluster-form .capacity-summary {
+    display: grid;
+    align-content: start;
+    gap: .875rem;
+    padding: 1.125rem;
+    background: var(--subdued-surface);
+    border: 1px solid var(--divider);
+    border-radius: calc(var(--round) + .25rem);
+}
+.cluster-form .capacity-summary p { margin: 0; }
+.cluster-form .capacity-summary strong { font-weight: 580; }
+.capacity-summary .totals {
+    display: grid;
+    grid-template-columns: .8fr 1fr 1.15fr;
+    margin: 0;
+    gap: 0;
+    padding-block: 1rem;
+    border-block: 1px solid var(--divider);
+}
+.capacity-summary .totals dl + dl { padding-inline-start: .65rem; border-inline-start: 1px solid var(--divider); }
+.capacity-summary .totals dt { color: var(--muted); font-weight: 500; }
+.capacity-summary .totals dd { font-size: 1.1rem; letter-spacing: -.02em; font-weight: 600; }
+.capacity-count svg { color: var(--link); }
+.capacity-versions { border-top: 1px solid var(--divider); padding-top: .875rem; }
+.cluster-form .error { margin-top: 1rem; }
+.vip-entry { display: grid; gap: .75rem; align-items: end; }
+.vip-entry textarea { display: block; margin-top: .625rem; }
+.vip-summary { border-top: 1px solid var(--divider); padding-top: 1.25rem; }
+.vip-summary p, .vip-entry p { max-width: 82ch; }
+.vip-summary .warning { margin-top: .5rem; }
+.vip-empty { background: var(--subdued-surface); border-radius: var(--round); padding: 1rem; }
+.vip-table { max-height: min(65dvh, 42rem); overflow: auto; scroll-padding-block: 3.25rem 1rem; }
+.vip-table th { position: sticky; top: 0; z-index: 1; background: var(--surface); white-space: nowrap; }
+.vip-table td:nth-child(3) { white-space: normal; min-width: 8rem; }
+.vip-table th:last-child, .vip-table td:last-child { text-align: right; padding-right: .25rem; }
+.vip-table .vip-confirm td { white-space: normal; text-align: left; }
+.vip-table .vip-address { color: var(--text); font-weight: 550; }
+.vip-table .badge[data-status="Available"] { color: var(--success); }
+.vip-table button:not(.danger) { min-height: 2rem; }
+.vip-table .vip-confirm .actions { flex-wrap: wrap; }
+@container vip (min-width: 31rem) {
+    .vip-entry { grid-template-columns: 1fr auto; column-gap: 1rem; }
+    .vip-entry > p { grid-column: 1 / -1; }
+}
+@container vip (max-width: 33rem) {
+    .vip-table table, .vip-table tbody { display: block; }
+    .vip-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .vip-table tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .25rem .75rem; border-bottom: 1px solid var(--divider); padding: .75rem .25rem; }
+    .vip-table td { padding: 0; border: 0; white-space: normal; }
+    .vip-table td:nth-child(2) { justify-self: end; }
+    .vip-table td:nth-child(3) { min-width: 0; }
+    .vip-table .vip-confirm td { grid-column: 1 / -1; }
+}
+@container connection (min-width: 30rem) {
+    .connection-form .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container cluster (min-width: 30rem) {
+    .cluster-form .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container cluster (min-width: 57rem) {
+    .cluster-layout { grid-template-columns: minmax(0, 1fr) 20.5rem; gap: 2rem; }
+    .cluster-form .placement-options:not(:has(select)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    @media (min-height: 42rem) {
+        .capacity-summary.compact-topology:not(:has(.warning)) { position: sticky; top: 5.5rem; }
+    }
+}
+@container cluster (max-width: 25rem) {
+    .cluster-form .placement-preview div { grid-template-columns: 1fr; }
+    .capacity-summary .totals dd { font-size: 1rem; }
+    .cluster-form .capacity-summary { padding: .875rem; }
+}

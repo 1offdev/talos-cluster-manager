@@ -84,6 +84,11 @@ static class ToolChecks
             await repair.Prepare(true, true, default, client);
             if (repair.Problem?.Contains("SHA-256") != true || !File.Exists(saved) || Directory.GetDirectories(test.Root).Length != 0)
                 throw new Exception("Corrupt download replaced the previous installation or left temporary data.");
+            Directory.Move(test.Root, test.LegacyRoot);
+            var migrated = new Toolchain(home.FullName);
+            await migrated.Prepare(true, false, default, client);
+            if (!migrated.Ready || !File.Exists(Path.Combine(test.LegacyRoot, "helm")))
+                throw new Exception("Private offline tool migration failed.");
             var restart = new Toolchain(home.FullName);
             await restart.Prepare(false, false, default);
             if (!restart.Ready) throw new Exception(restart.Problem);

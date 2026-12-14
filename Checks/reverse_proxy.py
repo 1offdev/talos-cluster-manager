@@ -61,6 +61,8 @@ def browser_check(root, pin):
                    e["params"]["url"].startswith("wss://" + host + "/_blazor") for e in events)
         assert any(e["method"] == "Network.webSocketHandshakeResponseReceived" and
                    e["params"]["response"]["status"] == 101 for e in events)
+        if element("#menu-toggle").is_displayed():
+            element("#menu-toggle").click()
         element('a[href="/security"]').click()
         assert element("#origin").get_attribute("value") == origin
         assert element("code").text == origin + "/signin-oidc"
@@ -72,7 +74,7 @@ def browser_check(root, pin):
                            ("secret", "test"), ("subject", "approved"), ("sso-password", password)]:
             element("#" + key).send_keys(value)
         button("Enable SSO")
-        wait.until(lambda b: "Sign-in settings saved" in b.find_element("tag name", "body").text)
+        wait.until(lambda b: "Sign-in settings saved" in (b.execute_script("return document.body?.innerText") or ""))
         d.get(origin + "/")
         for selector in ["#passkey-login", 'form[action="/sso"] button']:
             element("#vc-password")

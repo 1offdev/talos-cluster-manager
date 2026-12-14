@@ -20,24 +20,28 @@ else if (jobs.Length == 0)
 }
 else
 {
-    <div class="columns">
+    <div class="stack">
+        @if (jobs.Length > 1)
+        {
+            <label class="switcher">Select cluster
+                <select name="assigned" value="@selected" @onchange="ChangeSelection">
+                    @foreach (var item in jobs)
+                    {
+                        <option value="@item.Id">@item.Name · @item.Status</option>
+                    }
+                </select>
+            </label>
+        }
         @if (Active is { } job)
         {
-            <Progress Job="job" Changed="Refresh" Sample="@sample" @key="job.Id" />
-        }
-        <aside class="well stack">
-            <h2>Clusters</h2>
-            <ul class="jobs" role="list">
-                @foreach (var item in jobs)
+            <div class="stack">
+                @if (job.GrantExpiresUtc is DateTime expires)
                 {
-                    <li @key="item.Id">
-                        <button type="button" class="row" aria-current="@(selected == item.Id ? "true" : null)" @onclick="() => Select(item.Id)">
-                            @item.Name <span class="badge" data-status="@item.Status">@item.Status</span>
-                        </button>
-                    </li>
+                    <p class="warning">A grant for @job.Name expires @expires.ToString("yyyy-MM-dd HH:mm") UTC.</p>
                 }
-            </ul>
-        </aside>
+                <Progress Job="job" Changed="Refresh" Sample="@sample" @key="job.Id" />
+            </div>
+        }
     </div>
 }
 
@@ -49,8 +53,9 @@ else
     private Readiness? sample;
     private bool error;
 
-    private async Task Select(int id)
+    private async Task ChangeSelection(ChangeEventArgs args)
     {
+        if (!int.TryParse(args.Value?.ToString(), out var id) || jobs?.Any(j => j.Id == id) != true) return;
         sample = null;
         selected = id;
         await Refresh();
@@ -75,6 +80,7 @@ else
                 var result = await Service.ReadinessFor(selected, stop.Token);
                 if (current == request) sample = result;
             }
+            else sample = null;
         }
         catch (Exception)
         {

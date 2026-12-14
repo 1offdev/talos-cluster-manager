@@ -44,14 +44,18 @@ public partial class ConsoleService
             await File.WriteAllTextAsync(Path.Combine(dir, "talosconfig"), vault.Open("talosconfig-" + id, job.Talosconfig!), limit.Token);
             var c = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
             var nodes = await dispatcher.UpgradeNodes(job, c, limit.Token);
-            return await dispatcher.InspectVersions(dir, job, nodes, limit.Token);
+            var versions = await dispatcher.InspectVersions(dir, job, nodes, limit.Token);
+            await using var check = await Authorized(id, ClusterAction.Upgrade | ClusterAction.Rollback);
+            return versions;
         }
         finally { Directory.Delete(dir, true); }
     }
 
     public async Task DiscardUpgrade(Job reviewed)
     {
-        await using var db = await Authorized(reviewed.Id, ClusterAction.Upgrade);
+        await using var db = await factory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await RequireAccess(db, reviewed.Id, ClusterAction.Upgrade);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         if (job.Status != "Upgrade paused" || job.Updated != reviewed.Updated ||
             job.Plan.Upgrade is not { Verified: 0, Pending: null, Rollback: null })
@@ -61,17 +65,21 @@ public partial class ConsoleService
         job.Error = null;
         job.Step = "Upgrade cancelled before any node changes";
         job.Record(job.Step);
+        await Approve(db, job, "Cancel unstarted Talos upgrade");
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 
     public async Task QueueUpgrade(Job reviewed, string target, string confirmation, bool backup, MaintenanceWindow? window = null)
     {
-        await using var db = await Authorized(reviewed.Id, ClusterAction.Upgrade);
+        await using var db = await factory.CreateDbContextAsync();
         await using var tx = await db.Database.BeginTransactionAsync();
+        await RequireAccess(db, reviewed.Id, ClusterAction.Upgrade);
         await IntegrationWorker.RequireIdle(db, reviewed.Id);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         PrepareUpgrade(job, reviewed, target, confirmation, backup, (await Principal()).Identity?.Name ?? "operator");
         await Schedule(job, window);
+        await Approve(db, job, $"Upgrade Talos to {target}");
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
@@ -161,6 +169,7 @@ public sealed partial class Dispatcher
             job.Plan = plan with { Upgrade = state };
             job.Step = step;
             job.Record(step);
+            Audit.Step(db, job, "upgrade", step);
             await db.SaveChangesAsync(ct);
         }
         await Save("Checking VM identities, versions and cluster health");

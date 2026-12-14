@@ -23,14 +23,39 @@
         {
             <p class="warning">Download a fresh recovery kit below. The current settings and protection keys have no matching kit export.</p>
         }
-        <p>Litestream streams SQLite changes while the manager runs. Verify a restore to check a fresh marker and database integrity in a temporary copy. The live database stays in place.</p>
+        @if (saved.Stream != "")
+        {
+            <div class="pair">
+                <dl>
+                    <dt><strong>Latest restore check</strong></dt>
+                    <dd>@Stamp(current?.LastPass, "No verified restore")</dd>
+                    @if (current?.Passed == 0)
+                    {
+                        <dd class="warning">Attempt at @Stamp(current.Attempt) has no confirmed result.</dd>
+                    }
+                </dl>
+                <dl>
+                    <dt><strong>Tested recovery point</strong></dt>
+                    <dd>@Stamp(historical?.RecoveryPoint, "No historical restore tested")</dd>
+                    @if (historical?.Passed == 0)
+                    {
+                        <dd class="warning">Attempt at @Stamp(historical.Attempt) has no confirmed result.</dd>
+                    }
+                    else if (historical != null)
+                    {
+                        <dd>Checked @Stamp(historical.LastPass)</dd>
+                    }
+                </dl>
+            </div>
+        }
+        <p>Verify a restore to check a fresh marker and database integrity in a temporary copy. Past checks cover the saved settings at the time of testing. Remote retention or access can change.</p>
         <div class="actions">
             <button disabled="@(!saved.Enabled || busy)" @onclick="Verify">Verify restore</button>
             <button disabled="@(!saved.Enabled || busy)" @onclick="Sync">Sync now</button>
             <button disabled="@(saved.Stream == "" || busy)" @onclick="Snapshots">List snapshots</button>
             <button disabled="@busy" @onclick="Refresh">Refresh status</button>
-            <span>@Worker.LastCheck</span>
         </div>
+        @if (Worker.LastCheck != null) { <p role="status">@Worker.LastCheck</p> }
         @if (diagnostics != null) { <p>@diagnostics</p> }
         @if (saved.Stream != "")
         {
@@ -44,20 +69,59 @@
         @if (snapshots != null)
         {
             <h3>Latest full snapshots · @snapshots.Length shown</h3>
-            <p>Incremental changes between full snapshots are also available for point-in-time recovery.</p>
+            @if (snapshots.Length == 0)
+            {
+                <p>No full snapshot found at this destination. Check streaming and bucket access.</p>
+            }
+            else
+            {
+                <p>Test a UTC recovery point in temporary storage before relying on it. Incremental changes may also be available between full snapshots.</p>
+            }
             <div class="scroll">
                 <table>
-                    <thead><tr><th>UTC</th><th>Bytes</th><th>Transaction</th></tr></thead>
+                    <thead><tr><th>UTC</th><th>Bytes</th><th>Transaction</th><th>Recovery check</th></tr></thead>
                     <tbody>
                         @foreach (var snapshot in snapshots)
                         {
-                            <tr><td>@snapshot.Timestamp.ToString("u")</td><td>@snapshot.Size.ToString("N0")</td><td>@snapshot.Transaction</td></tr>
+                            <tr>
+                                <td>@snapshot.Timestamp.ToString("u")</td><td>@snapshot.Size.ToString("N0")</td><td>@snapshot.Transaction</td>
+                                <td><button disabled="@busy" @onclick="() => TestSnapshot(snapshot)">Test this point</button></td>
+                            </tr>
                         }
                     </tbody>
                 </table>
             </div>
         }
     </section>
+    @if (schedules.Length > 0)
+    {
+        <section class="stack">
+            <div class="row">
+                <h2>etcd backup health</h2>
+                <span>Checked @Stamp(checkedAt)</span>
+            </div>
+            <p>Every @(saved.EtcdHours == 1 ? "hour" : $"{saved.EtcdHours} hours") · refreshes every 15 seconds. New uploads check the complete file and the embedded etcd checksum. Verify availability again before recovery.</p>
+            <div class="scroll" tabindex="0" role="region" aria-label="Scheduled cluster backups">
+                <table>
+                    <thead><tr><th>Cluster</th><th>Schedule</th><th>Last verified copy</th><th>Last attempt</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in schedules)
+                        {
+                            var state = row.State(checkedAt, saved.EtcdHours);
+                            var style = state switch { "Within schedule" => "Complete", "Capturing" or "Requested" => "Running", _ => "Paused" };
+                            <tr>
+                                <th scope="row">@row.Name</th>
+                                <td><span class="badge" data-status="@style">@state</span></td>
+                                <td>@Stamp(row.LastSuccess)</td>
+                                <td>@Stamp(row.LastAttempt)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <a href="#etcd-recovery">View the recovery checklist and available downloads</a>
+        </section>
+    }
     <div class="columns">
         <section class="well stack">
             <h2>S3 destination</h2>
@@ -93,7 +157,7 @@
                 </div>
             </details>
             <h3>Cluster etcd snapshots</h3>
-            <p>Independent of database streaming. Each selected cluster starts within the next minute. These files contain Kubernetes secrets. Configure bucket encryption and restrict read access.</p>
+            <p>Independent of database streaming. The worker checks for due snapshots every minute. These files contain Kubernetes secrets. Configure bucket encryption and restrict read access.</p>
             <label>Hours between snapshots<input type="number" min="1" max="168" @bind="form.EtcdHours" /></label>
             @if (clusters.Length == 0) { <p>No completed managed clusters yet.</p> }
             @foreach (var c in clusters)
@@ -135,7 +199,10 @@
             <h2>Recent etcd snapshots</h2>
             @foreach (var copy in copies)
             {
-                <div>@DateTimeOffset.FromUnixTimeSeconds(copy.Stamp).ToString("u") · @copy.Result<br /><code>@copy.ObjectKey</code></div>
+                <details>
+                    <summary>Deployment @copy.JobId · @Stamp(copy.Stamp) · @copy.Result</summary>
+                    <code style="overflow-wrap:anywhere">@copy.ObjectKey</code>
+                </details>
             }
         </section>
     }
@@ -146,6 +213,11 @@
     private record Cluster(int Id, string Name);
     private Cluster[] clusters = [];
     private bool kitNeeded;
+    private BackupHealth.Schedule[] schedules = [];
+    private BackupHealth.Drill? current, historical;
+    private long checkedAt;
+    private static string Stamp(long? stamp, string empty = "None") =>
+        stamp.HasValue ? DateTimeOffset.FromUnixTimeSeconds(stamp.Value).ToString("u") : empty;
     private Task Request(int id) => Run(async db =>
     {
         await Etcd.Request(db, saved.Revision, id);
@@ -183,13 +255,30 @@
                 if (!Sessions.Valid((await Auth.GetAuthenticationStateAsync()).User)) break;
 #pragma warning restore BL0013
                 await using var db = await Factory.CreateDbContextAsync(stop);
-                var update = await db.Database.SqlQuery<EtcdSnapshots.Copy>($"SELECT * FROM EtcdCopies WHERE Stream={saved.Stream}")
-                    .OrderByDescending(c => c.Stamp).Take(20).ToArrayAsync(stop);
-                if (!busy) { copies = update; StateHasChanged(); }
+                await Health(db, true);
+                StateHasChanged();
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        catch (Exception) { error = "Automatic refresh stopped. Reload to check backup status."; }
+        catch (Exception) { error = "Automatic refresh stopped. Reload to check backup status."; StateHasChanged(); }
+    }
+
+    private async Task Health(Store db, bool background = false)
+    {
+        var revision = saved.Revision;
+        var ct = closing.Token;
+        var rows = await BackupHealth.Schedules(db, saved, ct);
+        var drills = await BackupHealth.Drills(db, saved, ct);
+        var recent = await db.Database.SqlQuery<EtcdSnapshots.Copy>($"SELECT * FROM EtcdCopies WHERE Stream={saved.Stream}")
+            .OrderByDescending(c => c.Stamp).Take(20).ToArrayAsync(ct);
+        if (background && (busy || revision != saved.Revision)) return;
+        if (background && (await ManagerBackups.Read(db, Vault, ct)).Revision != revision)
+            throw new SafeError("Destination changed.");
+        copies = recent;
+        schedules = rows;
+        checkedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        current = drills.SingleOrDefault(d => d.Historical == 0);
+        historical = drills.SingleOrDefault(d => d.Historical == 1);
     }
 
     private async Task History(Store db)
@@ -203,8 +292,7 @@
         clusters = candidates.Where(j => !System.Text.Json.JsonSerializer.Deserialize<Plan>(j.Intent)!.Imported)
             .Select(j => new Cluster(j.Id, j.Name)).ToArray();
         selected.IntersectWith(await db.Jobs.Where(j => j.Status != "Destroyed").Select(j => j.Id).ToArrayAsync());
-        copies = await db.Database.SqlQuery<EtcdSnapshots.Copy>($"SELECT * FROM EtcdCopies WHERE Stream={saved.Stream}")
-            .OrderByDescending(c => c.Stamp).Take(20).ToArrayAsync();
+        await Health(db);
     }
 
     private string? diagnostics;
@@ -215,9 +303,21 @@
         await History(db);
         diagnostics = saved.Enabled ? await Worker.Diagnostics(db, closing.Token) : null;
     });
+    private static async Task RecordOperation(Store db, string name, Func<Task> operation)
+    {
+        await Audit.Write(db, "admin", "Backup", $"Requested {name}");
+        try { await operation(); }
+        catch
+        {
+            await Audit.Write(db, "admin", "Backup", $"Could not confirm {name}");
+            throw;
+        }
+        await Audit.Write(db, "admin", "Backup", $"Confirmed {name}");
+    }
+
     private Task Sync() => Run(async db =>
     {
-        await Worker.Sync(db, closing.Token);
+        await RecordOperation(db, "manual database sync", () => Worker.Sync(db, closing.Token));
         diagnostics = await Worker.Diagnostics(db, closing.Token);
         message = "Remote sync confirmed.";
     });
@@ -227,12 +327,25 @@
         if (op != BackupWorker.Operation.Snapshot && !confirm) throw new SafeError("Review the risks first.");
         confirm = false;
         snapshots = null;
-        await Worker.OneShot(db, saved.Revision, op, closing.Token);
+        await RecordOperation(db, $"Litestream {op}", () => Worker.OneShot(db, saved.Revision, op, closing.Token));
         message = $"Litestream {op} completed.";
     });
     private DateTime? point;
-    private Task CheckTime() => Run(db => Worker.Verify(db, closing.Token, point));
-    private Task Verify() => Run(db => Worker.Verify(db, closing.Token));
+    private Task TestSnapshot(BackupWorker.Snapshot snapshot)
+    {
+        // Match the whole-second precision of the native recovery command.
+        var utc = snapshot.Timestamp.ToUniversalTime();
+        point = utc.AddTicks((TimeSpan.TicksPerSecond - utc.Ticks % TimeSpan.TicksPerSecond) % TimeSpan.TicksPerSecond);
+        return CheckTime();
+    }
+    private Task CheckTime() => CheckRestore(point);
+    private Task Verify() => CheckRestore(null);
+    private Task CheckRestore(DateTime? at) => Run(async db =>
+    {
+        var name = at.HasValue ? $"historical restore check for {at:u}" : "latest restore check";
+        try { await RecordOperation(db, name, () => Worker.Verify(db, closing.Token, at)); }
+        finally { await Health(db); }
+    });
     private Task Apply(bool save) => Run(async db =>
     {
         var admin = await db.Admins.SingleAsync();
@@ -245,11 +358,17 @@
             using var client = EtcdSnapshots.Client(next);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
             limit.CancelAfter(TimeSpan.FromSeconds(20));
-            await client.ListObjectsV2Async(new() { BucketName = next.Bucket, Prefix = next.Prefix + "/", MaxKeys = 1 }, limit.Token);
+            await RecordOperation(db, "bucket access check", () => client.ListObjectsV2Async(
+                new() { BucketName = next.Bucket, Prefix = next.Prefix + "/", MaxKeys = 1 }, limit.Token));
             message = "Bucket listing succeeded. Verify a restore after enabling writes.";
             return;
         }
-        await ManagerBackups.Save(db, Vault, next);
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            await ManagerBackups.Save(db, Vault, next);
+            await Audit.Write(db, "admin", "Backup", $"Saved backup settings revision {next.Revision}");
+            await tx.CommitAsync();
+        }
         Worker.Reload();
         Etcd.Wake();
         snapshots = null;
@@ -272,6 +391,8 @@
             if (!Sessions.Valid((await Auth.GetAuthenticationStateAsync()).User)) throw new SafeError("Sign in as administrator again.");
 #pragma warning restore BL0013
             await using var db = await Factory.CreateDbContextAsync();
+            if (loaded && (await ManagerBackups.Read(db, Vault, closing.Token)).Revision != saved.Revision)
+                throw new SafeError("Backup settings changed in another session. Reload before continuing.");
             await action(db);
         }
         catch (SafeError e) { error = e.Message; }

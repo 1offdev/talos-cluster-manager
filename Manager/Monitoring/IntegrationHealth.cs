@@ -1,0 +1,282 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+
+namespace Manager;
+
+public record IntegrationHealth(DateTime Checked, string State, string Detail)
+{
+    public bool Stale => DateTime.UtcNow - Checked > TimeSpan.FromMinutes(2);
+    public bool NeedsAttention => State is not ("Healthy" or "Suspended");
+}
+
+public sealed partial class ObservationMonitor
+{
+    private readonly ConcurrentDictionary<int, Dictionary<string, IntegrationHealth>> integrationResults = new();
+
+    internal IntegrationHealth? LatestIntegration(int id, IntegrationState entry)
+    {
+        if (entry.Status is not ("Installed" or "Paused") || !integrationResults.TryGetValue(id, out var samples) ||
+            !samples.TryGetValue(entry.App, out var sample) || sample.Checked < DateTimeOffset.FromUnixTimeSeconds(entry.Changed).UtcDateTime)
+            return null;
+        return sample;
+    }
+
+    internal void ForgetInactiveIntegrations(int[] ids)
+    {
+        if (integrationResults.IsEmpty) return;
+        var active = ids.ToHashSet();
+        foreach (var id in integrationResults.Keys)
+            if (!active.Contains(id)) integrationResults.TryRemove(id, out _);
+    }
+
+    internal async Task<bool?> ScanIntegrations(int id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var entries = await db.Database.SqlQuery<IntegrationState>($"""
+            SELECT App,Version,Status,Message,Changed FROM Integrations WHERE JobId={id} AND Status IN ('Installed','Paused')
+            """).ToArrayAsync(ct);
+        if (entries.Length == 0)
+        {
+            integrationResults.TryRemove(id, out _);
+            return false;
+        }
+        var job = await Load(db, id, ct);
+        if (job.Plan.Imported) return null;
+        var dir = DirectoryForProbe();
+        try
+        {
+            bool kube = await WriteConfig(job, dir, "kubeconfig", job.Kubeconfig, ct);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(25));
+            var results = new ConcurrentDictionary<string, IntegrationHealth>();
+            await Parallel.ForEachAsync(entries, new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = ct },
+                async (entry, token) =>
+                {
+                    IntegrationHealth? sample = null;
+                    if (kube && !limit.IsCancellationRequested)
+                        sample = await TryRead(() => IntegrationProbe.Read(tools, dir, job.Plan, AddOn.Get(entry.App), limit.Token), token);
+                    results[entry.App] = sample ?? new(DateTime.UtcNow, "Unavailable", "Check API access, resource types and read permissions.");
+                });
+            integrationResults[id] = new(results);
+            return entries.Any(e => e.Status == "Installed" && results[e.App].NeedsAttention);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
+
+// Read only the named objects deployed by the pinned releases. Controller messages,
+// annotations, repository URLs and raw manifest contents never leave this parser.
+internal static class IntegrationProbe
+{
+    internal static string[] Targets(string app, string cluster) => app switch
+    {
+        "storage" => [$"storageclass/{cluster}-vsphere"],
+        "listener" => [$"gatewayclass.gateway.networking.k8s.io/{cluster}-envoy", $"gateway.gateway.networking.k8s.io/{cluster}-envoy"],
+        "cpi" => ["daemonset/vsphere-cpi"],
+        "csi" => ["deployment/vsphere-csi-controller", "daemonset/vsphere-csi-node"],
+        "gateway" => ["deployment/envoy-gateway"],
+        "metallb" => ["daemonset/talos-metallb-frr-k8s", "daemonset/talos-metallb-speaker",
+            "deployment/talos-metallb-frr-k8s-statuscleaner", "deployment/talos-metallb-controller"],
+        "f5" => ["deployment/talos-f5-f5-bigip-ctlr"],
+        "arc" => ["deployment/talos-arc-gha-rs-controller"],
+        "metrics" => ["deployment/talos-metrics-grafana", "deployment/talos-metrics-kube-state-metrics",
+            "deployment/talos-metrics-kube-prometh-operator", "daemonset/talos-metrics-prometheus-node-exporter",
+            "prometheus.monitoring.coreos.com/talos-metrics-kube-prometh-prometheus"],
+        "argo" => ["deployment/talos-argo-argocd-applicationset-controller", "deployment/talos-argo-argocd-notifications-controller",
+            "deployment/talos-argo-argocd-repo-server", "deployment/talos-argo-argocd-server", "deployment/talos-argo-argocd-dex-server",
+            "deployment/talos-argo-argocd-redis", "statefulset/talos-argo-argocd-application-controller"],
+        "flux" => ["deployment/helm-controller", "deployment/image-automation-controller", "deployment/image-reflector-controller",
+            "deployment/kustomize-controller", "deployment/notification-controller", "deployment/source-controller", "deployment/source-watcher"],
+        "flux-sync" => [$"gitrepositories.source.toolkit.fluxcd.io/{cluster}-bootstrap", $"kustomizations.kustomize.toolkit.fluxcd.io/{cluster}-bootstrap"],
+        "argo-sync" => [$"applications.argoproj.io/{cluster}-bootstrap"],
+        _ => throw new SafeError("Unsupported integration health check.")
+    };
+
+    internal static async Task<IntegrationHealth> Read(ITools tools, string dir, Plan plan, AddOn app, CancellationToken ct,
+        IntegrationOptions? reviewed = null)
+    {
+        var targets = Targets(app.Id, plan.Name);
+        string[] scope = app.Namespace.Length == 0 ? [] : ["-n", app.Namespace];
+        var result = await tools.Run("kubectl", ["get", ..targets, ..scope, "--ignore-not-found",
+            "--request-timeout=5s", "-o", "json"], ct, new() { ["KUBECONFIG"] = Path.Combine(dir, "kubeconfig"), ["HOME"] = dir }, dir, 8);
+        if (result.Code != 0 || result.Output.Length > 8_000_000) throw new SafeError("Integration query failed.");
+        return Parse(app.Id, plan, result.Output, reviewed);
+    }
+
+    internal static IntegrationHealth Parse(string app, Plan plan, string json, IntegrationOptions? reviewed = null)
+    {
+        var now = DateTime.UtcNow;
+        if (string.IsNullOrWhiteSpace(json)) return new(now, "Missing", "Expected resources were not found.");
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        JsonElement[] items = root.TryGetProperty("items", out var list) ? list.EnumerateArray().ToArray() : [root];
+        var targets = Targets(app, plan.Name);
+        var ordered = new List<JsonElement>();
+        foreach (var target in targets)
+        {
+            var parts = target.Split('/');
+            var name = parts[1];
+            var kind = parts[0].Split('.')[0] switch
+            {
+                "gitrepositories" => "GitRepository",
+                "kustomizations" => "Kustomization",
+                "applications" => "Application",
+                var value => value
+            };
+            var resource = items.SingleOrDefault(i => Text(i, "metadata", "name") == name &&
+                string.Equals(Text(i, "kind"), kind, StringComparison.OrdinalIgnoreCase));
+            if (resource.ValueKind == JsonValueKind.Undefined) return new(now, "Missing", $"Check {target}.");
+            if (Text(resource, "metadata", "deletionTimestamp") != null) return new(now, "Removing", $"Inspect {target}.");
+            ordered.Add(resource);
+        }
+        if (app == "storage") return ExpectedStorage(ordered[0], null)
+            ? new(now, "Healthy", "Retained, delayed-binding vSphere class present. Provisioning has not been tested.")
+            : new(now, "Degraded", "Review the provisioner, storage policy, default status and retention settings.");
+        if (app == "listener") return Gateway(now, plan, ordered[0], ordered[1], reviewed);
+        if (app == "flux-sync") return Flux(now, ordered[0], ordered[1]);
+        if (app == "argo-sync") return Argo(now, ordered[0]);
+        var unready = ordered.FindIndex(r => !Ready(r));
+        if (unready >= 0) return new(now, "Degraded", $"Check readiness and rollout of {targets[unready]}.");
+        return new(now, "Healthy", $"{ordered.Count} of {targets.Length} monitored resources ready.");
+    }
+
+    private static JsonElement Field(JsonElement item, params string[] path)
+    {
+        foreach (var key in path)
+            if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty(key, out item)) return default;
+        return item;
+    }
+
+    private static string? Text(JsonElement item, params string[] path) =>
+        Field(item, path) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+
+    private static int Number(JsonElement item, string group, string key) =>
+        Field(item, group, key) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var n) ? n : -1;
+
+    private static bool Current(JsonElement item) =>
+        Number(item, "metadata", "generation") > 0 && Number(item, "status", "observedGeneration") >= Number(item, "metadata", "generation");
+
+    private static string Condition(JsonElement item, string type) =>
+        Condition(Field(item, "status", "conditions"), type, Number(item, "metadata", "generation"));
+
+    private static string Condition(JsonElement conditions, string type, int generation)
+    {
+        if (conditions.ValueKind == JsonValueKind.Array)
+            foreach (var condition in conditions.EnumerateArray())
+                if (Text(condition, "type") == type)
+                {
+                    var observed = Field(condition, "observedGeneration");
+                    if (observed.ValueKind == JsonValueKind.Number && observed.GetInt32() < generation)
+                        return "unknown";
+                    return Text(condition, "status") switch { "True" => "ready", "False" => "failed", _ => "unknown" };
+                }
+        return "unknown";
+    }
+
+    internal static bool ExpectedStorage(JsonElement item, string? policy)
+    {
+        var selected = Text(item, "parameters", "storagepolicyname");
+        return !string.IsNullOrWhiteSpace(selected) && (policy == null || selected == policy) &&
+            Text(item, "provisioner") == "csi.vsphere.vmware.com" &&
+            Text(item, "reclaimPolicy") == "Retain" && Text(item, "volumeBindingMode") == "WaitForFirstConsumer" &&
+            Text(item, "metadata", "annotations", "storageclass.kubernetes.io/is-default-class") != "true" &&
+            Text(item, "metadata", "annotations", "storageclass.beta.kubernetes.io/is-default-class") != "true";
+    }
+
+    private static IntegrationHealth Gateway(DateTime now, Plan plan, JsonElement gatewayClass, JsonElement gateway, IntegrationOptions? reviewed)
+    {
+        if (Text(gatewayClass, "spec", "controllerName") != "gateway.envoyproxy.io/gatewayclass-controller" ||
+            Text(gateway, "spec", "gatewayClassName") != plan.Name + "-envoy" ||
+            Condition(gatewayClass, "Accepted") != "ready" || Condition(gateway, "Accepted") != "ready" ||
+            Condition(gateway, "Programmed") != "ready")
+            return new(now, "Degraded", "Check the GatewayClass, Gateway admission and programming status.");
+        var addresses = Field(gateway, "status", "addresses");
+        if (plan.GatewayVip == null || addresses.ValueKind != JsonValueKind.Array || addresses.GetArrayLength() != 1 ||
+            Text(addresses[0], "value") != plan.GatewayVip)
+            return new(now, "Degraded", "Gateway address differs from the single reserved VIP. Check MetalLB.");
+        var listeners = Field(gateway, "status", "listeners");
+        var spec = Field(gateway, "spec", "listeners");
+        if (spec.ValueKind != JsonValueKind.Array || spec.GetArrayLength() != 1 || Text(spec[0], "protocol") != "HTTPS" ||
+            Field(spec[0], "port") is not { ValueKind: JsonValueKind.Number } port || port.GetInt32() != 443 || Text(spec[0], "tls", "mode") != "Terminate" ||
+            Text(spec[0], "allowedRoutes", "namespaces", "from") != "Same" ||
+            Field(spec[0], "tls", "certificateRefs") is not { ValueKind: JsonValueKind.Array } certificates ||
+            certificates.GetArrayLength() != 1 || string.IsNullOrWhiteSpace(Text(certificates[0], "name")) ||
+            string.IsNullOrWhiteSpace(Text(spec[0], "hostname")) ||
+            listeners.ValueKind != JsonValueKind.Array || listeners.GetArrayLength() != 1 ||
+            Text(listeners[0], "name") != "https")
+            return new(now, "Degraded", "Verify HTTPS listener configuration.");
+        if (reviewed != null && (Text(spec[0], "hostname") != reviewed.Target || Text(certificates[0], "name") != reviewed.Scope))
+            return new(now, "Degraded", "The stored hostname or certificate reference differs from the reviewed settings.");
+        var conditions = Field(listeners[0], "conditions");
+        var generation = Number(gateway, "metadata", "generation");
+        if (Condition(conditions, "Accepted", generation) != "ready" || Condition(conditions, "ResolvedRefs", generation) != "ready" ||
+            Condition(conditions, "Programmed", generation) != "ready")
+            return new(now, "Degraded", "Verify the HTTPS listener and TLS Secret reference.");
+        return new(now, "Healthy", "Gateway reports HTTPS programmed on the reserved VIP. Traffic and certificates have not been tested.");
+    }
+
+    private static bool Ready(JsonElement item)
+    {
+        var kind = Text(item, "kind");
+        if (kind == "Prometheus") return Condition(item, "Available") == "ready";
+        if (!Current(item)) return false;
+        bool daemon = kind == "DaemonSet";
+        int desired = daemon ? Number(item, "status", "desiredNumberScheduled") : Number(item, "spec", "replicas");
+        return desired > 0 && Number(item, "status", daemon ? "numberReady" : "readyReplicas") >= desired &&
+            Number(item, "status", daemon ? "updatedNumberScheduled" : "updatedReplicas") >= desired;
+    }
+
+    private static string? Revision(string? value)
+    {
+        if (value == null || value.Length > 300) return null;
+        var hash = value.Split(':').Last();
+        return Regex.IsMatch(hash, @"\A(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})\z") ? hash : null;
+    }
+
+    private static string Short(string? revision) => revision?[..12] ?? "unknown";
+
+    private static IntegrationHealth Flux(DateTime now, JsonElement source, JsonElement sync)
+    {
+        var available = Revision(Text(source, "status", "artifact", "revision"));
+        var applied = Revision(Text(sync, "status", "lastAppliedRevision"));
+        var fetched = Condition(source, "Ready");
+        var reconciled = Condition(sync, "Ready");
+        var suspended = Field(source, "spec", "suspend").ValueKind == JsonValueKind.True ||
+            Field(sync, "spec", "suspend").ValueKind == JsonValueKind.True;
+        var state = suspended ? "Suspended" :
+            fetched == "failed" || reconciled == "failed" ? "Degraded" :
+            !Current(source) || !Current(sync) ? "Reconciling" :
+            fetched != "ready" || reconciled != "ready" || available == null || applied == null ? "Unknown" :
+            available != applied ? "Out of sync" : "Healthy";
+        return new(now, state, $"Source {fetched} · {Short(available)} · Kustomization {reconciled} · applied {Short(applied)}");
+    }
+
+    private static IntegrationHealth Argo(DateTime now, JsonElement app)
+    {
+        var compared = Revision(Text(app, "status", "sync", "revision"));
+        var sync = Text(app, "status", "sync", "status") switch
+        {
+            "Synced" => "Synced",
+            "OutOfSync" => "Out of sync",
+            _ => "Unknown"
+        };
+        var health = Text(app, "status", "health", "status") switch
+        {
+            "Healthy" => "Healthy",
+            "Degraded" => "Degraded",
+            "Missing" => "Missing",
+            "Suspended" => "Suspended",
+            "Progressing" => "Progressing",
+            _ => "Unknown"
+        };
+        var automatic = Field(app, "spec", "syncPolicy", "automated");
+        var enabled = automatic.ValueKind == JsonValueKind.Object && Field(automatic, "enabled").ValueKind != JsonValueKind.False;
+        var timestamp = Field(app, "status", "reconciledAt");
+        DateTime? at = timestamp.ValueKind == JsonValueKind.String && timestamp.TryGetDateTimeOffset(out var time) ? time.UtcDateTime : null;
+        var state = at == null || at < now.AddMinutes(-10) || at > now.AddMinutes(1) ? "Stale" :
+            sync != "Synced" ? sync : health != "Healthy" ? health : compared == null ? "Unknown" : "Healthy";
+        return new(now, state, $"{sync} · {health} · compared {Short(compared)} · auto-sync {(enabled ? "on" : "off")} · reconciled {at?.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "unknown"}");
+    }
+}

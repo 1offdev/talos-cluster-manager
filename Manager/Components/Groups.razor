@@ -1,0 +1,158 @@
+@page "/groups"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator")]
+@using Microsoft.EntityFrameworkCore
+@inject Store Db
+@inject SingleSignOn Sso
+
+<PageTitle>Groups · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack">
+    <div>
+        <h1>Groups</h1>
+        <p>Group permissions add to direct grants and other active groups. Membership never grants manager administrator access.</p>
+    </div>
+    <div class="columns directory">
+        @if (!string.IsNullOrEmpty(Id) && group == null)
+        {
+            <p class="error" role="alert">This group is unavailable. Choose a current group or <a href="/groups" data-enhance-nav="false">add a group</a>.</p>
+        }
+        else
+        {
+            <form action="/security/groups" method="post" class="stack">
+                <AntiforgeryToken />
+                <input type="hidden" name="id" value="@group?.Id" />
+                <input type="hidden" name="revision" value="@group?.Revision" />
+                <input type="hidden" name="provider" value="@provider?.Revision" />
+                <h2>@(group == null ? "Add group" : $"Edit {group.Name}")</h2>
+                @if (Message is { } feedback)
+                {
+                    <div class="@(Status == "saved" ? "success" : "error")" role="status">@feedback</div>
+                }
+                <div>
+                    <label for="group-name">Group name</label>
+                    <input id="group-name" name="name" required maxlength="48" autocomplete="off"
+                           readonly="@(group != null)" value="@group?.Name" />
+                    @if (group == null)
+                    {
+                        <p>Start with a letter or number. Dots, underscores and hyphens are also allowed. Names are stored in lowercase and cannot be changed.</p>
+                    }
+                </div>
+                <label><input id="group-enabled" name="enabled" type="checkbox" checked="@(group?.Enabled ?? true)" /> Group enabled</label>
+                <section class="stack">
+                    <div>
+                        <h2>Membership</h2>
+                        <p>Choose one source. Select local users below or enter one signed group value. Clear the other source before saving.</p>
+                    </div>
+                    <fieldset class="stack">
+                        <legend>Local users</legend>
+                        @if (users.Length == 0)
+                        {
+                            <p>No local members yet. <a href="/users" data-enhance-nav="false">Add a user</a> to assign membership.</p>
+                        }
+                        else
+                        {
+                            <div class="pair">
+                                @foreach (var user in users)
+                                {
+                                    <label @key="user.Id">
+                                        <input type="checkbox" name="member" value="@user.Id" checked="@members.Contains(user.Id)" />
+                                        @user.Name@(user.Enabled ? "" : " (disabled)")
+                                    </label>
+                                }
+                            </div>
+                        }
+                    </fieldset>
+                    <div>
+                        <label for="group-mapping">OpenID Connect group value</label>
+                        <input id="group-mapping" name="mapping" maxlength="256" autocomplete="off" spellcheck="false"
+                               disabled="@(provider == null)" value="@(provider == null ? null : group?.Mapping)" />
+                        @if (provider == null)
+                        {
+                            <p>Configure single sign-on in <a href="/security" data-enhance-nav="false">Security</a> to map a provider group.</p>
+                        }
+                        else
+                        {
+                            <p>Enter one exact, case-sensitive value from the signed ID token’s <code>groups</code> claim for <strong>@provider.Issuer</strong>. Only linked users qualify.</p>
+                        }
+                        @if (group?.Mapping != null && !Bound(group))
+                        {
+                            <p class="warning">
+                                Mapping <strong>@group.Mapping</strong> is inactive.
+                                @if (provider == null)
+                                {
+                                    <span>Saving with single sign-on off clears this mapping.</span>
+                                }
+                                else
+                                {
+                                    <span>The provider changed. Verify the group value before saving to activate it with this provider.</span>
+                                }
+                            </p>
+                        }
+                    </div>
+                </section>
+                <ClusterPermissions AccountId="@group?.Id" />
+                <div>
+                    <label for="admin-password">Current administrator password</label>
+                    <input id="admin-password" type="password" name="admin-password" autocomplete="current-password" required />
+                    <p>Local membership changes take effect immediately. After a group edit, mapped users must sign in through the provider again. A session with mapped access ends at token expiry or after one hour, whichever comes first.</p>
+                </div>
+                <div class="actions">
+                    <a href="/groups" data-enhance-nav="false">Cancel</a>
+                    <button type="submit" class="primary">@(group == null ? "Create group" : "Save changes")</button>
+                </div>
+            </form>
+        }
+        <aside class="well stack">
+            <div class="row">
+                <h2>Access groups</h2>
+                <a href="/groups" data-enhance-nav="false"><Icon Name="plus" /> Add group</a>
+            </div>
+            @if (groups.Length == 0) { <p>No groups yet.</p> }
+            @foreach (var item in groups)
+            {
+                <div class="row" @key="item.Id">
+                    <a aria-current="@(item.Id == Id ? "true" : null)" href="@($"/groups?id={Uri.EscapeDataString(item.Id)}")" data-enhance-nav="false">@item.Name</a>
+                    <span>@(!item.Enabled ? "Disabled" : item.Mapping == null ? "Local members" : Bound(item) ? "SSO" : "Mapping inactive")</span>
+                </div>
+            }
+        </aside>
+    </div>
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+    private record User(string Id, string Name, bool Enabled);
+    private User[] users = [];
+    private AccessGroup[] groups = [];
+    private AccessGroup? group;
+    private HashSet<string> members = [];
+    private Provider? provider;
+    private bool Bound(AccessGroup item) => provider != null && item.Provider == provider.Revision;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        provider = Sso.Current;
+        groups = await Db.AccessGroups.AsNoTracking().OrderBy(g => g.Name).ToArrayAsync();
+        group = groups.SingleOrDefault(g => g.Id == Id);
+        users = await Db.Accounts.AsNoTracking().OrderBy(a => a.Name)
+            .Select(a => new User(a.Id, a.Name, a.Enabled)).ToArrayAsync();
+        members = group == null ? [] : await Db.GroupMembers.Where(m => m.GroupId == Id)
+            .Select(m => m.AccountId).ToHashSetAsync();
+    }
+
+    private string? Message => Status switch
+    {
+        "saved" => "Group saved.",
+        "password" => "Check the current administrator password.",
+        "name" => "Choose a valid group name beginning with a letter or number. The name admin is reserved.",
+        "duplicate" => "This group name is already assigned.",
+        "expiry" => "Enter a future UTC expiration for each changed grant, or leave it blank for ongoing access.",
+        "stale" => "The group or provider changed in another session. Review the latest settings before saving.",
+        "mapping" => "Check the configured provider and enter an exact group value of up to 256 characters without leading or trailing spaces.",
+        "members" => "Select current local users or enter one provider group value. Use only one membership source.",
+        "invalid" => "Check the group settings and select one membership source before saving.",
+        "forbidden" => "Administrator access is required to edit groups.",
+        _ => null
+    };
+}

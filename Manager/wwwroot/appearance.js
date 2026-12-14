@@ -21,3 +21,34 @@
         catch { /* The preference still works in this document when storage is blocked. */ }
     });
 })();
+
+// The same disclosure works on static pages and the interactive dashboard.
+(() => {
+    const mobile = matchMedia("(max-width: 59.99rem)");
+    const toggle = () => document.getElementById("menu-toggle");
+    function close(restore = false) {
+        const button = toggle();
+        if (button?.ariaExpanded !== "true") return;
+        button.ariaExpanded = "false";
+        if (restore) button.focus();
+    }
+    mobile.addEventListener("change", () => close());
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") close(true);
+    });
+    document.addEventListener("focusin", event => {
+        if (!event.target.closest("#navigation, #menu-toggle")) close();
+    });
+    document.addEventListener("click", event => {
+        if (event.target.closest("#menu-toggle")) {
+            if (toggle().ariaExpanded === "true") return close(true);
+            const nav = document.getElementById("navigation");
+            if (!nav) return;
+            toggle().ariaExpanded = "true";
+            nav.querySelector("[aria-current], a, button:enabled")?.focus();
+        } else if (event.target.closest("#navigation button")) {
+            close();
+            document.getElementById("workspace")?.focus({ preventScroll: true });
+        } else if (!event.target.closest("#navigation")) close();
+    });
+})();

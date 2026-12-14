@@ -1,0 +1,118 @@
+@page "/audit"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator")]
+@using Microsoft.AspNetCore.WebUtilities
+@inject Store Db
+
+<PageTitle>Audit log · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack">
+    <div>
+        <h1>Audit log</h1>
+        <p>Approvals identify the operator. System entries track state changes and background work. All times are UTC.</p>
+    </div>
+    <form class="audit-search stack" method="get" action="/audit">
+        <div class="pair">
+            <label>Search events<input name="term" type="search" value="@Term" maxlength="100" placeholder="Action, actor or cluster" /></label>
+            <label>Exact actor<input name="actor" value="@Actor" maxlength="48" placeholder="admin or system:jobs" /></label>
+            <label>Category
+                <select name="category">
+                    <option value="">All categories</option>
+                    @foreach (var category in Categories)
+                    {
+                        <option @key="category" value="@category" selected="@(category == Category)">@category</option>
+                    }
+                </select>
+            </label>
+            <label>Cluster ID<input name="jobId" type="number" min="1" value="@JobId" placeholder="All clusters" /></label>
+            <label>From (UTC)<input type="date" name="from" value="@From" /></label>
+            <label>Through (UTC)<input type="date" name="through" value="@Through" /></label>
+        </div>
+        <div class="actions">
+            <button class="primary" type="submit"><Icon Name="magnifying-glass" /> Search</button>
+            <a href="/audit">Clear filters</a>
+        </div>
+    </form>
+    @if (error != null)
+    {
+        <p role="alert" class="error">@error</p>
+    }
+    else if (rows == null)
+    {
+        <p role="status">Reading audit log…</p>
+    }
+    else
+    {
+        <div class="row">
+            <span>Showing @Math.Min(rows.Length, Size) @(rows.Length == 1 ? "event" : "events") · Newest first</span>
+            <div class="actions">
+                <a href="@Url("/audit", null)">Newest</a>
+                @if (rows.Length > Size)
+                {
+                    <a href="@Url("/audit", rows[Size - 1].Id)">Older events</a>
+                }
+                @if (rows.Length > 0)
+                {
+                    <a href="@Url("/audit/export", Before)" data-enhance-nav="false" download><Icon Name="arrow-down-tray" /> Export JSON</a>
+                }
+            </div>
+        </div>
+        @if (rows.Length == 0)
+        {
+            <p>No matching events.</p>
+        }
+        else
+        {
+            <div class="scroll" tabindex="0" role="region" aria-label="Audit events">
+                <table class="audit-events">
+                    <thead><tr><th scope="col">Event</th><th scope="col">Time (UTC)</th><th scope="col">Actor</th><th scope="col">Cluster</th><th scope="col">Category</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in rows.Take(Size))
+                        {
+                            <tr @key="row.Id">
+                                <td>@row.Id</td>
+                                <td>@DateTimeOffset.FromUnixTimeSeconds(row.Stamp).ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td><a href="@QueryHelpers.AddQueryString("/audit", "actor", row.Actor)">@row.Actor</a></td>
+                                <td>
+                                    @if (row.JobId != null)
+                                    {
+                                        <a href="/audit?jobId=@row.JobId">#@row.JobId @row.Cluster</a>
+                                    }
+                                    else { <span>—</span> }
+                                </td>
+                                <td><span class="category">@row.Category</span></td><td class="audit-action">@row.Action</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+    <p>Local history starts when auditing is installed. About 100,000 recent events are retained. Exports include up to 1,000 matching records from the current position and may contain usernames and infrastructure details. Store them securely.</p>
+</main>
+
+@code {
+    private const int Size = 50;
+    private static readonly string[] Categories = ["Access", "Approval", "Backup", "Download", "Integration", "Inventory", "Lifecycle", "Monitoring", "Session"];
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] private string? Actor { get; set; }
+    [SupplyParameterFromQuery] private string? Term { get; set; }
+    [SupplyParameterFromQuery] private string? Category { get; set; }
+    [SupplyParameterFromQuery] private int? JobId { get; set; }
+    [SupplyParameterFromQuery] private long? Before { get; set; }
+    private AuditRow[]? rows;
+    [SupplyParameterFromQuery] private string? From { get; set; }
+    [SupplyParameterFromQuery] private string? Through { get; set; }
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try { rows = await new AuditFilter(Actor, Category, Term, JobId, Before, From, Through).Read(Db, Size + 1, Context.RequestAborted); }
+        catch (SafeError ex) { error = ex.Message; }
+        catch (Exception) { error = "Could not load the audit log. Check database access and retry."; }
+    }
+
+    private string Url(string path, long? before) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
+    {
+        ["from"] = From, ["through"] = Through, ["actor"] = Actor, ["term"] = Term, ["category"] = Category, ["jobId"] = JobId?.ToString(), ["before"] = before?.ToString()
+    });
+}

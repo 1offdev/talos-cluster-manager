@@ -90,6 +90,13 @@ internal static class BackupChecks
         Console.WriteLine("PASS backup encryption and destination isolation, kit tamper, vCenter bindings, maintenance windows and GitOps manifests");
     }
 
+    internal static byte[] SnapshotBytes()
+    {
+        byte[] pages = new byte[128 * 1024];
+        pages[8] = 1;
+        return [.. pages, .. SHA256.HashData(pages)];
+    }
+
     private static async Task SnapshotChecks(Store db, BackupSettings settings, Job job)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -99,10 +106,33 @@ internal static class BackupChecks
             VALUES ({settings.Stream},{job.Id},{now},{key},'Running')
             """);
         if (await EtcdRecovery.Verified(db, settings).AnyAsync()) throw new Exception("Unverified snapshot accepted");
-        var bytes = "test snapshot"u8.ToArray();
-        await EtcdRecovery.Record(db, settings, job, key, bytes.Length, SHA256.HashData(bytes), default);
+        var bytes = SnapshotBytes();
+        var captured = new Job
+        {
+            Id = job.Id,
+            Name = job.Name,
+            Vip = job.Vip,
+            Status = "Complete",
+            HasKubeconfig = true,
+            HasTalosconfig = true,
+            Plan = job.Plan with { ControlCount = 1, WorkerCount = 0, ScheduleControls = true },
+            Nodes = [new("cp", true, "vm-7", "192.0.2.7", DiskIdentity: "original private disk identity")]
+        };
+        const string info = "snapshot info: hash 0000abcd, revision 4321, total keys 567, total size 65536";
+        var revision = EtcdSnapshots.Revision(info);
+        await EtcdRecovery.Record(db, settings, captured, key, bytes.Length, SHA256.HashData(bytes), default, revision);
         var next = settings with { Stream = Guid.NewGuid().ToString("N") };
         var item = await EtcdRecovery.Verified(db, next).SingleAsync();
+        var source = JsonSerializer.Deserialize<EtcdRecovery.Control[]>(item.SourceJson!)!;
+        if (item.EtcdRevision != 4321 || item.SourceJson!.Contains("private disk identity") ||
+            EtcdRecovery.Review(item, captured, source) != null ||
+            EtcdRecovery.Review(item, captured, []) == null ||
+            EtcdRecovery.Review(item, null, source) == null ||
+            EtcdRecovery.Review(item with { TalosVersion = "v1.12.0" }, captured, source) == null)
+            throw new Exception("Recovery source metadata did not match the saved inventory.");
+        captured.Nodes = [captured.Nodes.Single() with { DiskIdentity = "different disk" }];
+        if (EtcdRecovery.Review(item, captured, source)?.Contains("identity changed") != true)
+            throw new Exception("Changed control-plane backing accepted.");
         if (!EtcdRecovery.Matches(next, item) || EtcdRecovery.Matches(next, item with { JobId = item.JobId + 1 }) ||
             await EtcdRecovery.Verified(db, next with { Bucket = "another-bucket" }).AnyAsync())
             throw new Exception("Snapshot destination or deployment identity mismatch.");
@@ -118,6 +148,37 @@ internal static class BackupChecks
             }
             catch (SafeError) { }
         }
+        var forged = bytes.ToArray();
+        forged[0] ^= 1;
+        try
+        {
+            var wrong = item with { Digest = Convert.ToHexStringLower(SHA256.HashData(forged)) };
+            await EtcdRecovery.Verify(new MemoryStream(forged), new MemoryStream(), wrong, default);
+            throw new Exception("Invalid embedded checksum accepted.");
+        }
+        catch (SafeError) { }
+        var scheduled = settings with { Clusters = [job.Id] };
+        var row = (await BackupHealth.Schedules(db, scheduled, default)).Single();
+        if (row.LastSuccess != now || row.State(now, 24) != "Suspended · Maintenance queued")
+            throw new Exception("Missing suspended backup status.");
+        var completed = row with { Status = "Complete" };
+        if (completed.State(now + 86500, 24) != "Overdue" ||
+            (completed with { Result = "Failed" }).State(now, 24) != "Last attempt failed" ||
+            completed.State(now, 24) != "Within schedule")
+            throw new Exception("Inaccurate snapshot health.");
+        await BackupHealth.Begin(db, settings, true, default);
+        await BackupHealth.Passed(db, settings, DateTimeOffset.FromUnixTimeSeconds(now).UtcDateTime, default);
+        var history = (await BackupHealth.Drills(db, settings, default)).Single();
+        if (history.Passed != 1 || history.RecoveryPoint != now || (await BackupHealth.Drills(db, next, default)).Length != 0)
+            throw new Exception("Invalid verification history.");
+        await BackupHealth.Begin(db, settings, true, default);
+        if ((await BackupHealth.Drills(db, settings, default)).Single() is not { Passed: 0, LastPass: not null })
+            throw new Exception("Failed check lost last verified time.");
+        var updated = settings with { Revision = settings.Revision + 1 };
+        await BackupHealth.Begin(db, updated, true, default);
+        if ((await BackupHealth.Drills(db, updated, default)).Single().LastPass != null)
+            throw new Exception("New settings retained stale restore evidence.");
+        Console.WriteLine("PASS persistent recovery points, suspended and overdue snapshot status");
         Console.WriteLine("PASS etcd verified download integrity, prior stream, destination binding and tamper rejection");
     }
 

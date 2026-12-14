@@ -12,7 +12,17 @@ Use a manager build with **Backups** in the administrator navigation. The initia
 
 The default manager sync interval is five seconds. Full snapshots default to every 24 hours with seven days of retention. This is asynchronous replication. A sudden outage can lose recent writes. Review the last daemon sync, WAL size and full snapshots on **Backups**. Advanced settings include validation, compaction verification, retention deletion, storage class and KMS. Use a storage class that supports immediate reads. Disable automatic deletion when the bucket manages retention, and ensure the bucket keeps all data needed for each restore point. Old streams stay in the original location after switching destinations.
 
-Litestream 0.5.20 runs as a supervised process using a private local socket. Its configuration arrives on standard input. The manager controls one SQLite database and one S3 replica. It does not offer arbitrary process execution, other database paths, a remote control listener, or non-S3 storage backends. **Create snapshot** and **Enforce retention** pause streaming briefly. Use **Reset local metadata** only to repair a damaged local replication state after preserving an offline copy. Enable streaming again and verify a restore.
+Litestream 0.5.20 runs as a supervised child process using a private local socket. The Compose image includes the binary, so no sidecar is needed. Its configuration arrives on standard input. The manager controls one SQLite database and one S3 replica. It does not offer arbitrary process execution, other database paths, a remote control listener, or non-S3 storage backends. **Create snapshot** and **Enforce retention** pause streaming briefly. Use **Reset local metadata** only to repair a damaged local replication state after preserving an offline copy. Enable streaming again and verify a restore.
+
+## Read backup health
+
+**Latest restore check** shows the last successful marker-based restore. **Tested recovery point** shows the UTC instant from the last successful historical check and when the test ran. The manager stores these results across restarts for the current destination and settings revision. A new attempt without a confirmed result is shown alongside any earlier success. Saving a new revision requires fresh checks. A successful past restore does not establish current bucket availability, ongoing synchronization or protection of later changes.
+
+Use **List snapshots → Test this point** to test a listed full snapshot's time. The check rounds fractional timestamps up to the next whole UTC second. Use **Test point-in-time recovery** for another instant. Both restore into private temporary storage. Database checks, synchronization, manual Litestream operations, bucket access tests and saved settings appear in the administrator audit log.
+
+**etcd backup health** shows the most recent attempt and verified upload per scheduled cluster. The table refreshes every 15 seconds while the page remains open. A queued request or running capture may still fail. An overdue copy has exceeded the configured interval plus one minute. Other cluster operations suspend captures until completion. Investigate the latest attempt, Talos connectivity, credential expiry, free space and storage permissions before relying on an old copy.
+
+Download a [recovery record and verified etcd snapshot](ETCD-RECOVERY.md) before an outage. The native commands `--verify-etcd` and `--fetch-etcd` work without a running manager. The encrypted recovery kit and S3 access are needed only for retrieval.
 
 ## Recover after losing the server
 
@@ -66,12 +76,25 @@ The default is the most recent replicated state. For a specific retained UTC ins
 
 ### After recovery
 
-Sign in with the backed-up local administrator password. Review inventory and reconcile unfinished jobs against actual infrastructure. Active jobs are paused. Additional accounts are disabled, SSO and passkey registrations are cleared, and the notification webhook is disconnected. Reconfigure access after review. Restore offsite monitoring and check for operations that may have completed since the backup. Streaming and etcd schedules start disabled. Verify S3 settings, start a fresh stream, verify a restore and export a new kit. The old recovery kit remains paired with the original backup lineage.
+Sign in with the backed-up local administrator password. Review inventory and reconcile unfinished jobs against actual infrastructure. Active jobs are paused. Additional accounts and access groups are disabled, SSO and passkey registrations are cleared, and the notification webhook is disconnected. Reconfigure access after review. Restore offsite monitoring and check for operations that may have completed since the backup. Streaming and etcd schedules start disabled. Verify S3 settings, start a fresh stream, verify a restore and export a new kit. The old recovery kit remains paired with the original backup lineage.
 
 Kubernetes and GitOps controllers continue running independently. Recovery does not roll clusters back. For an etcd incident follow the [separate cluster recovery procedure](ETCD-RECOVERY.md).
+
+### Compare restored VM records
+
+Keep other manager instances stopped. Sign in as the local administrator, open the deployment and choose **Compare restored records with vCenter → Compare VM inventory**. Repeat for each restored deployment. The check uses the saved connection, validates the vCenter instance and compares visible VMs in the recorded datacenter or configured VM root. It reads names for the scope and checks the recorded IDs, annotations, placement, disk identities and adapter layout for matching VMs. The check makes no changes to deployment records or infrastructure.
+
+| Finding | Operator decision |
+| --- | --- |
+| Visible inventory matches | Confirm there are no pending vCenter tasks. Independently check Kubernetes node identities and versions, etcd membership, and anything changed since the backup before allowing writes. |
+| Additional or missing worker, duplicate name or different ID | Hold changes. Compare vCenter task history with cluster membership and the last worker operation. Look for a newer manager recovery point. A replacement can leave the same total worker count. |
+| Different disk, missing machine, inconclusive visibility or paused operation | Verify the original objects, disk backing, configured inventory root and permissions. Preserve the evidence and keep the operation paused until the outcome is established. Never infer deletion from absence or ownership from a name. |
+| No saved deployment | Restore a more complete manager backup if available. Use **Recovery** to discover manager-marked machines for investigation. An inventory search cannot recreate missing machine secrets or job history. |
+
+The additional VM search uses the original random deployment prefix. A renamed, hidden or moved VM outside the scope can escape detection. The check compares the visible set again at the end. It cannot freeze infrastructure changes or prove that an operation is safe to resume. Repeat the comparison once tasks settle. A stale record requires independent review. The check never adopts an extra worker, replays a change or bootstraps a cluster.
 
 ## Independent tools and verification
 
 See the official [configuration reference](https://litestream.io/reference/config/) and [restore reference](https://litestream.io/reference/restore/). The database replica prefix appears on **Backups**. With separate bucket access, Litestream can recover SQLite to a fresh location using that prefix. Preserve the original protection keys for the application.
 
-Run `Checks/backups.py` with the full path to a built Manager.dll. It requires the .NET runtime, Selenium, Chromium, ChromeDriver, OpenSSL and Moto with the server extra. It creates an isolated HTTPS service on loopback, exercises the rendered controls, restarts the manager, recovers into empty directories and verifies administrator sign-in. Optionally pass the full path to the matching Checks.dll as the second argument to verify scheduled and manual etcd uploads with synthetic snapshot data. No cloud credentials are required.
+Run `Checks/backups.py` with the full path to a built Manager.dll. It requires the .NET runtime, Selenium, Chromium, ChromeDriver, OpenSSL and Moto with the server extra. It creates an isolated HTTPS service on loopback, exercises the rendered controls, restarts the manager, recovers into empty directories and verifies administrator sign-in. It also checks protected snapshot and record downloads, native retrieval using the kit, rejection of damaged data and overwrite refusal. Optionally pass the full path to the matching Checks.dll as the second argument to verify scheduled and manual etcd uploads with synthetic snapshot data. No cloud credentials are required.

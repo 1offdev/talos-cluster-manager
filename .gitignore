@@ -98,3 +98,7 @@ etcd.snapshot
 *.tcm
 *.ltx
 *.litestream/
+
+# Local audit exports and review bundles
+manager-audit*.json
+manager-diagnostics*.zip

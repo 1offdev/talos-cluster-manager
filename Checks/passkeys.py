@@ -100,6 +100,8 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         element("#confirm").send_keys(password)
         element('form[action="/session"] button').click()
         wait("Connect to vCenter")
+        if element("#menu-toggle").is_displayed():
+            element("#menu-toggle").click()
         element('a[href="/security"]').click()
         wait("No passkeys registered")
         assert driver.execute_async_script("""
@@ -172,6 +174,8 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         driver.set_window_size(390, 844)
         element("#passkey-login").click()
         wait("Connect to vCenter")
+        if element("#menu-toggle").is_displayed():
+            element("#menu-toggle").click()
         element('a[href="/security"]').click()
         wait("Remove " + label)
         assert driver.execute_script("return document.documentElement.scrollWidth <= innerWidth")

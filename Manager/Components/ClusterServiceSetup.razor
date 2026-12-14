@@ -1,0 +1,100 @@
+@inject ConsoleService Service
+
+<div class="stack">
+    <p class="warning">@AddOn.Get(App).Impact</p>
+    @if (review == null)
+    {
+        @if (App == "listener")
+        {
+            <label>HTTPS hostname
+                <input id="listener-host" @bind="hostname" maxlength="253" placeholder="apps.example.org" />
+            </label>
+            <label>Existing TLS Secret in talos-ingress
+                <input id="listener-certificate" @bind="scope" maxlength="63" placeholder="apps-tls" />
+            </label>
+            <p>Prepare the talos-ingress namespace with no HTTPRoutes. Restrict who can write routes there. Verify the certificate and DNS independently.</p>
+        }
+        else
+        {
+            <label>Existing vCenter storage policy
+                <input id="storage-policy" @bind="scope" maxlength="128" />
+            </label>
+            <p>Confirm the policy exists and applies to the cluster's datastores. The driver resolves it when a claim is consumed.</p>
+        }
+        <div class="actions">
+            <button type="button" @onclick="Cancelled">Cancel</button>
+            <button type="button" @onclick="Review">Review configuration</button>
+        </div>
+    }
+    else
+    {
+        <div class="well stack">
+            @if (App == "listener")
+            {
+                <strong>Expose https://@review.Target on @Job.Plan.GatewayVip · TCP 443</strong>
+                <p>Create GatewayClass and Gateway <strong>@(Job.Name)-envoy</strong>. Terminate TLS with Secret <strong>@review.Scope</strong> in talos-ingress. The listener permits HTTPRoutes in that namespace. This action creates no routes or DNS records.</p>
+            }
+            else
+            {
+                <strong>Create StorageClass @(Job.Name)-vsphere</strong>
+                <p>Policy · @review.Scope</p>
+                <p>Explicit selection only. Binding waits for a consumer. Data and storage costs can persist after claims are removed. This action creates no volume.</p>
+            }
+            <label>Type @Job.Name to approve these changes
+                <input id="service-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" disabled="@busy" />
+            </label>
+            <div class="actions">
+                <button type="button" disabled="@busy" @onclick="Back">Back</button>
+                <button type="button" disabled="@(busy || confirmation != Job.Name)" class="primary" @onclick="Create">
+                    @(App == "listener" ? "Publish HTTPS listener" : "Create storage class")
+                </button>
+            </div>
+        </div>
+    }
+    @if (message != null) { <p class="warning" role="alert">@message</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    [Parameter, EditorRequired] public string App { get; set; } = "";
+    [Parameter] public EventCallback Queued { get; set; }
+    [Parameter] public EventCallback Cancelled { get; set; }
+
+    private IntegrationOptions? review;
+    private string scope = "", hostname = "", confirmation = "";
+    private string? message;
+    private bool busy;
+
+    private void Back()
+    {
+        review = null;
+        confirmation = "";
+        message = null;
+    }
+
+    private void Review()
+    {
+        try
+        {
+            var options = new IntegrationOptions(Target: hostname, Scope: scope);
+            options.ValidateService(App, Job.Plan);
+            message = null;
+            review = options;
+        }
+        catch (SafeError e) { message = e.Message; }
+    }
+
+    private async Task Create()
+    {
+        if (busy || review == null) return;
+        busy = true;
+        try
+        {
+            await Service.Install(Job.Id, App, review, confirmation);
+            await Queued.InvokeAsync();
+        }
+        catch (SafeError e) { message = e.Message; }
+        catch (Exception) { message = "Submission uncertain. Check integration history before retrying."; }
+        finally { busy = false; }
+    }
+}

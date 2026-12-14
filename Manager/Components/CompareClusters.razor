@@ -3,7 +3,7 @@
 
 @if (Eligible.Length >= 2)
 {
-    <details>
+    <details class="fleet-compare">
         <summary>Compare clusters</summary>
         <div class="stack">
             <div class="pair">
@@ -34,7 +34,10 @@
             </div>
             @if (Left is { } a && Right is { } b)
             {
+                var comparison = ClusterComparison.Rows(a, first, b, second).ToArray();
+                var changes = comparison.Count(r => r.Left != r.Right);
                 <div class="row">
+                    <strong>@changes of @comparison.Length attributes differ</strong>
                     <label><input type="checkbox" @bind="differences" /> Differences only</label>
                     <button type="button" disabled="@pending" @onclick="Refresh">@(pending ? "Checking…" : "Refresh comparison")</button>
                 </div>
@@ -44,9 +47,9 @@
                     <table>
                         <thead><tr><th>Attribute</th><th>@a.Name</th><th>@b.Name</th></tr></thead>
                         <tbody>
-                            @foreach (var row in ClusterComparison.Rows(a, first, b, second).Where(r => !differences || r.Left != r.Right))
+                            @foreach (var row in comparison.Where(r => !differences || r.Left != r.Right))
                             {
-                                <tr><th scope="row">@row.Label</th><td>@row.Left</td><td>@row.Right</td></tr>
+                                <tr class="@(row.Left != row.Right ? "fleet-change" : null)"><th scope="row">@row.Label</th><td>@row.Left</td><td>@row.Right</td></tr>
                             }
                         </tbody>
                     </table>
@@ -71,6 +74,7 @@
     private Task Reset()
     {
         probe?.Cancel();
+        error = null;
         first = second = null;
         return Refresh();
     }

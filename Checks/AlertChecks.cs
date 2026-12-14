@@ -18,6 +18,7 @@ static class AlertChecks
         await using var db = await factory.CreateDbContextAsync();
         await db.Database.EnsureCreatedAsync();
         await ObservationMonitor.Initialize(db);
+        await IntegrationWorker.Initialize(db);
         db.Add(new Admin { Hash = "unused" });
         var job = new Job
         {
@@ -42,6 +43,7 @@ static class AlertChecks
         if ((await Alerts.Settings(db, ct)).Endpoint!.Contains("token-private") ||
             JsonSerializer.Serialize(await Alerts.Inbox(db, ct)).Contains("token-private"))
             throw new Exception("Unprotected webhook.");
+        await Reject(() => Alerts.Save(db, vault, rules with { Format = "Unknown" }, 1, url, false, ct));
         var when = DateTime.UtcNow.AddMinutes(-5);
         var sample = new ClusterObservation(when, new(when, "Unavailable", [], null),
             null, null, null, null, null, null, null, null, null);
@@ -86,7 +88,23 @@ static class AlertChecks
             rows.Single(r => r.Label == "Disk (GiB)").Right != "200")
             throw new Exception("Comparison ignored per-group capacity.");
 
-        await Alerts.Save(db, vault, rules with { Samples = 1 }, 1, "", true, ct);
+        long revision = 1;
+        foreach (var format in new[] { "Slack", "Teams" })
+        {
+            await Alerts.Save(db, vault, rules with { Format = format, Samples = 1 }, revision++, "", false, ct);
+            var time = when.AddSeconds(100 + revision * 30);
+            await Alerts.EvaluateJob(db, job.Id, sample with { Checked = time }, ct);
+            await AlertWebhook.Dispatch(factory, vault, client, ct);
+            using var message = JsonDocument.Parse(handler.Body);
+            var rootElement = message.RootElement;
+            var text = format == "Slack" ? rootElement.GetProperty("text").GetString() :
+                rootElement.GetProperty("attachments")[0].GetProperty("content").GetProperty("body")[0].GetProperty("text").GetString();
+            if (text == null || !text.Contains(job.Name) || !text.Contains("opened")) throw new Exception("Missing webhook content.");
+            await Alerts.EvaluateJob(db, job.Id, sample with { Checked = time.AddSeconds(2), Readiness = new(time, "Ready", [], null) }, ct);
+            await AlertWebhook.Dispatch(factory, vault, client, ct);
+            if (!handler.Resolved) throw new Exception("Missing resolution for " + format);
+        }
+        await Alerts.Save(db, vault, rules with { Samples = 1 }, revision, "", true, ct);
         var scratch = new Scratch(root);
         var tools = new NoTools();
         var monitor = new ObservationMonitor(factory, tools, vault, scratch, new ClusterMonitor(factory, scratch, tools, vault));
@@ -95,6 +113,13 @@ static class AlertChecks
         var background = await Alerts.Inbox(db, ct);
         if (background.Unread != 1 || background.HasWebhook || background.Alerts[0].Delivery != "Off")
             throw new Exception("Background monitoring did not run without a browser.");
+        var captured = DateTime.UtcNow.AddSeconds(1);
+        await Alerts.EvaluateJob(db, job.Id, sample with { Checked = captured }, ct, true);
+        var issue = (await Alerts.Inbox(db, ct)).Alerts.Single(a => a.Code == "integrations");
+        if (issue.Resolved != null) throw new Exception("Integration issue hidden.");
+        await Alerts.EvaluateJob(db, job.Id, sample with { Checked = captured.AddSeconds(1) }, ct, false);
+        if ((await Alerts.Inbox(db, ct)).Alerts.Single(a => a.Id == issue.Id).Resolved == null)
+            throw new Exception("Integration recovery not reported.");
         job.Status = "Destroyed";
         await db.SaveChangesAsync();
         await worker.Scan(ct);
@@ -150,11 +175,13 @@ static class AlertChecks
     {
         public List<string> Keys { get; } = [];
         public bool Resolved;
+        public string Body = "";
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var json = await request.Content!.ReadAsStringAsync(cancellationToken);
             if (json.Contains("token-private") || json.Contains("192.0.2.")) throw new Exception("Unnecessary webhook fields.");
             Keys.Add(request.Headers.GetValues("Idempotency-Key").Single());
+            Body = json;
             Resolved = json.Contains("resolved");
             return new(Keys.Count == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Accepted);
         }

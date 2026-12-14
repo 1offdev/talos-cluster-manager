@@ -1,14 +1,16 @@
 @inject ConsoleService Service
 
-<div class="stack">
-    <div>
-        <FieldTitle For="vip-list" Title="Network-approved VIPs">Reserve the Kubernetes API address on the control-plane network outside DHCP. Optional Gateway and F5 reservations track application traffic addresses separately. Adding it here records that reservation in the manager only. It does not configure DHCP, DNS or vCenter.</FieldTitle>
-        <p>Add only addresses allocated by your network team for Talos clusters. The manager never adds discovered or historical IPs to this list.</p>
-        <textarea id="vip-list" rows="3" maxlength="8192" placeholder="192.0.2.10, 192.0.2.11" @bind="input" @bind:event="oninput" disabled="@busy"></textarea>
-        <p>Enter up to 256 addresses, separated by commas or new lines. Duplicates are skipped.</p>
-    </div>
-    <div>
-        <button type="button" class="primary" disabled="@(busy || string.IsNullOrWhiteSpace(input))" @onclick="Add">Add VIPs</button>
+<div class="vip-manager stack">
+    <div class="vip-entry">
+        <div>
+            <FieldTitle For="vip-list" Title="Network-approved VIPs">Reserve the Kubernetes API address on the control-plane network outside DHCP. Optional Gateway and F5 reservations track application traffic addresses separately. Adding it here records that reservation in the manager only. It does not configure DHCP, DNS or vCenter.</FieldTitle>
+            <p>Use addresses reserved by your network team. Adding a VIP here does not configure DHCP or DNS.</p>
+            <textarea id="vip-list" rows="2" spellcheck="false" aria-describedby="vip-format" maxlength="8192" placeholder="192.0.2.10, 192.0.2.11" @bind="input" @bind:event="oninput" disabled="@busy"></textarea>
+        </div>
+        <div>
+            <button type="button" class="primary" disabled="@(busy || string.IsNullOrWhiteSpace(input))" @onclick="Add"><Icon Name="plus" /> Add VIPs</button>
+        </div>
+        <p id="vip-format">Enter up to 256 addresses separated by commas or new lines. Duplicates are skipped.</p>
     </div>
     @if (message != null)
     {
@@ -18,10 +20,12 @@
     {
         <p class="error" role="alert">@error</p>
     }
-    <div>
+    <div class="vip-summary">
         <h2>@Entries.Count(e => e.Available) available · @Entries.Count(e => !e.Available) in use</h2>
         <p>Available means approved and unassigned in this manager. Check the selected network and your DHCP reservations before deploying. A failed ping does not establish availability.</p>
-        <p>Checks include recorded VIPs, retained VM addresses and the latest Kubernetes node addresses. Removed VMs do not hold addresses. Paused and cancelled deployments keep their VIPs.</p>
+        <details><summary>How availability is checked</summary>
+            <p>Checks include recorded VIPs, retained VM addresses and the latest Kubernetes node addresses. Removed VMs do not hold addresses. Paused and cancelled deployments keep their VIPs.</p>
+        </details>
         @if (Unchecked > 0)
         {
             <p class="warning" role="status">Some completed clusters have no current node data. Recorded addresses remain blocked. Check for DHCP changes before using a VIP.</p>
@@ -29,14 +33,14 @@
     </div>
     @if (Entries.Length > 0)
     {
-        <div class="scroll">
-            <table>
+        <div class="scroll vip-table" role="region" tabindex="0" aria-label="Approved VIPs">
+            <table aria-label="VIP assignments">
                 <thead><tr><th>VIP</th><th>Status</th><th>Used by</th><th>Pool action</th></tr></thead>
                 <tbody>
                     @foreach (var entry in Entries)
                     {
                         <tr @key="entry.Address">
-                            <td>@entry.Address</td>
+                            <td class="vip-address">@entry.Address</td>
                             <td><span class="badge" data-status="@(entry.Available ? "Available" : "Assigned")">@(entry.Available ? "Available" : "In use")</span></td>
                             <td>@(entry.Available ? "—" : string.Join(", ", entry.Uses))</td>
                             <td>
@@ -52,7 +56,7 @@
                         </tr>
                         @if (confirm == entry.Address)
                         {
-                            <tr><td colspan="4"><div class="well stack" role="group" aria-label="Confirm VIP removal">
+                            <tr class="vip-confirm"><td colspan="4"><div class="well stack" role="group" aria-label="Confirm VIP removal">
                                 <p>Remove <strong>@entry.Address</strong> from the approved pool? This changes only the manager’s list. Your network reservation stays in place.</p>
                                 <div class="actions">
                                     <button type="button" disabled="@busy" @onclick="() => confirm = null">Cancel</button>
@@ -64,6 +68,10 @@
                 </tbody>
             </table>
         </div>
+    }
+    else
+    {
+        <p class="vip-empty">The pool is empty. Add a reserved address to make it available for cluster creation.</p>
     }
 </div>
 

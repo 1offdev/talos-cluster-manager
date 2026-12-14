@@ -1,6 +1,9 @@
 """Isolated Litestream to Moto over HTTPS, including cold recovery. Requires moto[server], Selenium and Chromium."""
 from pathlib import Path
 import os
+import hashlib
+import json
+import sqlite3
 import secrets
 import shutil
 import socket
@@ -102,12 +105,15 @@ def run(directory, endpoint):
             visible("Snapshot completed")
             click("button", "List snapshots")
             visible("Latest full snapshots")
+            click("button", "Test this point")
+            visible("Historical copy verified")
+            time.sleep(1)
             restore_time = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
             click("summary", "Test point-in-time")
             browser.execute_script("arguments[0].value=arguments[1]; arguments[0].dispatchEvent(new Event('change',{bubbles:true}))",
                                    field("Recovery time"), restore_time)
             click("button", "Verify selected time")
-            visible("Historical copy verified")
+            visible("Historical copy verified for " + restore_time + "Z")
             click("summary", "Disaster recovery")
             for name, value in [("password", password), ("phrase", phrase), ("confirm", phrase)]:
                 browser.find_element("css selector", f'form[action="/backups/kit"] input[name="{name}"]').send_keys(value)
@@ -115,6 +121,65 @@ def run(directory, endpoint):
             kit = directory / "manager-recovery.tcm"
             wait.until(lambda _: kit.exists())
             assert kit.read_bytes().startswith(b"TCM1") and b"test-only" not in kit.read_bytes()
+
+            # Seed only the temporary manager and local Moto bucket with a fixture
+            # carrying the etcd SHA-256 trailer. This is not a live etcd database.
+            stream = node("code", "/manager.db").text.split("/")[-2]
+            now = int(time.time())
+            key = f"talos-manager/{stream}/etcd/42/{now}-{secrets.token_hex(16)}.snapshot"
+            destination = hashlib.sha256("\n".join([endpoint, "us-east-1", "example-backups",
+                                                    "talos-manager", "True"]).encode()).hexdigest()
+            pages = bytes(8192)
+            raw = pages + hashlib.sha256(pages).digest()
+            sha = hashlib.sha256(raw).hexdigest()
+            with urllib.request.urlopen(urllib.request.Request(endpoint + "/example-backups/" + key,
+                                                               data=raw, method="PUT", headers={"Content-Type": "application/octet-stream"}),
+                                        context=context, timeout=8):
+                pass
+            with sqlite3.connect(data / "manager.db") as connection:
+                connection.execute("INSERT INTO EtcdCopies VALUES(?,?,?,?,?)", (stream, 42, now, key, "Verified"))
+                connection.execute("INSERT INTO EtcdIntegrity VALUES(?,?,?,?,?,?,?,?)",
+                                   (key, destination, "example", "192.0.2.1", "v1.14.8", "1.37.1", len(raw), sha))
+            browser.refresh()
+            visible("Tested recovery point")
+            visible(restore_time.replace("T", " ") + "Z")
+            click("summary", "Recover Kubernetes")
+            click("summary", "example ·")
+            visible("No matching managed deployment")
+            entry = browser.find_element("css selector", 'form[action="/backups/etcd"] input[name="password"]')
+            entry.send_keys(password)
+            click("button", "Download recovery record")
+            record = directory / f"etcd-42-{now}.json"
+            wait.until(lambda _: record.exists())
+            metadata = json.loads(record.read_bytes())
+            assert metadata["Digest"] == sha and "test-only" not in record.read_text()
+            click("button", "Verify and download snapshot")
+            snapshot = record.with_suffix(".snapshot")
+            wait.until(lambda _: snapshot.exists())
+            assert snapshot.read_bytes() == raw
+            with sqlite3.connect(data / "manager.db") as connection:
+                actions = [r[0] for r in connection.execute("SELECT Action FROM AuditEvents WHERE Category IN ('Backup','Download')")]
+            assert "Confirmed manual database sync" in actions and "Saved backup settings revision 1" in actions
+            assert "Confirmed Litestream Snapshot" in actions and any(a.startswith("Confirmed historical restore check") for a in actions)
+            assert "Issued snapshot record" in actions and any(a.startswith("Issued verified etcd snapshot") for a in actions)
+            assert all(password not in a and phrase not in a and "test-only" not in a for a in actions)
+            browser.set_window_size(390, 844)
+            assert browser.execute_script("return document.documentElement.scrollWidth <= window.innerWidth")
+            browser.set_window_size(1440, 1600)
+
+            # Both commands must work while the server holds its database lock.
+            checked = subprocess.run(command + ["--verify-etcd", str(snapshot), sha], env=env, timeout=20)
+            assert checked.returncode == 0
+            downloaded = directory / "operator.snapshot"
+            for succeeds in [True, False]:
+                response = subprocess.run(command + ["--fetch-etcd", str(record), str(downloaded)], env=env,
+                                          input=(phrase + "\n").encode() + kit.read_bytes(), timeout=20)
+                assert (response.returncode == 0) == succeeds and downloaded.read_bytes() == raw
+            changed = bytes([1]) + raw[1:]
+            snapshot.write_bytes(changed)
+            assert subprocess.run(command + ["--verify-etcd", str(snapshot), hashlib.sha256(changed).hexdigest()],
+                                  env=env, timeout=20).returncode != 0
+            print("PASS admin snapshot and JSON downloads, CLI kit retrieval, offline verification and overwrite refusal")
         finally:
             terminate(app)
         app = subprocess.Popen(command, env=env)

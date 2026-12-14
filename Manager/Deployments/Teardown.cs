@@ -49,6 +49,7 @@ public sealed partial class Dispatcher
             nodes[i] = nodes[i] with { Removing = true };
             job.Nodes = nodes;
             job.Step = "Destroying " + nodes[i].Name;
+            Audit.Step(db, job, "teardown", job.Step);
             job.Record(job.Step);
             await db.SaveChangesAsync(ct);
             await vm.Destroy(connection, plan, nodes[i], ct);
@@ -68,6 +69,7 @@ public sealed partial class Dispatcher
             nodes[i] = nodes[i] with { Removing = false, Removed = true };
             job.Nodes = nodes;
             job.Record($"Removed {nodes[i].Name} · {nodes[i].Id}");
+            Audit.Step(db, job, "teardown", $"Confirmed removal of {nodes[i].Name}");
             await db.SaveChangesAsync(ct);
         }
     }

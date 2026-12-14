@@ -73,7 +73,33 @@ internal static class RecoveryKit
             INSERT OR REPLACE INTO KitExports(Id,Revision,Fingerprint,Stamp)
             VALUES(1,{settings.Revision},{Fingerprint(elements)},{DateTimeOffset.UtcNow.ToUnixTimeSeconds()})
             """);
+        await Audit.Write(db, "admin", "Download", "Issued recovery kit");
         return Results.File(kit, "application/octet-stream", "manager-recovery.tcm");
+    }
+
+    private static async Task<(byte[] Data, string Phrase)> ReadInput()
+    {
+        // stdin contains one passphrase line followed by the binary kit. No secrets in argv or environment.
+        using var input = Console.OpenStandardInput();
+        var bytes = new MemoryStream();
+        var buffer = new byte[8192];
+        int count;
+        while ((count = await input.ReadAsync(buffer)) > 0)
+        {
+            if (bytes.Length + count > 8388608) throw new SafeError("Recovery kit exceeds 8 MiB.");
+            bytes.Write(buffer, 0, count);
+        }
+        var all = bytes.ToArray();
+        var line = Array.IndexOf(all, (byte)10);
+        if (line < 1) throw new SafeError("Provide the passphrase followed by the kit on standard input.");
+        var phrase = System.Text.Encoding.UTF8.GetString(all, 0, line).TrimEnd('\r');
+        return (all[(line + 1)..], phrase);
+    }
+
+    internal static async Task<BackupSettings> ReadDestination()
+    {
+        var (data, phrase) = await ReadInput();
+        return Unpack(data, phrase).Settings;
     }
 
     internal static async Task Run(string root, string keys, string[] args)
@@ -81,21 +107,8 @@ internal static class RecoveryKit
         try
         {
             if (args.Length > 2) throw new SafeError("Use --recover with an optional UTC timestamp.");
-            // stdin contains one passphrase line followed by the binary kit. No secrets in argv or environment.
-            using var input = Console.OpenStandardInput();
-            var bytes = new MemoryStream();
-            var buffer = new byte[8192];
-            int count;
-            while ((count = await input.ReadAsync(buffer)) > 0)
-            {
-                if (bytes.Length + count > 8388608) throw new SafeError("Recovery kit exceeds 8 MiB.");
-                bytes.Write(buffer, 0, count);
-            }
-            var all = bytes.ToArray();
-            var line = Array.IndexOf(all, (byte)10);
-            if (line < 1) throw new SafeError("Provide the passphrase followed by the kit on standard input.");
-            var phrase = System.Text.Encoding.UTF8.GetString(all, 0, line).TrimEnd('\r');
-            await Restore(root, keys, all[(line + 1)..], phrase, args.ElementAtOrDefault(1));
+            var (data, phrase) = await ReadInput();
+            await Restore(root, keys, data, phrase, args.ElementAtOrDefault(1));
             Console.WriteLine("Recovery complete. Start the manager and sign in with the backed-up local administrator password. Review paused operations and disabled integrations.");
         }
         catch (Exception ex)
@@ -186,11 +199,17 @@ internal static class RecoveryKit
             job.Record(job.Error);
         }
         await db.SaveChangesAsync();
+        await Passkeys.Initialize(db);
+        await Audit.Schema(db);
+        await AccessGroups.Initialize(db);
+        await Audit.Write(db, "system:recovery", "Backup", "Recovered database · paused work and reset external access");
         // Reusing the old stream could overwrite newer history. Re-enrol external access after review.
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE Accounts SET Enabled=0;
+            UPDATE AccessGroups SET Enabled=0;
             DELETE FROM Sso;
             DELETE FROM ManagerPasskeys;
+            DELETE FROM MemberPasskeys;
             DELETE FROM WebhookQueue;
             UPDATE NotificationSettings SET Endpoint=NULL;
             """);

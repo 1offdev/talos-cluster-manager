@@ -1,0 +1,151 @@
+@inject ConsoleService Service
+@implements IAsyncDisposable
+@{
+    var lookup = history?.ToLookup(h => h.JobId);
+    var all = Jobs.Where(j => j.Status != "Destroyed").Select(j => FleetReview.For(j, lookup?[j.Id] ?? [])).ToArray();
+    var filtered = all.Where(Matches).ToArray();
+}
+<div class="fleet-view">
+    <div class="fleet-stats">
+        <dl><dt>Clusters</dt><dd>@all.Length</dd></dl>
+        <dl><dt>Patch available</dt><dd>@all.Count(r => r.HasUpdate && r.Job.Status == "Complete")</dd></dl>
+        <dl><dt>Version drift</dt><dd>@(history == null ? "—" : all.Count(Drift).ToString())</dd></dl>
+        <dl><dt>Clients due in 30 days</dt><dd>@(history == null ? "—" : all.Count(Due).ToString())</dd></dl>
+    </div>
+    <p>Approved targets are Talos @TalosEngine.Version and Kubernetes @TalosEngine.Kubernetes. Each row shows the next reviewed patch. Select a cluster to check upgrade prerequisites. <a href="/updates" data-enhance-nav="false">Manager and integration updates</a></p>
+    <div class="fleet-tools">
+        <div class="fleet-search">
+            <Icon Name="magnifying-glass" />
+            <input name="health-search" type="search" aria-label="Search clusters" @bind="search" @bind:event="oninput" placeholder="Search cluster or profile" />
+        </div>
+        <span class="select">
+            <select name="health-filter" aria-label="Filter health" @bind="filter">
+                <option>All clusters</option><option>Patch available</option><option>Version drift</option>
+                <option>Certificates due</option><option>Health issues</option><option>Missing observations</option>
+            </select>
+            <Icon Name="chevron-down" />
+        </span>
+        <span role="status">@filtered.Length of @all.Length @(all.Length == 1 ? "cluster" : "clusters")</span>
+        @if (filter != "All clusters" || search != "")
+        {
+            <button type="button" class="text-link" @onclick='() => { search = ""; filter = "All clusters"; }'>Clear filters</button>
+        }
+    </div>
+    @if (failed) { <p role="alert" class="warning">Health history unavailable. Retrying in 30 seconds.</p> }
+    else if (history == null) { <p role="status">Reading health samples…</p> }
+    @if (filtered.Length == 0) { <p class="fleet-empty">@(all.Length == 0 ? "No clusters to review yet." : "No matching clusters.")</p> }
+    else
+    {
+        <div class="fleet-table" tabindex="0" role="region" aria-label="Fleet versions and health">
+            <table>
+                <thead><tr><th scope="col">Cluster</th><th scope="col">Patch path</th><th scope="col">Observed versions</th><th scope="col">Client expiry (UTC)</th><th scope="col">7-day checks</th></tr></thead>
+                <tbody>
+                    @foreach (var row in filtered)
+                    {
+                        var job = row.Job;
+                        var plan = job.Plan;
+                        var current = Current(row);
+                        <tr @key="job.Id">
+                            <td data-label="Cluster"><button type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@plan.Name</button><small>@plan.Profile</small><small>@row.Policy</small></td>
+                            <td data-label="Patch path"><div>Talos @VersionPath(plan.Imported, plan.TalosVersion, row.TalosTarget)<br />Kubernetes @VersionPath(plan.Imported, plan.KubernetesVersion, row.KubernetesTarget)</div></td>
+                            <td data-label="Observed versions" class="@(Drift(row) ? "warning" : "")">@(current?.Versions ?? (row.Latest == null ? "Unknown" : "Stale"))</td>
+                            <td data-label="Client expiry (UTC)" class="@(Due(row) ? "warning" : "")"><div>Talos @Expiry(current?.TalosExpiry)<br />Kubernetes @Expiry(current?.KubernetesExpiry)</div></td>
+                            <td data-label="7-day checks">
+                                @if (row.Latest == null) { <span>Pending</span> }
+                                else
+                                {
+                                    <div>
+                                        <div class="fleet-checks" aria-hidden="true">
+                                            <span style="flex-grow:@row.Good"></span><span style="flex-grow:@row.Issues"></span><span style="flex-grow:@row.Unknown"></span>
+                                        </div>
+                                        <button type="button" class="text-link" aria-expanded="@(expanded == job.Id ? "true" : "false")" @onclick="() => expanded = expanded == job.Id ? null : job.Id">
+                                            @row.Good passed · @row.Issues @(row.Issues == 1 ? "issue" : "issues") · @row.Unknown unknown
+                                        </button>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    @if (filtered.FirstOrDefault(x => x.Job.Id == expanded) is { Latest: not null } item && lookup != null)
+    {
+        <section class="well stack">
+            <div class="row">
+                <h2>@item.Job.Name · Health history</h2>
+                <button type="button" @onclick="() => expanded = null">Close</button>
+            </div>
+            <p>Last check @DateTimeOffset.FromUnixTimeSeconds(item.Latest.Captured).ToString("yyyy-MM-dd HH:mm:ss") UTC. Each day shows counts by outcome. Click a day for hourly details.</p>
+            @foreach (var day in lookup[item.Job.Id].GroupBy(x => x.Time.Date))
+            {
+                <details @key="day.Key">
+                    <summary>@day.Key.ToString("ddd, MMM d") · @day.Sum(h => h.Good) passed · @day.Sum(h => h.Issues) @(day.Sum(h => h.Issues) == 1 ? "issue" : "issues") · @day.Sum(h => h.Unknown) unknown</summary>
+                    <div class="scroll">
+                        <table>
+                            <thead><tr><th scope="col">Hour (UTC)</th><th scope="col">Passed</th><th scope="col">Issues</th><th scope="col">Unknown</th></tr></thead>
+                            <tbody>
+                                @foreach (var hour in day)
+                                {
+                                    <tr @key="hour.Hour">
+                                        <td>@hour.Time.ToString("HH:mm")</td><td>@hour.Good</td>
+                                        <td class="@(hour.Issues > 0 ? "warning" : "")">@hour.Issues</td><td>@hour.Unknown</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            }
+        </section>
+    }
+    <p>Observed versions compare node OS and kubelet reports with saved versions. Expiry dates cover manager client credentials. Health requires a ready API, every expected node Ready and consistent etcd membership. Missing samples are gaps. Counts do not measure uptime.</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Job> Jobs { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback<int> Selected { get; set; }
+    private readonly CancellationTokenSource closing = new();
+    private HealthHour[]? history;
+    private int? expanded;
+    private bool failed;
+    private string filter = "All clusters", search = "";
+    private static HealthHour? Current(FleetReview row) => row.Job.Status == "Complete" && row.Latest is { Stale: false } h &&
+        h.Captured >= new DateTimeOffset(DateTime.SpecifyKind(row.Job.Updated, DateTimeKind.Utc)).ToUnixTimeSeconds() ? h : null;
+    private static bool Drift(FleetReview row) => Current(row)?.Versions == "Drift";
+    private static bool Due(FleetReview row) => Current(row) is { } h &&
+        (h.TalosExpiry <= DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds() || h.KubernetesExpiry <= DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds());
+    private static string Expiry(long? stamp) => stamp == null ? "—" : DateTimeOffset.FromUnixTimeSeconds(stamp.Value).ToString("yyyy-MM-dd");
+    private static string VersionPath(bool imported, string version, string? next) => imported ? "—" : next == null ? version : $"{version} → {next}";
+    private bool Matches(FleetReview row) =>
+        (row.Job.Name + " " + row.Job.Plan.Profile).Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        filter switch
+        {
+            "Patch available" => row.HasUpdate && row.Job.Status == "Complete",
+            "Version drift" => Drift(row),
+            "Certificates due" => Due(row),
+            "Health issues" => row.Issues > 0,
+            "Missing observations" => Current(row) == null || Current(row)?.Versions == "Unknown",
+            _ => true
+        };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var token = closing.Token;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            do
+            {
+                try { history = await Service.HealthHistory(token); failed = false; }
+                catch (Exception) when (!token.IsCancellationRequested) { history = null; failed = true; }
+                if (!token.IsCancellationRequested) StateHasChanged();
+            } while (await timer.WaitForNextTickAsync(token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    public async ValueTask DisposeAsync() { await closing.CancelAsync(); closing.Dispose(); }
+}

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
@@ -17,11 +18,17 @@ public static class Passkeys
                 Handle TEXT NOT NULL,
                 SealedKeys TEXT,
                 Revision INTEGER NOT NULL DEFAULT 0
-            )
+            );
+            CREATE TABLE IF NOT EXISTS MemberPasskeys (
+                Digest TEXT PRIMARY KEY,
+                AccountId TEXT NOT NULL REFERENCES Accounts(Id) ON DELETE CASCADE,
+                Payload TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_MemberPasskeys_AccountId ON MemberPasskeys(AccountId);
             """);
         // Re-provisioning an empty installation must not restore the old administrator's credentials.
         if (!await db.Admins.AnyAsync())
-            await db.Database.ExecuteSqlRawAsync("DELETE FROM ManagerPasskeys");
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM ManagerPasskeys; DELETE FROM MemberPasskeys;");
         // Stable, opaque and unique across installations sharing the localhost RP.
         var handle = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         await db.Database.ExecuteSqlAsync($"INSERT OR IGNORE INTO ManagerPasskeys (Id, Handle) VALUES (1, {handle})");
@@ -34,9 +41,9 @@ public static class Passkeys
         services.AddSingleton<PasskeyChallenges>();
         services.AddScoped<PasskeyEndpoints>();
         services.AddScoped<PasskeyStore>();
-        services.AddScoped<IUserStore<Admin>>(sp => sp.GetRequiredService<PasskeyStore>());
-        services.AddIdentityCore<Admin>();
-        services.AddScoped<IPasskeyHandler<Admin>, PasskeyHandler<Admin>>();
+        services.AddScoped<IUserStore<PasskeyAccount>>(sp => sp.GetRequiredService<PasskeyStore>());
+        services.AddIdentityCore<PasskeyAccount>();
+        services.AddScoped<IPasskeyHandler<PasskeyAccount>, PasskeyHandler<PasskeyAccount>>();
         services.Configure<IdentityPasskeyOptions>(options =>
         {
             options.ServerDomain = origin.Domain;
@@ -82,44 +89,54 @@ public static class Passkeys
         group.MapPost("/login/verify", (HttpContext http, PasskeyEndpoints e) => e.Login(http))
             .RequireRateLimiting("passkeys");
         group.MapPost("/register/options", (HttpContext http, PasskeyEndpoints e) => e.RegisterOptions(http))
-            .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("signin");
+            .RequireAuthorization().RequireRateLimiting("signin");
         group.MapPost("/register/verify", (HttpContext http, PasskeyEndpoints e) => e.Register(http))
-            .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("passkeys");
+            .RequireAuthorization().RequireRateLimiting("passkeys");
         group.MapPost("/remove", (HttpContext http, PasskeyEndpoints e) => e.Remove(http))
-            .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("signin");
+            .RequireAuthorization().RequireRateLimiting("signin");
     }
 }
 
-internal sealed class PasskeyEndpoints(Store db, PasskeyStore store, IPasskeyHandler<Admin> handler,
-    IPasswordHasher<Admin> hasher, Sessions sessions, PasskeyChallenges challenges)
+internal sealed class PasskeyEndpoints(Store db, PasskeyStore store, IPasskeyHandler<PasskeyAccount> handler,
+    IPasswordHasher<Admin> hasher, IPasswordHasher<LocalAccount> memberHasher, Sessions sessions, PasskeyChallenges challenges)
 {
-    private async Task<Admin> Reauthenticate(HttpContext http)
+    private async Task<PasskeyAccount> Reauthenticate(HttpContext http)
     {
-        var form = await http.Request.ReadFormAsync(http.RequestAborted);
-        var password = form["password"].ToString();
-        var admin = await db.Admins.SingleOrDefaultAsync(http.RequestAborted);
-        if (!sessions.Valid(http.User) || admin == null || password.Length is < 14 or > 1024 ||
-            hasher.VerifyHashedPassword(admin, admin.Hash, password) == PasswordVerificationResult.Failed)
-            throw new SafeError("Verify your local administrator password and try again.");
-        return admin;
+        var ct = http.RequestAborted;
+        var owner = await store.Current(http.User, ct);
+        var password = (await http.Request.ReadFormAsync(ct))["password"].ToString();
+        if (owner.Member is { } member)
+        {
+            if (password.Length is < 14 or > 1024 ||
+                memberHasher.VerifyHashedPassword(member, member.Hash, password) == PasswordVerificationResult.Failed)
+                throw new SafeError("Verify your local password and try again.");
+        }
+        else
+        {
+            var admin = await db.Admins.SingleAsync(ct);
+            if (password.Length is < 14 or > 1024 ||
+                hasher.VerifyHashedPassword(admin, admin.Hash, password) == PasswordVerificationResult.Failed)
+                throw new SafeError("Verify your local administrator password and try again.");
+        }
+        return owner;
     }
 
     public async Task<IResult> RegisterOptions(HttpContext http)
     {
         var ct = http.RequestAborted;
-        var admin = await Reauthenticate(http);
+        var owner = await Reauthenticate(http);
         var label = (await http.Request.ReadFormAsync(ct))["label"].ToString().Trim();
         if (label.Length is 0 or > 48 || label.Any(char.IsControl))
             throw new SafeError("Use a descriptive passkey name of up to 48 characters.");
-        var keys = await store.GetPasskeysAsync(admin, ct);
+        var keys = await store.GetPasskeysAsync(owner, ct);
         if (keys.Count >= PasskeyStore.Limit) throw new SafeError("Remove a passkey before adding another.");
         if (keys.Any(k => string.Equals(k.Name, label, StringComparison.OrdinalIgnoreCase)))
             throw new SafeError("Choose a different passkey name.");
         var user = new PasskeyUserEntity
         {
-            Id = await store.GetUserIdAsync(admin, ct),
-            Name = "admin",
-            DisplayName = "Talos Cluster Manager administrator"
+            Id = await store.GetUserIdAsync(owner, ct),
+            Name = owner.Name,
+            DisplayName = "Talos Cluster Manager · " + owner.Name
         };
         var options = await handler.MakeCreationOptionsAsync(user, http);
         if (options.AttestationState == null) return Results.StatusCode(503);
@@ -169,7 +186,7 @@ internal sealed class PasskeyEndpoints(Store db, PasskeyStore store, IPasskeyHan
     {
         var ct = http.RequestAborted;
         var challenge = challenges.Consume(http, register: true);
-        if (challenge == null || !sessions.Valid(http.User)) return Passkeys.Reject(http, "challenge");
+        if (challenge == null || !sessions.Authenticated(http.User)) return Passkeys.Reject(http, "challenge");
         var result = await handler.PerformAttestationAsync(new PasskeyAttestationContext
         {
             HttpContext = http,
@@ -177,12 +194,10 @@ internal sealed class PasskeyEndpoints(Store db, PasskeyStore store, IPasskeyHan
             CredentialJson = (await http.Request.ReadFormAsync(ct))["credential"].ToString()
         });
         if (!result.Succeeded) throw new SafeError(RegistrationError(result.Failure));
-        var admin = await store.FindByIdAsync(result.UserEntity.Id, ct);
-        if (admin == null) return Results.BadRequest();
-        if ((await store.GetPasskeysAsync(admin, ct)).Any(k => string.Equals(k.Name, challenge.Label, StringComparison.OrdinalIgnoreCase)))
-            throw new SafeError("Choose a different passkey name.");
+        var owner = await store.Current(http.User, ct);
+        if (result.UserEntity.Id != owner.Handle) return Results.BadRequest();
         result.Passkey.Name = challenge.Label;
-        await store.AddOrUpdatePasskeyAsync(admin, result.Passkey, ct);
+        await store.Register(owner, result.Passkey, ct);
         return Results.NoContent();
     }
 
@@ -206,20 +221,28 @@ internal sealed class PasskeyEndpoints(Store db, PasskeyStore store, IPasskeyHan
             AssertionState = challenge.State,
             CredentialJson = (await http.Request.ReadFormAsync(ct))["credential"].ToString()
         });
-        if (!result.Succeeded) return Passkeys.Reject(http, "credential");
+        if (!result.Succeeded)
+        {
+            await Audit.Write(db, "anonymous:login", "Session", "Denied passkey sign-in");
+            return Passkeys.Reject(http, "credential");
+        }
         await store.AddOrUpdatePasskeyAsync(result.User, result.Passkey, ct);
-        await sessions.SignIn(http);
+        await sessions.SignIn(http, null, result.User.Member);
         return Results.NoContent();
     }
 
     public async Task<IResult> Remove(HttpContext http)
     {
         var ct = http.RequestAborted;
-        var admin = await Reauthenticate(http);
+        var owner = await Reauthenticate(http);
         var id = (await http.Request.ReadFormAsync(ct))["id"].ToString();
-        var key = (await store.GetPasskeysAsync(admin, ct)).SingleOrDefault(k => WebEncoders.Base64UrlEncode(k.CredentialId) == id);
+        var key = (await store.GetPasskeysAsync(owner, ct)).SingleOrDefault(k => WebEncoders.Base64UrlEncode(k.CredentialId) == id);
         if (key == null) return Results.BadRequest();
-        await store.RemovePasskeyAsync(admin, key.CredentialId, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await store.RemovePasskeyAsync(owner, key.CredentialId, ct);
+        await Audit.Write(db, owner.Name, "Access", "Removed passkey");
+        await tx.CommitAsync(ct);
+        sessions.Revoke(owner.Member?.Id, http.User.FindFirstValue("session"));
         return Results.NoContent();
     }
 }

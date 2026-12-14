@@ -1,0 +1,19 @@
+@page "/my-security"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Member")]
+
+<PageTitle>My security · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack">
+    <div>
+        <h1>My security</h1>
+        <p>Manage sign-in for @Context.User.Identity?.Name. Your administrator controls cluster access.</p>
+    </div>
+    <div class="columns">
+        <section class="stack"><PasskeySettings /></section>
+        <SessionSettings />
+    </div>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+}

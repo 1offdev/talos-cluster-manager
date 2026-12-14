@@ -165,6 +165,7 @@ public partial class ConsoleService
             job.Kubeconfig = vault.Seal("kubeconfig-" + job.Id, await File.ReadAllTextAsync(Path.Combine(dir, "kubeconfig"), ct));
             job.Record(replace ? "Recovered downloads after verifying cluster membership" : "Imported for monitoring after Talos, etcd and Kubernetes verification");
             await current.SaveChangesAsync(ct);
+            await Audit.Write(current, "admin", "Approval", replace ? "Restore configuration downloads" : $"Import {job.Name} for monitoring", job.Id);
             await tx.CommitAsync(ct);
             return job.Id;
         }

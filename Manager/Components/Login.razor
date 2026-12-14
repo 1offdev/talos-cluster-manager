@@ -9,6 +9,7 @@
         <form class="stack" action="/session" method="post">
             <AntiforgeryToken />
             <h1>@(setup ? "Set up administrator" : "Sign in")</h1>
+            @if (Changed) { <p role="status">Local password changed. Sign in again.</p> }
             @if (Error is not null)
             {
                 <div class="error" role="alert">
@@ -20,7 +21,7 @@
                 <div>
                     <label for="token">Setup token</label>
                     <input id="token" name="token" type="password" autocomplete="off" required aria-describedby="token-help token-command" />
-                    <p id="token-help">To read the one-time token, open a second terminal in the same environment where you started the app.</p>
+                    <p id="token-help">Run this command in a second terminal where the manager is running.</p>
                     @if (Environment.GetEnvironmentVariable("TALOS_MANAGER_HOME") is null)
                     {
                         <code id="token-command">cat ~/.local/share/talos-manager/setup-token</code>
@@ -35,16 +36,16 @@
             {
                 <div>
                     <label for="login-user">Username</label>
-                    <input id="login-user" name="username" autocomplete="username" maxlength="48" placeholder="admin" />
-                    <p>Leave blank to sign in as admin.</p>
+                    <input id="login-user" name="username" autocomplete="username" maxlength="48" placeholder="admin" aria-describedby="username-note" />
+                    <p id="username-note">Leave blank to sign in as admin.</p>
                 </div>
             }
             <div>
                 <label for="password">@(setup ? "Administrator password" : "Password")</label>
-                <input id="password" name="password" type="password" autocomplete="@(setup ? "new-password" : "current-password")" required minlength="14" />
+                <input id="password" name="password" aria-describedby="@(setup ? "password-note" : null)" type="password" autocomplete="@(setup ? "new-password" : "current-password")" required minlength="14" />
                 @if (setup)
                 {
-                    <p>Use at least 14 characters.</p>
+                    <p id="password-note">Use at least 14 characters.</p>
                 }
             </div>
             @if (setup)
@@ -67,6 +68,7 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "changed")] public bool Changed { get; set; }
     private bool setup;
 
     protected override async Task OnInitializedAsync() => setup = !await Service.Configured();

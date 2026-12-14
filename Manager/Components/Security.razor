@@ -1,15 +1,18 @@
 @page "/security"
+@layout ConsoleLayout
 @attribute [Authorize(Roles = "Administrator")]
 @inject SingleSignOn Config
 
 <PageTitle>Security · Talos Cluster Manager</PageTitle>
-<header><div class="container row"><Brand /><a href="/" data-enhance-nav="false">Back to dashboard</a></div></header>
-<main class="container workspace stack">
+<main id="workspace" tabindex="-1" class="workspace stack">
     <div><h1>Administrator security</h1><p>Local password sign-in remains available for recovery.</p></div>
-    <div class="columns">
-        <section class="stack"><PasskeySettings /></section>
+    <div class="columns security-grid">
+        <section class="stack">
+            <PasskeySettings />
+            <SessionSettings />
+        </section>
         <section class="well stack">
-            <h2>Single sign-on</h2>
+            <h2><Icon Name="shield-check" /> Single sign-on</h2>
             <p>Use an OpenID Connect provider with OAuth authorization code flow and PKCE. Only the exact issuer and subject below receive administrator access. Link other identities to local accounts in <a href="/users" data-enhance-nav="false">Users</a>.</p>
             <p>Register this redirect URI with your provider.</p>
             <code>@(Origin + "/signin-oidc")</code>

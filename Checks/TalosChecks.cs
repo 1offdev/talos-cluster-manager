@@ -41,11 +41,30 @@ public static class TalosChecks
             {
                 var n = new Node("demo", role == "controlplane");
                 var original = MachineSnapshot.Read(Read(role), plan, n);
-                var patch = MachineSnapshot.Patch("environment", "review");
+                var patch = MachineEdit.Patch([new("environment", null, "review")]);
                 var command = await tools.Run("talosctl", ["machineconfig", "patch", role + ".yaml", "-p", patch, "-o", role + "-edited.yaml"], ct, cwd: dir);
                 var changed = MachineSnapshot.Read(Read(role + "-edited"), plan, n);
                 if (command.Code != 0 || original.Digest == changed.Digest || changed.Labels["environment"] != "review")
                     throw new Exception("Generated config patch or drift failed.");
+                MachineEdit.Verify(original, changed, [new("environment", null, "review")]);
+
+                async Task<MachineSnapshot> Apply(string from, string to, LabelChange[] changes)
+                {
+                    var patched = await tools.Run("talosctl", ["machineconfig", "patch", from + ".yaml",
+                        "-p", MachineEdit.Patch(changes), "-o", to + ".yaml"], ct, cwd: dir);
+                    var validation = await tools.Run("talosctl", ["validate", "--mode", "cloud", "--config", to + ".yaml"], ct, cwd: dir);
+                    if (patched.Code != 0 || validation.Code != 0) throw new Exception("Talos rejected a label patch.");
+                    var after = MachineSnapshot.Read(Read(to), plan, n);
+                    MachineEdit.Verify(MachineSnapshot.Read(Read(from), plan, n), after, changes);
+                    return after;
+                }
+
+                var newer = await Apply(role + "-edited", role + "-newer", [
+                    new("environment", "review", "demo"), new("tier", null, "extra")]);
+                var restored = await Apply(role + "-newer", role + "-restored", MachineEdit.Differences(newer, changed));
+                var cleanRole = await Apply(role + "-restored", role + "-original", MachineEdit.Differences(restored, original));
+                if (restored.Digest != changed.Digest || cleanRole.Digest != original.Digest)
+                    throw new Exception("Label rollback changed other machine settings.");
             }
 
             foreach (var config in new[] { control, worker })

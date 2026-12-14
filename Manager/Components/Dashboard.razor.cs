@@ -5,8 +5,23 @@ namespace Manager.Components;
 public partial class Dashboard : IAsyncDisposable
 {
     [Inject] private ConsoleService Service { get; set; } = null!;
-    private enum View { Connection, Create, Status, Clusters, Machines, Vips, Recovery }
+    private enum View { Connection, Create, Status, Clusters, Machines, Vips, Recovery, Review }
+    [Parameter] public string? InitialView { get; set; }
     private View view;
+
+    private void OpenView(string? name)
+    {
+        if (saved == null || !Enum.TryParse<View>(name, out var target)) return;
+        adding = false;
+        if (target is View.Connection or View.Clusters or View.Machines or View.Review or View.Recovery or View.Vips)
+            view = target;
+    }
+
+    private void ChangeDeployment(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var id) && jobs.Any(j => j.Id == id)) Select(id);
+    }
+
     private Connection? saved;
     private string[] endpoints = [];
     private bool adding;
@@ -40,6 +55,7 @@ public partial class Dashboard : IAsyncDisposable
     private string Heading => view switch
     {
         View.Recovery => "Recovery",
+        View.Review => "Fleet health",
         View.Vips => "VIP pool",
         View.Create => "Create cluster",
         View.Clusters => "Clusters",
@@ -112,6 +128,7 @@ public partial class Dashboard : IAsyncDisposable
             await Refresh();
             selected = jobs.FirstOrDefault()?.Id ?? 0;
             Back();
+            OpenView(InitialView);
             loaded = true;
         }
         catch (Exception)
@@ -120,8 +137,22 @@ public partial class Dashboard : IAsyncDisposable
         }
     }
 
+    private ElementReference workspace;
+    private (View View, int Job)? rendered;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (loaded)
+        {
+            var page = (view, selected);
+            var changed = rendered.HasValue && rendered.Value != page;
+            rendered = page;
+            if (changed)
+            {
+                try { await workspace.FocusAsync(); }
+                catch (Microsoft.JSInterop.JSDisconnectedException) { return; }
+            }
+        }
         if (!firstRender) return;
         var token = stop.Token;
         try

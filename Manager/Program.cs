@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
+using System.Threading.RateLimiting;
 
 await ManagerHost.Run(args);
 
@@ -13,6 +14,11 @@ public static class ManagerHost
 {
     public static async Task Run(string[] args, Action<IServiceCollection>? configure = null)
     {
+        if (args.FirstOrDefault() is "--verify-etcd" or "--fetch-etcd")
+        {
+            Environment.ExitCode = await EtcdOperator.Run(args);
+            return;
+        }
         if (args is ["--healthcheck"])
         {
             using var client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(4) };
@@ -80,6 +86,7 @@ public static class ManagerHost
         builder.Services.AddSingleton<IPasswordHasher<LocalAccount>, PasswordHasher<LocalAccount>>();
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
         {
+            o.Events.OnSigningIn = c => sessions.RecordSignIn(c.HttpContext, c.Principal!);
             o.Cookie.Name = "TalosManager";
             o.Cookie.SameSite = SameSiteMode.Strict;
             o.LoginPath = "/login";
@@ -101,6 +108,9 @@ public static class ManagerHost
         {
             o.RejectionStatusCode = 429;
             o.AddFixedWindowLimiter("account-changes", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 15; });
+            o.AddPolicy("password-change", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.User.Identity?.Name ?? "anonymous:login",
+                _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 5 }));
             o.AddFixedWindowLimiter("signin", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 8; });
         });
         builder.Services.AddManagerPasskeys();
@@ -111,6 +121,18 @@ public static class ManagerHost
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddSingleton<Vault>();
         builder.Services.AddSingleton<ITools, Tools>();
+        builder.Services.AddSingleton<ReleaseCatalog>();
+        builder.Services.AddHttpClient("ReleaseMetadata", client =>
+        {
+            client.BaseAddress = new Uri("https://api.github.com/");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Talos-Cluster-Manager");
+            client.MaxResponseContentBufferSize = 5 * 1024 * 1024;
+            client.Timeout = TimeSpan.FromSeconds(10);
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false
+        }).RemoveAllLoggers();
         builder.Services.AddHttpClient("TalosImages").RemoveAllLoggers();
         builder.Services.AddSingleton<IVmware, Vmware>();
         builder.Services.AddSingleton<ITalos, TalosEngine>();
@@ -143,6 +165,7 @@ public static class ManagerHost
             await ManagerBackups.Initialize(db);
             await sessions.Initialize(db);
             await Passkeys.Initialize(db);
+            await Audit.Initialize(db);
             await app.Services.GetRequiredService<SingleSignOn>().Initialize(db);
         }
         app.Use(async (ctx, next) =>
@@ -162,15 +185,20 @@ public static class ManagerHost
         app.MapPost("/backups/kit", RecoveryKit.Download).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapManagerPasskeys();
         app.MapManagerSso();
+        app.MapPost("/security/groups", AccessGroups.Save).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/security/accounts", Accounts.Save).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/session", sessions.Login).RequireRateLimiting("signin");
         app.MapPost("/logout", sessions.Logout).RequireAuthorization();
+        app.MapPost("/security/password", sessions.ChangePassword).RequireAuthorization().RequireRateLimiting("password-change");
+        app.MapPost("/security/revoke-session", sessions.RevokeOne).RequireAuthorization().RequireRateLimiting("account-changes");
+        app.MapPost("/security/revoke-others", sessions.RevokeOthers).RequireAuthorization().RequireRateLimiting("account-changes");
         app.MapGet("/template/{id:int}", async Task<IResult> (HttpContext ctx, int id, Store db) =>
         {
             if (!sessions.Valid(ctx.User)) return Results.NotFound();
             var job = await db.Jobs.FindAsync(id);
             if (job == null || job.Plan.Imported) return Results.NotFound();
             var template = ClusterTemplate.From(job.Plan).Export();
+            await Audit.Write(db, "admin", "Download", "Issued YAML template", id);
             return Results.File(Encoding.UTF8.GetBytes(template), "application/yaml", job.Plan.Name + ".yaml");
         }).RequireAuthorization();
         app.MapGet("/download/{id:int}/{kind}", async Task<IResult> (HttpContext ctx, int id, string kind, Store db, Vault vault) =>
@@ -181,17 +209,31 @@ public static class ManagerHost
                 "talosconfig" => ClusterAction.DownloadTalosconfig,
                 _ => ClusterAction.None
             };
+            await using var transaction = await db.Database.BeginTransactionAsync(ctx.RequestAborted);
             if (action == ClusterAction.None || !await ClusterAccess.Allows(db, sessions, ctx.User, id, action))
+            {
+                if (action != ClusterAction.None)
+                    await Audit.Write(db, ctx.User.Identity!.Name!, "Download", $"Denied {kind}", id);
+                await transaction.CommitAsync(ctx.RequestAborted);
                 return Results.NotFound();
+            }
             var job = await db.Jobs.FindAsync(id);
             string? data = kind switch { "kubeconfig" => job?.Kubeconfig, "talosconfig" => job?.Talosconfig, _ => null };
             if (data == null) return Results.NotFound();
-            try { return Results.File(Encoding.UTF8.GetBytes(vault.Open(kind + "-" + id, data)), "application/octet-stream", kind); }
+            try
+            {
+                var contents = Encoding.UTF8.GetBytes(vault.Open(kind + "-" + id, data));
+                await Audit.Write(db, ctx.User.Identity!.Name!, "Download", $"Issued {kind}", id);
+                await transaction.CommitAsync(ctx.RequestAborted);
+                return Results.File(contents, "application/octet-stream", kind);
+            }
             catch (System.Security.Cryptography.CryptographicException)
             {
                 return Results.Conflict("Cannot decrypt this download. Restore the original protection keys or use Recovery with a talosconfig backup.");
             }
         }).RequireAuthorization();
+        app.MapGet("/audit/export", AuditFilter.Export).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
+        app.MapGet("/diagnostics/{id:int}", SupportBundle.Download).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapGet("/healthz", () => Results.StatusCode(tools.Ready ? 200 : 503));
         app.MapStaticAssets();
         app.MapRazorComponents<App>().AddInteractiveServerRenderMode();

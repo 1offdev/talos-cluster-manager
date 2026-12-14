@@ -76,6 +76,7 @@ internal static class IntegrationChecks
             }
             finally { dir.Delete(true); }
         }
+        await IntegrationHealthChecks.Run(db, factory, vault, job, new Scratch(root));
         Console.WriteLine("PASS integration queue, credential protection, restored pause, digest rejection and controller command sequences");
     }
 

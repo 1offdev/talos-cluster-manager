@@ -53,18 +53,22 @@ public partial class ConsoleService
         CheckMaintenanceJob(job, reviewed, action);
         if (job.Status is not ("Complete" or "Maintenance paused"))
             throw new SafeError("Wait for the current operation to finish.");
-        return await dispatcher.ReviewMaintenance(db, job, ct);
+        var report = await dispatcher.ReviewMaintenance(db, job, ct);
+        await using var check = await Authorized(reviewed.Id, RequiredAction(action));
+        return report;
     }
 
     public async Task QueueMaintenance(Job reviewed, MaintenanceAction action, string? vmName,
         string confirmation, bool accepted, MaintenanceWindow? window = null)
     {
-        await using var db = await Authorized(reviewed.Id, RequiredAction(action));
+        await using var db = await factory.CreateDbContextAsync();
         await using var tx = await db.Database.BeginTransactionAsync();
+        await RequireAccess(db, reviewed.Id, RequiredAction(action));
         await IntegrationWorker.RequireIdle(db, reviewed.Id);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         PrepareMaintenance(job, reviewed, action, vmName, confirmation, accepted, (await Principal()).Identity?.Name ?? "operator");
         await Schedule(job, window);
+        await Approve(db, job, job.Plan.Maintenance!.Description);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
@@ -102,13 +106,16 @@ public partial class ConsoleService
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         if (job.Plan.Maintenance?.Action != action || job.Status is not ("Maintenance queued" or "Maintaining"))
             throw new SafeError("This operation is no longer active.");
-        await dispatcher.StopMaintenance(db, job);
+        await dispatcher.StopMaintenance(db, job, (await Principal()).Identity!.Name!,
+            () => RequireAccess(db, reviewed.Id, RequiredAction(action)));
     }
 
     public async Task DiscardMaintenance(Job reviewed)
     {
         var action = reviewed.Plan.Maintenance?.Action ?? throw new SafeError("Refresh the operation.");
-        await using var db = await Authorized(reviewed.Id, RequiredAction(action));
+        await using var db = await factory.CreateDbContextAsync();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await RequireAccess(db, reviewed.Id, RequiredAction(action));
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         CheckMaintenanceJob(job, reviewed, action);
         if (job.Status != "Maintenance paused" || job.Plan.Maintenance?.Phase != MaintenancePhase.Review)
@@ -118,6 +125,8 @@ public partial class ConsoleService
         job.Step = "Cancelled maintenance before any changes";
         job.Error = null;
         job.Record(job.Step);
+        await Approve(db, job, "Cancel unstarted maintenance");
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 }

@@ -88,3 +88,11 @@ python3 Checks/cli_compatibility.py --latest
 ```
 
 The second command obtains stable release metadata and runs the contracts with temporary candidate pins and tools. Use an isolated development or CI runner for unapproved upstream versions. Neither command promotes a version or updates a running manager. The [GitHub Actions workflow](.github/workflows/cli-compatibility.yml) tests approved versions on pull requests. Weekly and manual runs also test stable candidates. The Compose smoke job uses an ephemeral GitHub-hosted runner. Review upstream changes and digests for all four targets, test against a non-production cluster, then update the manifest and this matrix in a reviewed release. CLI pins and cluster OS or Kubernetes versions are separate decisions.
+
+## Release comparison
+
+Preview 3 adds **Manager and integration updates** under **Fleet health** and vCenter settings. The administrator can request a read-only comparison against fixed public GitHub endpoints. No check runs automatically. Results are cached in memory for 15 minutes. The check searches up to 100 recent releases per repository, including manager previews, and the F5 chart directory. Missing matches, timeouts and rate limits can leave versions unavailable. A source build has no published version tag. The release workflow embeds the release tag in the packaged application.
+
+The integration comparison uses the catalog shipped with the manager. Check each cluster for its actual installation history. A newer upstream release is advisory. Review compatibility and verify a non-production installation before updating. The comparison cannot update an image, tool, controller or cluster.
+
+The CLI candidate check includes govc, talosctl, kubectl, Helm and Litestream. It verifies archive and executable digests and exercises command interfaces on an isolated runner. Helm and Litestream checks include the flags used for installation, replication, retention and recovery. Run the separate [backup exercise](BACKUPS.md) before promoting a Litestream change. All five versions now participate in the tool directory name. Existing verified native binaries are copied from the older directory when possible. Preserve the prior directory for rollback.

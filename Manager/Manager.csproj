@@ -8,6 +8,7 @@
     <EnableHotReloadInRuntimeConfigDevFile Condition="'$(EnableHotReloadInRuntimeConfigDevFile)' == '' and '$(DOTNET_WATCH)' != '1' and '$(DotNetWatchBuild)' != 'true' and '$(BuildingInsideVisualStudio)' != 'true'">false</EnableHotReloadInRuntimeConfigDevFile>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="ManagerRelease" Value="$(ManagerRelease)" Condition="'$(ManagerRelease)' != ''" />
     <Content Remove="tools.lock.json" />
     <EmbeddedResource Include="tools.lock.json" />
     <InternalsVisibleTo Include="VmwareChecks" />

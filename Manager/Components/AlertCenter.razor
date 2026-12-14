@@ -6,8 +6,8 @@
     var open = inbox.Open;
     var failed = inbox.Failed;
     var last = inbox.LastScan == null ? (DateTime?)null : DateTimeOffset.FromUnixTimeSeconds(inbox.LastScan.Value).UtcDateTime;
-    <details>
-        <summary>
+    <details class="alerts">
+        <summary><Icon Name="bell" />
             <span aria-live="polite" class="@(inbox.Unread > 0 || failed > 0 ? "warning" : "")">
                 Alerts · @inbox.Unread new · @open open
                 @if (failed > 0) { <span> · @failed failed deliveries</span> }
@@ -17,7 +17,7 @@
             <div class="row">
                 <div>
                     <h2>Notifications</h2>
-                    <p>In-app notifications are always on. HTTPS webhook @(inbox.HasWebhook ? "enabled" : "off").</p>
+                    <p>In-app notifications are always on. HTTPS webhook @(inbox.HasWebhook ? $"enabled · {inbox.Rules.Format}" : "off").</p>
                 </div>
                 <button type="button" disabled="@(busy || edit != null)" @onclick="StartEdit">Configure alerts</button>
             </div>
@@ -35,6 +35,7 @@
                         <label><input type="checkbox" @bind="edit.Nodes" /> Missing or unready nodes</label>
                         <label><input type="checkbox" @bind="edit.Etcd" /> etcd disagreement or outage</label>
                         <label><input type="checkbox" @bind="edit.Services" /> Talos service failure</label>
+                        <label><input type="checkbox" @bind="edit.Integrations" /> Integration health and GitOps sync</label>
                         <label><input type="checkbox" @bind="edit.Workloads" /> Unready workload pods</label>
                         <label><input type="checkbox" @bind="edit.Inventory" /> Missing or powered-off VMs</label>
                         <label><input type="checkbox" @bind="edit.Certificates" /> Client certificate renewal</label>
@@ -48,10 +49,23 @@
                     </div>
                     <p>One healthy check resolves an alert. A failed background sample always counts toward a monitoring alert.</p>
                     <div>
+                        <label for="alert-format">Webhook format</label>
+                        <div class="select">
+                            <select id="alert-format" @bind="edit.Format" disabled="@clear">
+                                <option value="JSON">Generic JSON</option>
+                                <option value="Slack">Slack incoming webhook</option>
+                                <option value="Teams">Microsoft Teams Workflows · Adaptive Card</option>
+                            </select>
+                            <Icon Name="chevron-down" />
+                        </div>
+                        @if (edit.Format == "Teams")
+                        {
+                            <p>Use a workflow that accepts an HTTPS POST with an Adaptive Card. Token-based user authentication is unavailable.</p>
+                        }
                         <label for="alert-hook">@(inbox.HasWebhook ? "Replace HTTPS webhook" : "Optional HTTPS webhook")</label>
                         <input id="alert-hook" type="password" autocomplete="off" maxlength="2048" disabled="@clear"
                             @bind="endpoint" placeholder="@(inbox.HasWebhook ? "Leave empty to keep the saved endpoint" : "https://alerts.example.com/manager")" />
-                        <p>Saving enables automatic JSON posts with cluster name, rule, timestamp, event ID and opening or resolution state. Use a trusted HTTPS destination. Replacing or disabling it cancels pending deliveries.</p>
+                        <p>Saving enables automatic JSON posts with cluster name, rule, timestamp, event ID and opening or resolution state. Use a trusted HTTPS destination. Changing the format, replacing the destination or disabling it cancels pending deliveries.</p>
                     </div>
                     @if (inbox.HasWebhook)
                     {

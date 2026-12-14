@@ -66,6 +66,7 @@ internal static class AccountChecks
         var user = (await next.AuthenticateAsync()).Principal!;
         if (!sessions.Authenticated(user) || sessions.Valid(user)) throw new Exception("Member has invalid session role");
         var service = new ConsoleService(factory, new Circuit(user), sessions, null!, null!, null!, null!, null!, null!, null!, null!);
+        await AccessWindowChecks.Run(db, member, user, sessions, service);
         var selected = (await service.Jobs()).Single();
         if (selected.Id != 1 || !selected.Allows(ClusterAction.Retry) || selected.Allows(ClusterAction.Destroy))
             throw new Exception("Incorrect scoped permissions.");
@@ -76,6 +77,7 @@ internal static class AccountChecks
             throw new Exception("Unexpected access.");
         }
         await Denied(() => service.InspectMachine(selected, "", default));
+        await Denied(() => service.InspectRestore(selected.Id, default));
         await Denied(() => service.Saved());
         await Denied(() => service.VipAddresses());
         await Denied(() => service.Retry(2));

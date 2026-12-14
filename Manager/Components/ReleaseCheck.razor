@@ -1,0 +1,54 @@
+@inject ConsoleService Service
+@inject ReleaseCatalog Catalog
+@implements IAsyncDisposable
+
+<div class="stack">
+    <p>Compare this build and its pinned integration catalog with public GitHub releases. The check includes previews for the manager and stable releases for integrations. No cluster or account information is sent.</p>
+    <div class="row">
+        <button class="primary" disabled="@busy" @onclick="Check">@(busy ? "Checking…" : "Check GitHub releases")</button>
+        @if (Catalog.Latest is { } last)
+        {
+            <span>Checked @last.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC · Cached for 15 minutes</span>
+        }
+    </div>
+    @if (error) { <p role="alert" class="error">Unable to check releases. Verify your session and try again.</p> }
+    @if (Catalog.Latest is { } snapshot && ReleaseSource.Sources.Any(s => snapshot.Versions.GetValueOrDefault(s.Id) == null))
+    {
+        <p class="warning">Some versions could not be determined. Check api.github.com access and rate limits. A project may have no matching recent release.</p>
+    }
+    <div class="scroll" tabindex="0" role="region" aria-label="Release comparisons">
+        <table>
+            <thead><tr><th>Product or chart</th><th>Manager build or pin</th><th>Upstream</th><th>Comparison</th></tr></thead>
+            <tbody>
+                @foreach (var source in ReleaseSource.Sources)
+                {
+                    var version = Catalog.Latest?.Versions.GetValueOrDefault(source.Id);
+                    <tr @key="source.Id">
+                        <td><a href="@source.Page" target="_blank" rel="noopener noreferrer">@source.Label</a></td>
+                        <td>@(source.Current ?? "Source build")</td>
+                        <td>@(version ?? "—")</td>
+                        <td>@(Catalog.Latest == null ? "Unchecked" : ReleaseSource.Compare(source.Current, version))</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <p>Upstream releases may require compatibility testing. This comparison leaves the manager, installed controllers and approved versions unchanged. Check cluster deployment details for installed versions.</p>
+</div>
+
+@code {
+    private readonly CancellationTokenSource closing = new();
+    private bool busy, error;
+
+    private async Task Check()
+    {
+        if (busy) return;
+        busy = true;
+        error = false;
+        try { await Service.CheckReleases(Catalog, closing.Token); }
+        catch (Exception) { error = true; }
+        finally { busy = false; }
+    }
+
+    public async ValueTask DisposeAsync() { await closing.CancelAsync(); closing.Dispose(); }
+}

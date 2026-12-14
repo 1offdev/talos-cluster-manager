@@ -1,0 +1,10 @@
+@page "/updates"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator")]
+
+<PageTitle>Software updates · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack">
+    <h1>Software updates</h1>
+    <ReleaseCheck @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <ToolStatus />
+</main>

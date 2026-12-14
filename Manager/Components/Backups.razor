@@ -1,9 +1,9 @@
 @page "/backups"
+@layout ConsoleLayout
 @attribute [Authorize(Roles = "Administrator")]
 
 <PageTitle>Backups · Talos Cluster Manager</PageTitle>
-<header><div class="container row"><Brand /><a href="/" data-enhance-nav="false">Back to dashboard</a></div></header>
-<main class="container workspace stack">
+<main id="workspace" tabindex="-1" class="workspace stack">
     <BackupForm @rendermode="new InteractiveServerRenderMode(prerender: false)" />
     <EtcdRestoreGuide />
     <details class="well">

@@ -4,9 +4,28 @@
 
 Use **Users** under the original administrator account to create or disable members and change per-cluster permissions. Confirm changes with the administrator password. Any permission includes viewing the cluster and activity. Log access also grants monitoring. New clusters start with no member grants.
 
-A member can sign in with a local password. To link OpenID Connect, configure the provider in **Security** and enter the exact, case-sensitive subject claim under **Users**. Verify the issuer and subject with the provider before linking. A link keeps local sign-in available. The administrator's passkeys are separate.
+For temporary access, expand the cluster in **Users** or **Groups**, select permissions and set **Access expires (UTC)** to a future UTC date and time. The deadline covers all permissions in that grant. Blank means no deadline, including for grants carried over from an earlier release. At expiration the manager stops honoring that grant immediately. If no other grant provides access to the cluster, it disappears on the next dashboard refresh. Streaming logs recheck authorization before delivery. Other clusters remain available. To renew access, enter a new future time. To remove the grant, clear every permission including View and save.
 
-Saving an account invalidates the member's existing session for subsequent operations. Already queued jobs continue. A downloaded kubeconfig or talosconfig grants administrative access outside this application. Disabling an account cannot retrieve or invalidate those copies. Keep grants narrow and protect backups of the manager database, which include account names, password hashes, OIDC identity mappings and assignments.
+A member can sign in with a local password or register a [passkey](PASSKEYS.md) under **My security**. To link OpenID Connect, configure the provider in **Security** and enter the exact, case-sensitive subject claim under **Users**. Verify the issuer and subject with the provider before linking. A link keeps local sign-in available. Each account can sign out its other sessions from its own security page.
+
+Saving an account signs the member out everywhere. Disabling the account or resetting its password also removes its passkeys. Administrators can explicitly remove all of a member's passkeys without changing the password. The audit log records grant changes and expiration times in UTC. Already queued jobs continue. A downloaded kubeconfig or talosconfig grants administrative access outside this application. Disabling an account cannot retrieve or invalidate those copies. Keep grants narrow and protect backups of the manager database, which include account names, password hashes, OIDC identity mappings and assignments.
+
+## Groups
+
+An administrator can open **Users → Groups** to assign shared permissions. The **Users** editor shows only direct grants. The manager combines direct permissions with grants from every active group. Removing a direct grant leaves group permissions in place. To end all access to a cluster, review both sources. A group cannot make a member a manager administrator.
+
+1. Select **Add group**. Choose a permanent name of up to 48 letters, numbers, dots, underscores or hyphens. Start with a letter or number. Names are stored in lowercase.
+2. Choose one membership source for an enabled group. To maintain the list locally, select one or more local users and leave the provider group value blank. To use OpenID Connect, clear the local checkboxes and enter one exact, case-sensitive value from the signed ID token’s `groups` claim. Use at most 256 characters with no leading or trailing spaces.
+3. Expand each cluster the group needs, select the minimum permissions and set optional UTC deadlines. Confirm with the current administrator password and save. Local membership changes apply on the next authorization check, including for open sessions.
+4. To suspend a group, clear **Group enabled** and save. Existing work continues. After restoring a manager backup with the recovery command, all groups are disabled. Verify membership, grants and provider settings before enabling them.
+
+### Provider groups
+
+First configure **Security** and link each eligible local user to the correct issuer and subject in **Users**. Configure the provider to issue group values in the signed ID token. Only a fresh provider sign-in can establish mapped membership. Password or passkey login still honors direct grants and local groups. A session with mapped membership expires after one hour or at ID token expiry, whichever comes first. An individual grant can expire earlier.
+
+Editing a group invalidates earlier provider matches for that group. Members need to sign in through the provider again. Updating the provider leaves prior mappings inactive until an administrator verifies and saves each group against the new provider. Saving a group with single sign-on off clears its mapping.
+
+External directory changes become visible on the next provider sign-in. For an immediate cutoff, disable the affected group or account in the manager and check all other grants. Review **Audit** for recorded membership and permission changes.
 
 ## Cluster templates
 
@@ -22,6 +41,23 @@ The administrator can add or update a single workload, environment, tier, zone o
 
 If a configuration operation pauses, use **Inspect live configuration**. Resolve any staged changes outside this tool and verify the requested label and the rest of the node configuration. Acknowledge only after establishing the actual outcome. This accepts the observed version and releases the cluster for further operations without sending another patch.
 
+### Roll back scheduling labels
+
+1. As administrator, inspect the chosen VM. Resolve any configuration drift or difference between active and persistent Talos settings before proceeding.
+2. Expand **Version history** and select **Review label rollback** on a prior version. The action appears when its editable labels differ from the current VM. Check the version fingerprint and each label. **Remove label** means the selected version lacked that label. Other settings, including control-plane role labels and taints, stay outside the patch.
+3. Check workload placement requirements and keep other writers idle. **Cancel rollback** discards the preview. To apply, type `ROLLBACK` followed by a space and the exact VM name, then select **Queue label rollback**.
+4. Wait for the worker to verify the result. It resolves the selected version from encrypted history, checks the live fingerprint before and after a Talos dry run and sends one no-reboot patch. It verifies all five label values and checks for unrelated configuration changes. A successful rollback adds a version to history. Inspect the VM again and check workload placement separately in Kubernetes.
+
+If the job pauses, compare the requested history entry with the observed settings and follow the acknowledgment procedure above. Acknowledgment never resends the patch. The audit log records approvals and outcomes by VM and fingerprint. Label values and raw configuration stay out of audit messages. The rollback covers only the five supported labels, with no restoration of certificates, machine secrets, OS releases or arbitrary configuration.
+
 ## Isolated checks
 
-Run the standard Checks project for service and CLI coverage. For rendered checks, start separate disposable hosts with `dotnet run --project Checks -- --browser --accounts` or `dotnet run --project Checks -- --browser --machine`. Pass each host's printed temporary directory as the only argument to the corresponding Selenium script in `Checks/accounts.py` or `Checks/machine.py`. Stop the fixture host when finished. These hosts use only test adapters.
+Run the standard Checks project for service and CLI coverage. For rendered checks, start separate disposable hosts with `dotnet run --project Checks -- --browser --accounts`, `dotnet run --project Checks -- --browser --access` or `dotnet run --project Checks -- --browser --machine`. Pass each host's printed temporary directory as the only argument to the corresponding Selenium script in `Checks/accounts.py`, `Checks/access.py` or `Checks/machine.py`. Stop the fixture host when finished. These hosts use only test adapters.
+
+## Local passwords and sessions
+
+Open **Security** as the administrator or **My security** as a member. **Active sessions** shows the sign-in method, UTC expiration and a short reference for matching a sign-in to the [audit log](AUDIT.md). Reload to refresh. Members see their own sessions. The administrator sees sessions across accounts. Use **End session** to revoke one browser or **Sign out other sessions** to revoke all other sessions on your own account. Use the header to sign out the current browser.
+
+**Change local password** requires your current local password even after a passkey or OpenID Connect login. Use 14–1,024 characters and confirm the new value. This signs your account out everywhere. Existing passkeys and linked identities remain available. An administrative password reset for a member also removes that member’s passkeys. Update protected recovery records when rotating the administrator password. Restoring an older database restores the older password hash.
+
+To exercise session isolation and password rotation, start a fresh `--browser --access` fixture and run `python3 Checks/sessions.py` with its printed temporary directory.

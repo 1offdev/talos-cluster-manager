@@ -6,12 +6,16 @@ public sealed partial class Dispatcher
 {
     private IMaintenance MaintenanceTool => talos as IMaintenance ?? throw new SafeError("Maintenance tools unavailable.");
 
-    internal async Task StopMaintenance(Store db, Job job)
+    internal async Task StopMaintenance(Store db, Job job, string actor = "system:dispatcher", Func<Task>? authorize = null)
     {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        if (authorize != null) await authorize();
         var count = await db.Jobs.Where(j => j.Id == job.Id && j.Intent == job.Intent &&
             (j.Status == "Maintenance queued" || j.Status == "Maintaining"))
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Stopping maintenance").SetProperty(j => j.Updated, DateTime.UtcNow));
         if (count != 1) throw new SafeError("The operation changed. Check its latest status.");
+        await Audit.Write(db, actor, "Approval", "Stop maintenance", job.Id);
+        await tx.CommitAsync();
         lock (gate) if (active is { } run && run.Id == job.Id) run.Source.Cancel();
     }
 
@@ -63,6 +67,7 @@ public sealed partial class Dispatcher
             job.Plan = plan with { Maintenance = intent };
             job.Step = step;
             job.Record(step);
+            Audit.Step(db, job, "maintenance", $"{intent.Action} · {phase}");
             await db.SaveChangesAsync(ct);
         }
 

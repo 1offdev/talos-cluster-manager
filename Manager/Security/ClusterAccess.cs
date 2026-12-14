@@ -50,13 +50,24 @@ public static class ClusterAccess
         return db.Accounts.Where(a => a.Id == id && a.Enabled && a.Revision == revision);
     }
 
-    internal static IQueryable<ClusterGrant> Visible(this Store db, ClaimsPrincipal principal) =>
-        db.Grants.Where(g => db.Current(principal).Any(a => a.Id == g.AccountId) && (g.Actions & ClusterAction.View) != 0);
+    internal static IQueryable<ClusterGrant> Visible(this Store db, ClaimsPrincipal principal, Sessions sessions)
+    {
+        var id = principal.FindFirstValue("local");
+        var provider = principal.FindFirstValue("sso");
+        var matched = sessions.GroupRevisions(principal);
+        var owners = db.AccessGroups.Where(group => group.Enabled &&
+            (group.Mapping == null && db.GroupMembers.Any(m => m.GroupId == group.Id && m.AccountId == id)
+             || group.Mapping != null && provider != null && group.Provider == provider && matched.Contains(group.Revision)))
+            .Select(group => group.Id);
+        return db.Grants.Where(g => db.Current(principal).Any() &&
+            (g.AccountId == id || owners.Contains(g.AccountId)) &&
+            (g.Actions & ClusterAction.View) != 0 && (g.ExpiresUtc == null || g.ExpiresUtc > DateTime.UtcNow));
+    }
 
     // Multiple flags allow any of the given actions, e.g. reading a shared upgrade/rollback review.
     internal static async Task<bool> Allows(Store db, Sessions sessions, ClaimsPrincipal user, int id, ClusterAction any) =>
         sessions.Valid(user) || sessions.Authenticated(user) &&
-        await db.Visible(user).AnyAsync(g => g.JobId == id && (g.Actions & any) != 0);
+        await db.Visible(user, sessions).AnyAsync(g => g.JobId == id && (g.Actions & any) != 0);
 }
 
 [Index(nameof(Name), IsUnique = true)]
@@ -79,4 +90,5 @@ public sealed class ClusterGrant
     public required string AccountId { get; set; }
     public int JobId { get; set; }
     public ClusterAction Actions { get; set; }
+    public DateTime? ExpiresUtc { get; set; }
 }

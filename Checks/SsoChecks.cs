@@ -52,7 +52,7 @@ internal sealed class SsoChecks : HttpMessageHandler
             Issuer = Issuer,
             Audience = "test",
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.RsaSha256),
-            Claims = new Dictionary<string, object> { ["sub"] = "approved", ["nonce"] = form["code"]! }
+            Claims = new Dictionary<string, object> { ["sub"] = "approved", ["groups"] = new[] { "example-operators", "example-readers" }, ["nonce"] = form["code"]! }
         });
         var body = JsonSerializer.Serialize(new { id_token = jwt, access_token = "fixture", token_type = "Bearer" });
         return new(HttpStatusCode.OK) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };

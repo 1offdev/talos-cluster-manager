@@ -3,7 +3,11 @@ using System.Text.Json;
 
 namespace Manager;
 
-public record IntegrationState(string App, string Version, string Status, string Message, long Changed);
+public record IntegrationState(string App, string Version, string Status, string Message, long Changed)
+{
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public IntegrationHealth? Health { get; init; }
+}
 
 internal sealed partial class IntegrationWorker
 {
@@ -31,9 +35,10 @@ public partial class ConsoleService
     public async Task<IntegrationState[]> IntegrationHistory(int id)
     {
         await using var db = await Authorized();
-        return await db.Database.SqlQuery<IntegrationState>($"""
+        var history = await db.Database.SqlQuery<IntegrationState>($"""
             SELECT App,Version,Status,Message,Changed FROM Integrations WHERE JobId={id} ORDER BY Changed DESC
             """).ToArrayAsync();
+        return history.Select(entry => entry with { Health = observations.LatestIntegration(id, entry) }).ToArray();
     }
 
     public async Task Install(int id, string app, IntegrationOptions settings, string confirmation)
@@ -57,11 +62,10 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
         if (confirmation != job.Name) throw new SafeError("Type the exact cluster name to approve installation.");
         await RequireIdle(db, id);
         settings.Validate(selected, job);
-        if (app is "flux-sync" or "argo-sync")
+        foreach (var controller in selected.Dependencies)
         {
-            var controller = app[..^5];
             if (!await db.Database.SqlQuery<int>($"SELECT JobId AS Value FROM Integrations WHERE JobId={id} AND App={controller} AND Status='Installed'").AnyAsync())
-                throw new SafeError("Install the corresponding GitOps controller first.");
+                throw new SafeError($"Install {AddOn.Get(controller).Label} first.");
         }
         if (app is "csi" or "cpi")
         {
@@ -147,6 +151,8 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
             status = "Installed";
             message = app switch
             {
+                "storage" => $"Verified {job.Name}-vsphere. Reference it explicitly in claims. No test disk was created.",
+                "listener" => $"Gateway {job.Name}-envoy reported the reserved VIP and a programmed HTTPS listener. Verify DNS, routing and TLS separately.",
                 "argo-sync" => "Argo CD confirmed Synced. Verify workload health and future revisions in Argo CD.",
                 "flux-sync" => "Flux confirmed the source and Kustomization were ready. Check future revisions in Flux.",
                 _ => "Installation and rollout checks passed. Verify service functionality separately."

@@ -91,11 +91,11 @@ for (const form of document.querySelectorAll('form[data-passkey]')) {
         if (form.elements.password) form.elements.password.value = '';
         try {
             await ceremony(action, fields);
-            location.assign(action === 'login' ? '/' : '/security');
+            location.assign(action === 'login' ? '/' : location.pathname);
         } catch (error) {
             status.textContent = error.constructor === Error
                 ? error.message
-                : 'The passkey operation did not finish. Try again or use the administrator password.';
+                : 'The passkey operation did not finish. Try again or use your local password.';
             submit.disabled = false;
         }
     });

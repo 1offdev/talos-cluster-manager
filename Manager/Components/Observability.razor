@@ -13,9 +13,9 @@
         }
         <div class="metrics">
             <dl><dt>Control planes ready</dt><dd>@(sample.Readiness is { Stale: false, Reported: not null } ? $"{controlReady} / {controls.Length}" : "—")</dd></dl>
-            <dl><dt>etcd responses</dt><dd>@(sample.Etcd is { } report ? $"{report.Members.Length} / {report.Expected}" : "—")</dd></dl>
+            <dl><dt><FieldTitle Title="etcd responses">etcd stores Kubernetes state. A majority of voting members must communicate to accept changes. Check agreement before taking a control plane offline.</FieldTitle></dt><dd>@(sample.Etcd is { } report ? $"{report.Members.Length} / {report.Expected}" : "—")</dd></dl>
             <dl><dt>Service failures</dt><dd>@(issues?.ToString() ?? "—")</dd></dl>
-            <dl><dt>Pods ready</dt><dd>@(sample.Pods == null ? "—" : $"{sample.Pods.Count(p => p.Ready)} / {sample.Pods.Length}")</dd></dl>
+            <dl><dt><FieldTitle Title="Pods ready">A pod runs one or more containers together. Check workloads for pending pods, failed readiness checks or repeated restarts.</FieldTitle></dt><dd>@(sample.Pods == null ? "—" : $"{sample.Pods.Count(p => p.Ready)} / {sample.Pods.Length}")</dd></dl>
         </div>
         @if (sample.Etcd == null)
         {

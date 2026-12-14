@@ -1,0 +1,91 @@
+"""Run against a fresh Checks --browser --maintenance instance only."""
+import sqlite3
+import json
+import sys
+from pathlib import Path
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.support.ui import WebDriverWait, Select
+
+root = Path(sys.argv[1]).resolve()
+assert root.name.startswith("manager-check-") and (root / "test-password").is_file()
+base = "http://127.0.0.1:5095"
+options = webdriver.ChromeOptions()
+options.binary_location = "/usr/bin/chromium"
+for flag in ["--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking",
+             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"]:
+    options.add_argument(flag)
+
+with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver")) as browser:
+    def element(path):
+        return WebDriverWait(browser, 8).until(lambda b: b.find_element("xpath", path))
+
+    def wait(text):
+        WebDriverWait(browser, 15).until(lambda b: text in (b.execute_script("return document.body?.innerText") or ""))
+        print("PASS", text, flush=True)
+
+    def click(path):
+        el = element(path)
+        browser.execute_script("arguments[0].scrollIntoView({block:'center'})", el)
+        el.click()
+
+    def snapshot(name):
+        assert browser.execute_script("return document.body.scrollWidth <= innerWidth")
+        browser.save_screenshot(str(root / ("gitops-" + name + ".png")))
+
+    browser.get(base)
+    element("//*[@id='password']").send_keys((root / "test-password").read_text())
+    click("//form[@action='/session']/button[@type='submit']")
+    wait("Kubernetes readiness")
+    with sqlite3.connect((root / "manager.db").as_uri() + "?mode=rw", uri=True) as db:
+        assert db.execute("SELECT Id, Name FROM Jobs").fetchall() == [(1, "machine-test")]
+        db.executemany("""INSERT INTO Integrations(JobId, App, Version, Status, Message, Changed)
+                          VALUES(1, ?, ?, ?, 'Synthetic fixture', unixepoch())""",
+                       [("flux", "2.10.2", "Installed"), ("flux-sync", "1", "Paused")])
+
+    browser.set_window_size(1370, 1000)
+    click("//button[normalize-space()='GitOps']")
+    wait("Review installation")
+    wait("Paused")
+    snapshot("desktop")
+    Select(element("//*[@id='gitops-cluster']")).select_by_value("1")
+    Select(element("//*[@id='gitops-controller']")).select_by_value("argo")
+    click("//label[contains(., 'Needs attention')]/input")
+    wait("No controllers match")
+    click("//button[normalize-space()='Clear filters']")
+    click("//tr[@data-controller='argo']//button")
+    wait("Review Argo CD")
+    install = element("//button[normalize-space()='Install integration']")
+    assert not install.is_enabled()
+    element("//*[@id='integration-confirm']").send_keys("machine-test")
+    WebDriverWait(browser, 5).until(lambda b: install.is_enabled())
+    click("//summary[contains(.,'Inspect with the CLI')]")
+    wait("kubectl -n argocd get applications.argoproj.io machine-test-bootstrap")
+    snapshot("review")
+    click("//button[normalize-space()='Cancel']")
+    wait("Controllers and repository sync")
+    browser.set_window_size(390, 912)
+    snapshot("mobile")
+    click("//tr[@data-controller='flux']//button")
+    wait("A previous sync paused")
+    click("//button[normalize-space()='Review first sync']")
+    wait("Enter a canonical HTTPS")
+    element("//label[contains(.,'HTTPS clone URL')]/input").send_keys("https://git.example.org/team/demo.git")
+    click("//summary[contains(.,'Private repository')]")
+    element("//label[contains(.,'Git username')]/input").send_keys("synthetic-user")
+    element("//label[contains(.,'Read-only token')]/input").send_keys("synthetic-value")
+    click("//button[normalize-space()='Review first sync']")
+    wait("Preview Kubernetes resources")
+    click("//summary[contains(.,'Preview Kubernetes resources')]")
+    wait("Credentials are excluded")
+    manifest = element("//pre[@aria-label='GitOps resources']/code").text
+    assert "synthetic-value" not in manifest and "synthetic-user" not in manifest
+    assert [item["kind"] for item in json.loads(manifest)["items"]] == ["GitRepository", "Kustomization"]
+    snapshot("preview")
+    assert not element("//button[normalize-space()='Start GitOps sync']").is_enabled()
+    click("//button[normalize-space()='Back']")
+    click("//button[normalize-space()='Clear form']")
+    WebDriverWait(browser, 5).until(lambda b: element("//label[contains(.,'Read-only token')]/input").get_attribute("value") == "")
+    click("//button[normalize-space()='All controllers']")
+    wait("Controllers and repository sync")
+    print("PASS GitOps filtering, controller review, CLI handoff and redacted bootstrap preview")

@@ -15,6 +15,13 @@ public sealed record AlertRules
     public bool Inventory { get; set; } = true;
     public bool Certificates { get; set; } = true;
     public bool Utilization { get; set; } = true;
+    public bool ActivityDeployments { get; set; }
+    public bool ActivityMaintenance { get; set; }
+    public bool ActivityUpgrades { get; set; }
+    public bool ActivityTeardown { get; set; }
+    public bool ActivityIntegrations { get; set; }
+    public bool ActivityGitOps { get; set; }
+    public bool ActivitySnapshots { get; set; }
     public int Cpu { get; set; } = 90;
     public int Memory { get; set; } = 90;
     public int Days { get; set; } = 30;
@@ -29,7 +36,10 @@ public sealed record AlertRules
 }
 
 public record Notification(long Id, int JobId, string Code, string Summary, long Opened, long? Acknowledged, long? Resolved, string Delivery);
-public record AlertInbox(AlertRules Rules, long Revision, bool HasWebhook, Notification[] Alerts, long? LastScan, int Unread, int Open, int Failed);
+public record AlertInbox(AlertRules Rules, long Revision, bool HasWebhook, Notification[] Alerts, long? LastScan, int Unread, int Open, int Failed, string AuthMode = "None")
+{
+    public Notification[] Activity { get; init; } = [];
+}
 internal record AlertTotals(int Unread, int Open, int Failed);
 internal record RuleRow(string Settings, long Revision, string? Endpoint);
 internal record ScanRow(long Captured, string Streaks);
@@ -53,6 +63,7 @@ internal static class Alerts
                 Summary TEXT NOT NULL, Opened INTEGER NOT NULL, Acknowledged INTEGER, Resolved INTEGER
             );
             CREATE UNIQUE INDEX IF NOT EXISTS IX_OpenNotification ON Notifications(JobId, Code) WHERE Resolved IS NULL;
+            CREATE INDEX IF NOT EXISTS IX_RecentActivity ON Notifications(Id) WHERE Code GLOB 'activity.*';
             CREATE TABLE IF NOT EXISTS WebhookQueue (
                 Id INTEGER PRIMARY KEY AUTOINCREMENT, AlertId INTEGER NOT NULL REFERENCES Notifications(Id) ON DELETE CASCADE,
                 Event TEXT NOT NULL, State TEXT NOT NULL DEFAULT 'Pending', Attempts INTEGER NOT NULL DEFAULT 0,
@@ -64,13 +75,18 @@ internal static class Alerts
     internal static Task<RuleRow> Settings(Store db, CancellationToken ct) =>
         db.Database.SqlQueryRaw<RuleRow>("SELECT Settings, Revision, Endpoint FROM NotificationSettings").SingleAsync(ct);
 
-    internal static async Task<AlertInbox> Inbox(Store db, CancellationToken ct)
+    internal static async Task<AlertInbox> Inbox(Store db, CancellationToken ct, Vault? vault = null)
     {
         var settings = await Settings(db, ct);
         var alerts = await db.Database.SqlQueryRaw<Notification>("""
             SELECT n.*, COALESCE((SELECT q.State FROM WebhookQueue q
                 WHERE q.AlertId=n.Id ORDER BY q.Id DESC LIMIT 1),'Off') AS Delivery
-            FROM Notifications n ORDER BY Resolved IS NULL DESC, Acknowledged IS NULL DESC, Id DESC LIMIT 150
+            FROM Notifications n WHERE Code NOT GLOB 'activity.*' ORDER BY Resolved IS NULL DESC, Acknowledged IS NULL DESC, Id DESC LIMIT 150
+            """).ToArrayAsync(ct);
+        var activity = await db.Database.SqlQueryRaw<Notification>("""
+            SELECT n.*, coalesce(q.State,'Off') AS Delivery FROM Notifications n
+            LEFT JOIN WebhookQueue q ON q.AlertId=n.Id AND q.Event='activity'
+            WHERE n.Code GLOB 'activity.*' ORDER BY n.Id DESC LIMIT 50
             """).ToArrayAsync(ct);
         var last = await db.Database.SqlQueryRaw<long?>("SELECT MAX(Captured) AS Value FROM MonitoringScans").SingleAsync(ct);
         var totals = await db.Database.SqlQueryRaw<AlertTotals>("""
@@ -79,17 +95,24 @@ internal static class Alerts
                    (SELECT COUNT(*) FROM WebhookQueue WHERE State='Failed') AS Failed
             FROM Notifications
             """).SingleAsync(ct);
+        var mode = "None";
+        if (vault != null && settings.Endpoint != null)
+        {
+            try { mode = WebhookDestination.Open(vault, settings.Endpoint).Credentials.Mode; }
+            catch (System.Security.Cryptography.CryptographicException) { mode = "Unavailable"; }
+        }
         return new(JsonSerializer.Deserialize<AlertRules>(settings.Settings)!, settings.Revision, settings.Endpoint != null, alerts, last,
-            totals.Unread, totals.Open, totals.Failed);
+            totals.Unread, totals.Open, totals.Failed, mode)
+        { Activity = activity };
     }
 
-    internal static async Task Save(Store db, Vault vault, AlertRules rules, long revision, string endpoint, bool clear, CancellationToken ct)
+    internal static async Task Save(Store db, Vault vault, AlertRules rules, long revision, string endpoint, bool clear, CancellationToken ct, WebhookCredentials credentials)
     {
         rules.Validate();
-        if (endpoint != "") AlertWebhook.Validate(endpoint);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var saved = await Settings(db, ct);
-        var target = clear ? null : endpoint == "" ? saved.Endpoint : vault.Seal("alert-webhook", endpoint);
+        if (saved.Revision != revision) throw new SafeError("Alert settings changed in another session. Reopen the editor.");
+        var target = clear ? null : WebhookDestination.Resolve(vault, saved, rules.Format, endpoint, credentials);
         var changed = await db.Database.ExecuteSqlAsync($"""
             UPDATE NotificationSettings SET Settings={JsonSerializer.Serialize(rules)}, Revision=Revision+1, Endpoint={target}
             WHERE Id=1 AND Revision={revision}
@@ -202,13 +225,13 @@ internal static class Alerts
     internal static async Task Clean(Store db, CancellationToken ct)
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        await db.Database.ExecuteSqlAsync($"DELETE FROM HealthHours WHERE Hour < {now - 168 * 3600}", ct);
+        await FleetHealth.Clean(db, ct);
         await db.Database.ExecuteSqlAsync($"""
             UPDATE Notifications SET Resolved={now}
             WHERE Resolved IS NULL AND JobId IN (SELECT Id FROM Jobs WHERE Status='Destroyed')
             """, ct);
         await db.Database.ExecuteSqlRawAsync("""
-            UPDATE WebhookQueue SET State='Cancelled' WHERE State='Pending' AND AlertId IN
+            UPDATE WebhookQueue SET State='Cancelled' WHERE State='Pending' AND Event<>'activity' AND AlertId IN
               (SELECT n.Id FROM Notifications n JOIN Jobs j ON j.Id=n.JobId WHERE j.Status='Destroyed')
             """, ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM Notifications WHERE Resolved < {now - 30 * 86400}", ct);
@@ -220,13 +243,35 @@ public partial class ConsoleService
     public async Task<AlertInbox> Notifications(CancellationToken ct)
     {
         await using var db = await Authorized();
-        return await Alerts.Inbox(db, ct);
+        return await Alerts.Inbox(db, ct, vault);
     }
 
-    public async Task SaveRules(AlertRules rules, long revision, string endpoint, bool clear, CancellationToken ct)
+    internal async Task SaveRules(AlertRules rules, long revision, string endpoint, bool clear, CancellationToken ct, WebhookCredentials credentials)
     {
         await using var db = await Authorized();
-        await Alerts.Save(db, vault, rules, revision, endpoint, clear, ct);
+        await Alerts.Save(db, vault, rules, revision, endpoint, clear, ct, credentials);
+    }
+
+    internal async Task<string> TestWebhook(AlertRules rules, long revision, string endpoint, WebhookCredentials credentials, CancellationToken ct)
+    {
+        await using var db = await Authorized();
+        var settings = await Alerts.Settings(db, ct);
+        if (settings.Revision != revision) throw new SafeError("Alert settings changed in another session. Reopen the editor.");
+        var target = WebhookDestination.Resolve(vault, settings, rules.Format, endpoint, credentials)
+            ?? throw new SafeError("Enter an HTTPS webhook URL to test.");
+        await Audit.Write(db, "admin", "Monitoring", "Requested webhook test");
+        using var client = AlertWebhook.CreateClient();
+        try
+        {
+            var result = await AlertWebhook.Test(client, WebhookDestination.Open(vault, target), rules.Format, ct);
+            await Audit.Write(db, "admin", "Monitoring", "Webhook test accepted");
+            return result;
+        }
+        catch (SafeError)
+        {
+            await Audit.Write(db, "admin", "Monitoring", "Webhook test failed");
+            throw;
+        }
     }
 
     public async Task Acknowledge(long id, CancellationToken ct)

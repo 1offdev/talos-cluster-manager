@@ -91,7 +91,7 @@ The second command obtains stable release metadata and runs the contracts with t
 
 ## Release comparison
 
-Preview 3 adds **Manager and integration updates** under **Fleet health** and vCenter settings. The administrator can request a read-only comparison against fixed public GitHub endpoints. No check runs automatically. Results are cached in memory for 15 minutes. The check searches up to 100 recent releases per repository, including manager previews, and the F5 chart directory. Missing matches, timeouts and rate limits can leave versions unavailable. A source build has no published version tag. The release workflow embeds the release tag in the packaged application.
+Open **Administration → Software updates** and choose **Check GitHub releases**. After a match, the product name opens the exact upstream release. Unmatched products link to the release list. F5 links to its chart directory. The administrator can request a read-only comparison against fixed public GitHub endpoints. No check runs automatically. Results are cached in memory for 15 minutes. The check searches up to 100 recent releases per repository, including manager previews, and the F5 chart directory. Missing matches, timeouts and rate limits can leave versions unavailable. A source build has no published version tag. The release workflow embeds the release tag in the packaged application.
 
 The integration comparison uses the catalog shipped with the manager. Check each cluster for its actual installation history. A newer upstream release is advisory. Review compatibility and verify a non-production installation before updating. The comparison cannot update an image, tool, controller or cluster.
 

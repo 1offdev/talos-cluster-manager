@@ -1,0 +1,268 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+@{
+    var clusters = Jobs.Where(j => j.Status != "Destroyed").OrderBy(j => j.Name).ToArray();
+    var current = clusters.FirstOrDefault(j => j.Id == selected);
+}
+<div class="fleet-view gitops">
+    @if (current != null && controller != "")
+    {
+        var addon = AddOn.Get(controller);
+        var blocked = Restriction(current);
+        <div class="row">
+            <div>
+                <h2 tabindex="-1" @ref="heading">@current.Name · @addon.Label</h2>
+                <p>@current.Plan.VCenter · @current.Plan.Vip · @addon.Namespace</p>
+            </div>
+            <button type="button" @onclick="Back">All controllers</button>
+        </div>
+        @if (blocked != null)
+        {
+            <p class="warning" role="status">@blocked</p>
+        }
+        else
+        {
+            <Integrations Job="current" Controller="@controller" Closed="Back" @key="(current.Id, controller)" />
+        }
+        <details class="gitops-cli">
+            <summary>Inspect with the CLI</summary>
+            <p>Use the kubeconfig for @current.Name on a trusted workstation. Verify the context before inspecting controller workloads and the bootstrap resources. These commands only read status.</p>
+            @foreach (var command in Commands(current, addon))
+            {
+                <div><code>@command</code><CopyValue Label="command" Value="@command" /></div>
+            }
+            <p>Before retrying a paused operation, check namespace ownership and any partial installation. The manager leaves existing resources in place.</p>
+        </details>
+    }
+    else if (clusters.Length == 0)
+    {
+        <div class="fleet-empty">
+            <h2>No clusters to configure</h2>
+            <p>Complete a managed deployment to install Flux or Argo CD and connect a Git repository.</p>
+        </div>
+    }
+    else
+    {
+        <div>
+            <h2 tabindex="-1" @ref="heading">Controllers and repository sync</h2>
+            <p>Choose Flux or Argo CD for a managed cluster. Install the controller first, then review the repository and authorize automatic sync. Avoid managing the same resources from both controllers.</p>
+        </div>
+        @if (failed)
+        {
+            <p class="warning" role="alert">Controller records are unavailable. Check your administrator session. Retrying in 10 seconds.</p>
+        }
+        else if (fleet == null)
+        {
+            <p role="status">Loading controller records…</p>
+        }
+        else
+        {
+            var records = fleet.Rows.ToDictionary(r => (r.JobId, r.Controller));
+            var rows = (from job in clusters
+                        where clusterId == 0 || clusterId == job.Id
+                        from app in Controllers
+                        where filter == "" || filter == app.Id
+                        let record = records.GetValueOrDefault((job.Id, app.Id))
+                        where !attentionOnly || NeedsAttention(record)
+                        select (Job: job, App: app, Record: record)).ToArray();
+            <div class="gitops-filters">
+                <label>Cluster
+                    <span class="select">
+                        <select id="gitops-cluster" @bind="clusterId">
+                            <option value="0">All clusters (@clusters.Length)</option>
+                            @foreach (var job in clusters)
+                            {
+                                <option value="@job.Id">@job.Name · @job.Plan.Vip</option>
+                            }
+                        </select>
+                        <Icon Name="chevron-down" />
+                    </span>
+                </label>
+                <label>Controller
+                    <span class="select">
+                        <select id="gitops-controller" @bind="filter">
+                            <option value="">All controllers</option>
+                            @foreach (var app in Controllers) { <option value="@app.Id">@app.Label</option> }
+                        </select>
+                        <Icon Name="chevron-down" />
+                    </span>
+                </label>
+                <label><input type="checkbox" @bind="attentionOnly" /> Needs attention</label>
+            </div>
+            @if (fleet.Truncated)
+            {
+                <p class="warning">Only the 200 most recently changed records are shown. Open a controller to check its full history.</p>
+            }
+            @if (rows.Length == 0)
+            {
+                <div class="fleet-empty">
+                    <p>No controllers match these filters.</p>
+                    <button type="button" class="text-link" @onclick="Reset">Clear filters</button>
+                </div>
+            }
+            else
+            {
+                <div class="fleet-table" tabindex="0" role="region" aria-label="GitOps controllers">
+                    <table>
+                        <thead><tr><th>Cluster</th><th>Controller</th><th>Installation</th><th>Repository sync</th><th>Action</th></tr></thead>
+                        <tbody>
+                            @foreach (var (job, app, record) in rows)
+                            {
+                                var blocked = Restriction(job);
+                                var unknown = record == null && fleet.Truncated;
+                                var install = record?.Installation;
+                                var sync = record?.Sync;
+                                var action = blocked != null || unknown || sync != null || install?.Status is "Running" or "Queued" or "Paused"
+                                    ? "Inspect" : install == null ? "Review installation" : "Connect repository";
+                                <tr @key="(job.Id, app.Id)" data-controller="@app.Id">
+                                    <td data-label="Cluster">
+                                        <strong>@job.Name</strong>
+                                        <small>@(blocked ?? job.Plan.Vip)</small>
+                                    </td>
+                                    <td data-label="Controller">@app.Label<small>@app.Namespace</small></td>
+                                    <td data-label="Installation">
+                                        @if (unknown) { <span>Not in snapshot</span> }
+                                        else if (install == null) { <span>No record</span> }
+                                        else
+                                        {
+                                            <span class="badge" data-status="@install.Status">@install.Status</span>
+                                            <small>@install.Version</small>
+                                            @Observation(install)
+                                        }
+                                    </td>
+                                    <td data-label="Repository sync">
+                                        @if (unknown) { <span>Not in snapshot</span> }
+                                        else if (sync == null) { <span>No record</span> }
+                                        else
+                                        {
+                                            @if (sync.Status != "Installed") { <span class="badge" data-status="@sync.Status">@sync.Status</span> }
+                                            @Observation(sync)
+                                        }
+                                    </td>
+                                    <td data-label="Action">
+                                        <button type="button" aria-label="@($"{action} · {app.Label} on {job.Name}")" @onclick="() => Open(job.Id, app.Id)">@action</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <p>Includes all saved vCenters. Records refresh every 10 seconds. Background checks query Kubernetes about every 30 seconds. An installation record describes past work. Controllers installed outside this manager may have no record.</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Job[] Jobs { get; set; } = [];
+    private static readonly AddOn[] Controllers = [AddOn.Get("flux"), AddOn.Get("argo")];
+    private readonly CancellationTokenSource stop = new();
+    private GitOpsFleetResult? fleet;
+    private string controller = "", filter = "";
+    private int selected, clusterId;
+    private bool attentionOnly, failed, focus, reading;
+    private ElementReference heading;
+
+    private static string? Restriction(Job job) =>
+        job.Plan.Imported ? "Read-only import" :
+        job.Status != "Complete" ? $"Deployment {job.Status.ToLowerInvariant()}" :
+        !job.HasKubeconfig && job.Kubeconfig == null ? "Missing kubeconfig" :
+        job.Plan.Maintenance != null || job.Plan.Upgrade != null ? "Maintenance pending" : null;
+
+    private static bool NeedsAttention(GitOpsFleetRow? row) =>
+        Problem(row?.Installation) || Problem(row?.Sync) || row is { Installation: null, Sync: not null };
+
+    private static bool Problem(IntegrationState? state) =>
+        state?.Status == "Paused" || state?.Health is { Stale: true } or { NeedsAttention: true };
+
+    private static RenderFragment Observation(IntegrationState entry) => @<div class="gitops-observation">
+        @if (entry.Health is { } health)
+        {
+            var status = health.Stale ? "Stale" : health.State;
+            <span class="badge" data-status="@status">@status</span>
+            <small>@health.Detail</small>
+            <small>@(health.Stale ? "Last result" : "Checked") @health.Checked.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</small>
+            @if (!health.Stale && health.Action != null) { <small class="warning">@health.Action</small> }
+        }
+        else if (entry.Status is "Installed" or "Paused")
+        {
+            <small>No recent observation</small>
+        }
+    </div>;
+
+    private static IEnumerable<string> Commands(Job job, AddOn app)
+    {
+        yield return "kubectl config current-context";
+        yield return $"kubectl -n {app.Namespace} get deployments,statefulsets,pods";
+        if (!System.Text.RegularExpressions.Regex.IsMatch(job.Name, @"\A[a-z0-9][a-z0-9-]*\z")) yield break;
+        if (app.Id == "flux")
+        {
+            yield return $"kubectl -n flux-system get gitrepositories.source.toolkit.fluxcd.io {job.Name}-bootstrap";
+            yield return $"kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io {job.Name}-bootstrap";
+        }
+        else yield return $"kubectl -n argocd get applications.argoproj.io {job.Name}-bootstrap";
+    }
+
+    private void Reset()
+    {
+        clusterId = 0;
+        filter = "";
+        attentionOnly = false;
+    }
+
+    private void Open(int id, string app)
+    {
+        selected = id;
+        controller = app;
+        focus = true;
+    }
+
+    private async Task Back()
+    {
+        Open(0, "");
+        await Read();
+    }
+
+    private async Task Read()
+    {
+        if (reading || stop.IsCancellationRequested) return;
+        reading = true;
+        try
+        {
+            fleet = await Service.GitOpsFleet(stop.Token);
+            failed = false;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception) { failed = true; }
+        finally { reading = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focus)
+        {
+            focus = false;
+            if (heading.Context != null) await heading.FocusAsync();
+        }
+        if (!firstRender) return;
+        var ct = stop.Token;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        try
+        {
+            do
+            {
+                if (selected != 0 && Jobs.Any(j => j.Id == selected && j.Status != "Destroyed")) continue;
+                await Read();
+                if (!ct.IsCancellationRequested) StateHasChanged();
+            } while (await timer.WaitForNextTickAsync(ct));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

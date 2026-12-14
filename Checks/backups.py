@@ -14,6 +14,7 @@ import time
 import urllib.request
 import ssl
 from selenium import webdriver
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 
 dll = Path(sys.argv[1]).resolve(strict=True)
@@ -88,6 +89,9 @@ def run(directory, endpoint):
             for label, value in [("Bucket", "example-backups"), ("Custom endpoint", endpoint),
                                  ("Access key ID", "example"), ("Secret access key", "test-only-$value")]:
                 field(label).send_keys(value)
+            region = field("Region")
+            region.send_keys(Keys.CONTROL, "a", Keys.NULL, Keys.BACKSPACE)
+            assert region.get_attribute("value") == ""
             click("summary", "Private S3")
             browser.find_element("tag name", "textarea").send_keys((directory / "cert").read_text())
             field("path-style").click()
@@ -97,6 +101,7 @@ def run(directory, endpoint):
                 field("Local administrator password").send_keys(password)
                 click("button", button)
                 visible(result)
+            assert field("Region").get_attribute("value") == "us-east-1"
             time.sleep(2)
             click("button", "Sync now")
             visible("Remote sync confirmed")

@@ -36,14 +36,14 @@ static class AlertChecks
         var rules = new AlertRules { Inventory = false, Etcd = false };
         const string url = "https://alerts.example.invalid/token-private";
         foreach (var invalid in new[] { "http://invalid.example.com", "https://127.0.0.1", "https://localhost", "file:///test" })
-            await Reject(() => Alerts.Save(db, vault, rules, 0, invalid, false, ct));
-        await Reject(() => Alerts.Save(db, vault, rules with { Samples = 0 }, 0, url, false, ct));
-        await Alerts.Save(db, vault, rules, 0, url, false, ct);
-        await Reject(() => Alerts.Save(db, vault, rules, 0, url, false, ct));
+            await Reject(() => Alerts.Save(db, vault, rules, 0, invalid, false, ct, new()));
+        await Reject(() => Alerts.Save(db, vault, rules with { Samples = 0 }, 0, url, false, ct, new()));
+        await Alerts.Save(db, vault, rules, 0, url, false, ct, new());
+        await Reject(() => Alerts.Save(db, vault, rules, 0, url, false, ct, new()));
         if ((await Alerts.Settings(db, ct)).Endpoint!.Contains("token-private") ||
             JsonSerializer.Serialize(await Alerts.Inbox(db, ct)).Contains("token-private"))
             throw new Exception("Unprotected webhook.");
-        await Reject(() => Alerts.Save(db, vault, rules with { Format = "Unknown" }, 1, url, false, ct));
+        await Reject(() => Alerts.Save(db, vault, rules with { Format = "Unknown" }, 1, url, false, ct, new()));
         var when = DateTime.UtcNow.AddMinutes(-5);
         var sample = new ClusterObservation(when, new(when, "Unavailable", [], null),
             null, null, null, null, null, null, null, null, null);
@@ -91,7 +91,7 @@ static class AlertChecks
         long revision = 1;
         foreach (var format in new[] { "Slack", "Teams" })
         {
-            await Alerts.Save(db, vault, rules with { Format = format, Samples = 1 }, revision++, "", false, ct);
+            await Alerts.Save(db, vault, rules with { Format = format, Samples = 1 }, revision++, "", false, ct, new());
             var time = when.AddSeconds(100 + revision * 30);
             await Alerts.EvaluateJob(db, job.Id, sample with { Checked = time }, ct);
             await AlertWebhook.Dispatch(factory, vault, client, ct);
@@ -104,7 +104,7 @@ static class AlertChecks
             await AlertWebhook.Dispatch(factory, vault, client, ct);
             if (!handler.Resolved) throw new Exception("Missing resolution for " + format);
         }
-        await Alerts.Save(db, vault, rules with { Samples = 1 }, revision, "", true, ct);
+        await Alerts.Save(db, vault, rules with { Samples = 1 }, revision, "", true, ct, new());
         var scratch = new Scratch(root);
         var tools = new NoTools();
         var monitor = new ObservationMonitor(factory, tools, vault, scratch, new ClusterMonitor(factory, scratch, tools, vault));
@@ -124,6 +124,9 @@ static class AlertChecks
         await db.SaveChangesAsync();
         await worker.Scan(ct);
         if ((await Alerts.Inbox(db, ct)).Unread != 0) throw new Exception("Destroyed cluster still alerting.");
+        await WebhookAuthChecks.Run(db, vault);
+        await ActivityChecks.Run(root, vault);
+        await WebhookTlsChecks.Run();
         await CheckStream();
         Console.WriteLine("PASS background probes, durable alerts, webhook safety/retry, cluster comparison and streaming revocation");
     }

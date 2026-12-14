@@ -10,13 +10,7 @@ public sealed class MonitoringWorker(IDbContextFactory<Store> factory, Observati
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var client = new HttpClient(new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-        })
-        { Timeout = TimeSpan.FromSeconds(8) };
+        using var client = AlertWebhook.CreateClient();
         await Task.WhenAll(Repeat(Scan, 30, stoppingToken),
             Repeat(ct => AlertWebhook.Dispatch(factory, vault, client, ct), 15, stoppingToken));
     }
@@ -82,7 +76,7 @@ public sealed class MonitoringWorker(IDbContextFactory<Store> factory, Observati
     }
 }
 
-internal static class AlertWebhook
+internal static partial class AlertWebhook
 {
     private record Delivery(long Id, int JobId, string Name, string Code, string Event, long NextAttempt,
         long Opened, long? Resolved, int Attempts, string Endpoint, string Format);
@@ -106,11 +100,13 @@ internal static class AlertWebhook
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var item = await db.Database.SqlQuery<Delivery>($"""
-                SELECT q.Id, n.JobId, j.Name, n.Code, q.Event, q.NextAttempt, n.Opened, n.Resolved, q.Attempts, s.Endpoint,
+                SELECT q.Id, n.JobId,
+                    CASE WHEN j.Status='Destroyed' AND json_valid(j.Intent) THEN coalesce(json_extract(j.Intent,'$.Name'),j.Name)
+                         ELSE j.Name END AS Name, n.Code, q.Event, q.NextAttempt, n.Opened, n.Resolved, q.Attempts, s.Endpoint,
                     COALESCE(json_extract(s.Settings, '$.Format'), 'JSON') AS Format
                 FROM WebhookQueue q JOIN Notifications n ON q.AlertId=n.Id JOIN Jobs j ON n.JobId=j.Id
                 CROSS JOIN NotificationSettings s
-                WHERE s.Endpoint IS NOT NULL AND j.Status!='Destroyed' AND q.State='Pending' AND q.NextAttempt<={now}
+                WHERE s.Endpoint IS NOT NULL AND (j.Status!='Destroyed' OR q.Event='activity') AND q.State='Pending' AND q.NextAttempt<={now}
                   AND NOT EXISTS (SELECT 1 FROM WebhookQueue prev WHERE prev.AlertId=q.AlertId AND prev.Id<q.Id AND prev.State='Pending')
                 ORDER BY q.NextAttempt, q.Id LIMIT 1
                 """).SingleOrDefaultAsync(ct);
@@ -118,15 +114,15 @@ internal static class AlertWebhook
             var state = "Pending";
             try
             {
-                var url = Validate(vault.Open("alert-webhook", item.Endpoint));
-                using var request = new HttpRequestMessage(HttpMethod.Post, url);
+                if (item.Event == "activity" && (ActivityNotifications.Description(item.Code) == null ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(item.Name, @"\A[a-z][a-z0-9-]{1,30}[a-z0-9]\z")))
+                    throw new SafeError("Unknown activity or invalid cluster name.");
+                var destination = WebhookDestination.Open(vault, item.Endpoint);
                 var key = $"talos-{item.Id}-{item.Opened}";
-                request.Headers.Add("Idempotency-Key", key);
-                var at = DateTimeOffset.FromUnixTimeSeconds(item.Event == "opened" ? item.Opened : item.Resolved!.Value);
-                request.Content = new AlertMessage(key, item.Name, item.Code, item.Event, at).Content(item.Format);
-                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-                if (response.IsSuccessStatusCode) state = "Delivered";
-                else if ((int)response.StatusCode < 500 && response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout))
+                var at = DateTimeOffset.FromUnixTimeSeconds(item.Event == "resolved" ? item.Resolved!.Value : item.Opened);
+                var status = await Send(client, destination, new(key, item.Name, item.Code, item.Event, at), item.Format, ct);
+                if ((int)status is >= 200 and < 300) state = "Delivered";
+                else if ((int)status < 500 && status is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout))
                     state = "Failed";
             }
             catch (Exception) when (!ct.IsCancellationRequested) { /* Request exceptions can contain secret URLs. */ }

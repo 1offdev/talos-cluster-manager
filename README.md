@@ -53,9 +53,10 @@ Keep the dashboard on loopback. The data directory and encryption keys must stay
 - **Backups** configures [Litestream to S3 and full server recovery](BACKUPS.md). Export the encrypted recovery kit before an incident.
 - **Users** assigns [per-cluster actions and optional OIDC identities](ACCESS-AND-CONFIGURATION.md). This guide also covers YAML templates, cloning and machine configuration.
 - **Add vCenter** saves another encrypted connection. Choose the destination from **Clusters** before creating or recovering a cluster. All endpoints share the VIP pool and cluster names. Existing jobs keep their original connection.
+- **GitOps** lets administrators review Flux and Argo CD across clusters, preview sync resources and copy CLI checks.
 - **Deployment details** offers [maintenance and worker changes](MAINTENANCE.md), [background monitoring and alerts](MONITORING.md) and [optional integrations and GitOps bootstrap](INTEGRATIONS.md). Flux and Argo CD reconcile directly from Git even when the manager is offline.
 
-The quick install uses [`v0.1.0-preview.3`](https://github.com/1offdev/talos-cluster-manager/releases/tag/v0.1.0-preview.3). The redesigned console groups **Infrastructure** and **Administration** in a sidebar, with a menu on smaller screens. Other additions include the [audit log](AUDIT.md), [local groups and OpenID Connect mappings](ACCESS-AND-CONFIGURATION.md), expiring grants, member passkeys, [fleet health](MONITORING.md), restore inspections and [software update checks](OPERATIONS.md#release-comparison).
+The quick install uses [`v0.1.0-preview.4`](https://github.com/1offdev/talos-cluster-manager/releases/tag/v0.1.0-preview.4). The redesigned console groups **Infrastructure** and **Administration** in a sidebar, with a menu on smaller screens. Other additions include the [audit log](AUDIT.md), [local groups and OpenID Connect mappings](ACCESS-AND-CONFIGURATION.md), expiring grants, member passkeys, [fleet health](MONITORING.md), restore inspections and [software update checks](OPERATIONS.md#release-comparison).
 
 ## Administrator security
 

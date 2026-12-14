@@ -5,7 +5,7 @@ namespace Manager.Components;
 public partial class Dashboard : IAsyncDisposable
 {
     [Inject] private ConsoleService Service { get; set; } = null!;
-    private enum View { Connection, Create, Status, Clusters, Machines, Vips, Recovery, Review }
+    private enum View { Connection, Create, Status, Clusters, Machines, Vips, Recovery, Review, GitOps }
     [Parameter] public string? InitialView { get; set; }
     private View view;
 
@@ -13,7 +13,7 @@ public partial class Dashboard : IAsyncDisposable
     {
         if (saved == null || !Enum.TryParse<View>(name, out var target)) return;
         adding = false;
-        if (target is View.Connection or View.Clusters or View.Machines or View.Review or View.Recovery or View.Vips)
+        if (target is View.Connection or View.Clusters or View.Machines or View.Review or View.Recovery or View.Vips or View.GitOps)
             view = target;
     }
 
@@ -56,6 +56,7 @@ public partial class Dashboard : IAsyncDisposable
     {
         View.Recovery => "Recovery",
         View.Review => "Fleet health",
+        View.GitOps => "GitOps",
         View.Vips => "VIP pool",
         View.Create => "Create cluster",
         View.Clusters => "Clusters",

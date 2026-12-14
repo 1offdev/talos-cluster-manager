@@ -26,6 +26,35 @@ internal static class BackupChecks
         Reject(() => (settings with { Region = "test\nexec: unsafe" }).Prepare(settings));
         Reject(() => (settings with { KeepDays = 0 }).Prepare(settings));
         Reject(() => (settings with { Revision = 0 }).Prepare(settings));
+        Reject(() => (settings with { Region = "" }).Prepare(settings));
+        Reject(() => (settings with { Region = "   " }).Prepare(settings));
+        var custom = (settings with { Endpoint = "https://storage.invalid", PathStyle = true }).Prepare(settings);
+        var cleared = custom with { Region = "", Access = "", Secret = "" };
+        var implicitRegion = cleared.Prepare(custom);
+        var explicitRegion = (implicitRegion with { Region = "us-east-1", Access = "", Secret = "" }).Prepare(implicitRegion);
+        if (explicitRegion.Stream != custom.Stream || implicitRegion.Secret != secret ||
+            EtcdRecovery.Destination(implicitRegion) != EtcdRecovery.Destination(custom) ||
+            (cleared with { Region = "  " }).Prepare(custom).Stream != custom.Stream)
+            throw new Exception("Blank custom region broke backup identity or credential reuse.");
+        Reject(() => (cleared with { Region = "eu-west-2" }).Prepare(custom));
+        var otherRegion = (custom with { Region = "eu-west-2" }).Prepare(custom);
+        if (otherRegion.Stream == custom.Stream || EtcdRecovery.Destination(otherRegion) == EtcdRecovery.Destination(custom))
+            throw new Exception("Different signing regions shared backup history.");
+        foreach (var (destination, expected) in new[] { (implicitRegion, "us-east-1"), (otherRegion, "eu-west-2") })
+        {
+            using var client = EtcdSnapshots.Client(destination);
+            var signed = await client.GetPreSignedURLAsync(new()
+            {
+                BucketName = destination.Bucket,
+                Key = "test",
+                Expires = DateTime.UtcNow.AddMinutes(1)
+            });
+            using var replica = JsonDocument.Parse(destination.Config(Path.Combine(root, "test.db")));
+            if (!Uri.UnescapeDataString(signed).Contains($"/{expected}/s3/aws4_request") ||
+                replica.RootElement.GetProperty("dbs")[0].GetProperty("replica").GetProperty("region").GetString() != expected)
+                throw new Exception("Unexpected S3 signing scope or Litestream region.");
+        }
+        Console.WriteLine("PASS AWS region validation, custom endpoint signing overrides and backup identity continuity");
         var reused = blank.Prepare(settings);
         var config = reused.Config(Path.Combine(root, "backup.db"));
         if (reused.Secret != secret || reused.Stream != settings.Stream || settings.ToString().Contains(secret) ||
@@ -84,6 +113,13 @@ internal static class BackupChecks
             Reject(() => GitOps.Validate(job, app, source with { Url = "http://git.example.org/repo.git" }));
             var recorder = new Commands();
             await GitOps.Apply(recorder, new(), root, job, app, source, default);
+            var preview = GitOps.Preview(job, app, source);
+            using var list = JsonDocument.Parse(preview);
+            if (preview.Contains(secret) || preview.Contains(source.Username) ||
+                !list.RootElement.GetProperty("items").EnumerateArray().Select(x => JsonSerializer.Serialize(x)).SequenceEqual(recorder.Resources))
+                throw new Exception("GitOps preview contains credentials or differs from actual resource creation.");
+            if (GitOps.Preview(job, app, source with { Username = "", Token = "" }).Contains("secretRef"))
+                throw new Exception("Public repository preview requires credentials.");
             if (!recorder.Kinds.SequenceEqual(app.Id == "argo-sync" ? new[] { "Secret", "Application" } :
                 new[] { "Secret", "GitRepository", "Kustomization" }) || !recorder.Waited) throw new Exception("Incorrect bootstrap plan.");
         }
@@ -185,6 +221,7 @@ internal static class BackupChecks
     private sealed class Commands : ITools
     {
         public List<string> Kinds = [];
+        public List<string> Resources = [];
         public bool Waited;
         public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
             string? cwd = null, int seconds = 120, string? input = null)
@@ -196,6 +233,7 @@ internal static class BackupChecks
                 using var item = JsonDocument.Parse(input!);
                 var kind = item.RootElement.GetProperty("kind").GetString()!;
                 if (kind != "Secret" && input!.Contains("test-only")) throw new Exception("Token outside Secret.");
+                if (kind != "Secret") Resources.Add(input!);
                 Kinds.Add(kind);
             }
             return Task.FromResult(new Result(0, "", ""));

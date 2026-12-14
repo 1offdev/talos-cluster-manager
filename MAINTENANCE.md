@@ -1,6 +1,8 @@
 # Cluster maintenance
 
-Open **Deployment details → Cluster maintenance** on a completed manager-created cluster. Check backups of etcd, application data, configuration files and the manager database. Record the original VM IDs, control-plane IPs, workload disruption budgets and spare capacity. The user must have the corresponding permission on this cluster. Imported clusters remain read-only.
+Open **Deployment details → Maintenance** on a completed manager-created cluster. Check backups of etcd, application data, configuration files and the manager database. Record the original VM IDs, control-plane IPs, workload disruption budgets and spare capacity. The user must have the corresponding permission on this cluster. Imported clusters remain read-only.
+
+Choose an operation to see its purpose, risks and follow-up checks before confirming. For planned node downtime, **Cordon** blocks new scheduling, **Drain** also evicts eligible pods, and **Uncordon** restores scheduling once the node is healthy. Check spare capacity and disruption budgets first. The managed **Reboot** operation handles draining and restores the previous scheduling state. Open **Talos OS** for an OS patch or rollback. Kubernetes patches appear under **Maintenance**.
 
 ## Timing and interruption
 

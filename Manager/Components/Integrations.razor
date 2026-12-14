@@ -1,18 +1,22 @@
 @inject ConsoleService Service
 @implements IDisposable
 
-<details>
-    <summary>
-        Cluster integrations
+<section class="@(Controller != null ? "stack gitops-controller" : "stack")">
+    <h2>
+        @(Controller != null ? "Controller and repository" : "Cluster integrations")
         @if (Attention > 0) { <span class="warning"> · Needs attention (@Attention)</span> }
-    </summary>
+    </h2>
     <div class="stack">
-        <p>Controller installation requires cluster-wide permissions. Only install on a cluster without a conflicting provider, namespace or custom resource definition. No automatic removal or upgrade is performed.</p>
-        @if (history.Length > 0)
+        @if (unavailable && error == null) { <p role="status">Loading installation history…</p> }
+        @if (ShowInstall)
+        {
+            <p>A controller watches Kubernetes resources and applies changes automatically. Installation grants cluster-wide permissions. Check for an existing controller or conflicting resources first. The manager does not remove or upgrade integrations automatically.</p>
+        }
+        @if (Shown.Any())
         {
             <p>The manager queries Kubernetes about every 30 seconds. Installation outcomes are historical. A ready controller does not verify external service access.</p>
         }
-        @foreach (var entry in history)
+        @foreach (var entry in Shown)
         {
             <div class="well" @key="entry.App">
                 <strong>@(AddOn.Catalog.FirstOrDefault(a => a.Id == entry.App)?.Label ?? entry.App) @entry.Version</strong>
@@ -23,6 +27,7 @@
                         · @(health.Stale ? "Last result" : "Checked") @Stamp(health.Checked)
                     </p>
                     <p>@health.Detail</p>
+                    @if (health.Action != null && !health.Stale) { <p>@health.Action</p> }
                     @if (entry.Status == "Paused")
                     {
                         <small>Observed resources may be from an earlier install. Verify ownership before retrying.</small>
@@ -47,84 +52,111 @@
             </div>
         }
         @if (error != null) { <p class="warning" role="alert">@error</p> }
-        <fieldset class="stack" disabled="@(busy || Active)">
-            <legend>Install an integration</legend>
-            <label>Component
-                <span class="select">
-                    <select id="integration-name" @bind="choice" @bind:after="Reset">
-                        <option value="">Choose a component</option>
-                        @foreach (var app in AddOn.Catalog.Where(a => !a.Id.EndsWith("-sync", StringComparison.Ordinal)))
+        @if (Controller != null && Active)
+        {
+            <p role="status">An integration is queued or running. Wait for it to finish before starting another operation.</p>
+        }
+        @if (ShowInstall)
+        {
+            <fieldset class="stack" disabled="@(busy || Active || unavailable)">
+                <legend>@(Controller == null ? "Install an integration" : $"Review {AddOn.Get(Controller).Label} {AddOn.Get(Controller).Version}")</legend>
+                @if (Controller == null)
+                {
+                    <label>Component
+                        <span class="select">
+                            <select id="integration-name" @bind="choice" @bind:after="Reset">
+                                <option value="">Choose a component</option>
+                                @foreach (var app in AddOn.Catalog.Where(a => !a.Id.EndsWith("-sync", StringComparison.Ordinal)))
+                                {
+                                    <option value="@app.Id" disabled="@history.Any(h => h.App == app.Id && h.Status == "Installed")">@app.Label · @app.Version</option>
+                                }
+                            </select>
+                            <Icon Name="chevron-down" />
+                        </span>
+                    </label>
+                }
+                @if (choice is "storage" or "listener")
+                {
+                    var selected = AddOn.Get(choice);
+                    var missing = selected.Dependencies.Where(dep => !history.Any(h => h.App == dep && h.Status == "Installed")).ToArray();
+                    @if (missing.Length > 0)
+                    {
+                        <p>Install @string.Join(" and ", missing.Select(dep => AddOn.Get(dep).Label)) first, then return to this component.</p>
+                    }
+                    else
+                    {
+                        <ClusterServiceSetup Job="Job" App="@choice" @key="choice" Queued="Queued" Cancelled="Cancel" />
+                    }
+                }
+                else if (choice != "")
+                {
+                    var selected = AddOn.Get(choice);
+                    <p>Target namespace <strong>@selected.Namespace</strong> on <strong>@Job.Name</strong>.</p>
+                    <p class="warning">@selected.Impact</p>
+                    <details>
+                        <summary>How to check for conflicts</summary>
+                        <p>A namespace groups resources inside Kubernetes. Check whether another installation owns the target namespace or runs the same controller elsewhere.</p>
+                        <p>Custom resource definitions (CRDs) add resource types to the entire cluster. Use <strong>kubectl get crds</strong> with this cluster’s kubeconfig and confirm ownership before installing overlapping types.</p>
+                    </details>
+                    @if (choice == "metallb") { <p>Gateway VIP · @(Job.Plan.GatewayVip ?? "No reservation"). Reserve this virtual IP for the gateway and exclude it from DHCP.</p> }
+                    @if (choice == "f5")
+                    {
+                        <p>F5 VIP · @(Job.Plan.F5Vip ?? "No reservation"). Use a dedicated BIG-IP partition to isolate the objects this controller manages.</p>
+                        <label>BIG-IP HTTPS origin<input type="url" @bind="target" placeholder="https://bigip.example.org" /></label>
+                        <label>Dedicated BIG-IP partition<input @bind="scope" /></label>
+                    }
+                    @if (choice is "cpi" or "csi")
+                    {
+                        @if (choice == "cpi")
                         {
-                            <option value="@app.Id" disabled="@history.Any(h => h.App == app.Id && h.Status == "Installed")">@app.Label · @app.Version</option>
+                            <p>The cloud provider links Kubernetes nodes to vSphere VMs. Confirm the nodes use an external cloud provider before installing.</p>
                         }
-                    </select>
-                    <Icon Name="chevron-down" />
-                </span>
-            </label>
-            @if (choice is "storage" or "listener")
-            {
-                var selected = AddOn.Get(choice);
-                var missing = selected.Dependencies.Where(dep => !history.Any(h => h.App == dep && h.Status == "Installed")).ToArray();
-                @if (missing.Length > 0)
-                {
-                    <p>Install @string.Join(" and ", missing.Select(dep => AddOn.Get(dep).Label)) first, then return to this component.</p>
+                        else
+                        {
+                            <p>The storage driver connects persistent volumes to vSphere disks. Check that each node has a vSphere provider ID and that the account can manage storage.</p>
+                        }
+                        <p>The thumbprint identifies the connected vCenter certificate. Verify it independently with your vCenter administrator.</p>
+                        <label>Datacenter name<input @bind="scope" /></label>
+                        <label>Trusted certificate thumbprint (SHA-1, colon-separated)<input @bind="thumbprint" /></label>
+                    }
+                    @if (choice is "cpi" or "csi" or "f5")
+                    {
+                        <p>The dedicated account is stored as a Kubernetes Secret on this cluster. Restrict access to that namespace.</p>
+                        <label>Service account username<input @bind="username" autocomplete="off" /></label>
+                        <label>Service account password<input type="password" @bind="password" autocomplete="new-password" /></label>
+                    }
+                    @if (history.Any(h => h.App == choice && h.Status == "Paused"))
+                    {
+                        <p class="warning">Confirm only after inspecting and clearing the earlier partial installation. An existing release cannot be adopted.</p>
+                    }
+                    <label>Type @Job.Name to authorize installation<input id="integration-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" /></label>
+                    <div class="actions">
+                        <button type="button" @onclick="Cancel">Cancel</button>
+                        <button type="button" disabled="@(confirmation != Job.Name)" class="primary" @onclick="Install">Install integration</button>
+                    </div>
                 }
-                else
-                {
-                    <ClusterServiceSetup Job="Job" App="@choice" @key="choice" Queued="Queued" Cancelled="Cancel" />
-                }
-            }
-            else if (choice != "")
-            {
-                var selected = AddOn.Get(choice);
-                <p>Target namespace <strong>@selected.Namespace</strong> on <strong>@Job.Name</strong>.</p>
-                <p class="warning">@selected.Impact</p>
-                @if (choice == "metallb") { <p>Gateway VIP · @(Job.Plan.GatewayVip ?? "No reservation")</p> }
-                @if (choice == "f5")
-                {
-                    <p>F5 VIP · @(Job.Plan.F5Vip ?? "No reservation")</p>
-                    <label>BIG-IP HTTPS origin<input type="url" @bind="target" placeholder="https://bigip.example.org" /></label>
-                    <label>Dedicated BIG-IP partition<input @bind="scope" /></label>
-                }
-                @if (choice is "cpi" or "csi")
-                {
-                    <p>Uses the connected vCenter. Verify the certificate fingerprint independently with your vCenter administrator.</p>
-                    <label>Datacenter name<input @bind="scope" /></label>
-                    <label>Trusted certificate thumbprint (SHA-1, colon-separated)<input @bind="thumbprint" /></label>
-                }
-                @if (choice is "cpi" or "csi" or "f5")
-                {
-                    <p>The dedicated account is stored as a Kubernetes Secret on this cluster. Restrict access to that namespace.</p>
-                    <label>Service account username<input @bind="username" autocomplete="off" /></label>
-                    <label>Service account password<input type="password" @bind="password" autocomplete="new-password" /></label>
-                }
-                @if (history.Any(h => h.App == choice && h.Status == "Paused"))
-                {
-                    <p class="warning">Confirm only after inspecting and clearing the earlier partial installation. An existing release cannot be adopted.</p>
-                }
-                <label>Type @Job.Name to authorize installation<input id="integration-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" /></label>
-                <div class="actions">
-                    <button type="button" @onclick="Cancel">Cancel</button>
-                    <button type="button" disabled="@(confirmation != Job.Name)" class="primary" @onclick="Install">Install integration</button>
-                </div>
-            }
-        </fieldset>
+            </fieldset>
+        }
     </div>
     @if (!Active && history.Any(h => h.App is "argo" or "flux" && h.Status == "Installed"))
     {
-        <GitOpsBootstrap Job="Job" @key="GitOpsKey" />
+        <GitOpsBootstrap Job="Job" History="history" Controller="@Controller" Queued="Queued" @key="GitOpsKey" />
     }
-</details>
+</section>
 
 @code {
     [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    [Parameter] public string? Controller { get; set; }
+    [Parameter] public EventCallback Closed { get; set; }
     private IntegrationState[] history = [];
+    private IEnumerable<IntegrationState> Shown => history.Where(h => Controller == null || h.App == Controller || h.App == Controller + "-sync");
+    private bool ShowInstall => Controller == null || (!unavailable && !Shown.Any(h => h.App == Controller && h.Status != "Paused"));
     private string GitOpsKey => string.Join(',', history.Where(h => h.Status == "Installed").Select(h => h.App).Order());
-    private int Attention => history.Count(entry => entry.Status == "Paused" ||
+    private int Attention => Shown.Count(entry => entry.Status == "Paused" ||
         entry.Health?.NeedsAttention == true || entry.Health?.Stale == true);
     private bool Active => history.Any(x => x.Status is "Queued" or "Running");
     private string choice = "", target = "", scope = "", thumbprint = "", username = "", password = "", confirmation = "";
-    private bool busy;
+    private bool busy, unavailable = true;
     private string? error;
     private readonly CancellationTokenSource stop = new();
 
@@ -136,22 +168,33 @@
         target = scope = thumbprint = username = password = confirmation = "";
     }
 
-    private void Cancel() { choice = ""; Reset(); }
+    private async Task Cancel()
+    {
+        choice = Controller ?? "";
+        Reset();
+        await Closed.InvokeAsync();
+    }
 
-    protected override async Task OnInitializedAsync() => await Load();
+    protected override async Task OnInitializedAsync()
+    {
+        choice = Controller ?? "";
+        await Load();
+    }
 
     private async Task Load()
     {
-        const string unavailable = "Cannot read installations. Check administrator access.";
+        const string failure = "Cannot read installations. Check administrator access.";
         try
         {
             history = await Service.IntegrationHistory(Job.Id);
-            if (error == unavailable) error = null;
+            unavailable = false;
+            if (error == failure) error = null;
         }
         catch (Exception)
         {
             history = [];
-            error = unavailable;
+            unavailable = true;
+            error = failure;
         }
     }
 
@@ -177,13 +220,14 @@
 
     private async Task Queued()
     {
-        Cancel();
+        choice = Controller ?? "";
+        Reset();
         await Load();
     }
 
     private async Task Install()
     {
-        if (busy || Active) return;
+        if (busy || Active || unavailable) return;
         busy = true;
         try
         {

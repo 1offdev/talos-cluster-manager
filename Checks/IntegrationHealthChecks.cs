@@ -38,6 +38,7 @@ internal static class IntegrationHealthChecks
         if (await monitor.ScanIntegrations(job.Id, abort) != true || monitor.LatestIntegration(job.Id, sample)?.State != "Unavailable" ||
             monitor.LatestIntegration(job.Id, sample with { App = "argo-sync" })?.State != "Healthy")
             throw new Exception("Failed Flux reads affected independent controllers or missed an alert.");
+        await CheckFleet(db, job, monitor);
         commands.Unavailable = false;
         monitor.ForgetInactiveIntegrations([]);
         if (monitor.LatestIntegration(job.Id, sample) != null) throw new Exception("Inactive cluster still sampled.");
@@ -82,6 +83,46 @@ internal static class IntegrationHealthChecks
         Console.WriteLine("PASS integration health, GitOps revisions, stale and unavailable status, gateway isolation and storage policy");
     }
 
+    private static async Task CheckFleet(Store db, Job job, ObservationMonitor monitor)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        Task<GitOpsFleetResult> Fleet() => ConsoleService.ReadGitOpsFleet(db, monitor, default);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO Integrations(JobId,App,Status,Version,Message,Changed,Settings)
+            VALUES ({job.Id},'flux','Installed','2',{Sensitive},2,{Sensitive})
+            """);
+        var fleet = await Fleet();
+        if (fleet.Truncated || fleet.Rows is not [
+            { Controller: "flux", Installation.Version: "2", Sync.Health.State: "Unavailable" },
+            { Controller: "argo", Installation: null, Sync.Health.State: "Healthy" }] ||
+            JsonSerializer.Serialize(fleet).Contains(Sensitive))
+            throw new Exception("GitOps fleet exposed private data or mismatched records and health.");
+        await db.Database.ExecuteSqlAsync($"UPDATE Jobs SET Status='Paused' WHERE Id={job.Id}");
+        if ((await Fleet()).Rows.Any(row => row.Sync?.Health != null))
+            throw new Exception("Inactive cluster exposed cached sync status.");
+        await db.Database.ExecuteSqlAsync($"UPDATE Jobs SET Status='Destroyed' WHERE Id={job.Id}");
+        if ((await Fleet()).Rows.Length != 0)
+            throw new Exception("Destroyed cluster still appears in GitOps.");
+        var jobs = Enumerable.Range(1, 201).Select(i => new Job
+        {
+            Name = $"cluster-{i}",
+            Vip = $"192.0.3.{i}",
+            Status = "Complete"
+        }).ToArray();
+        db.AddRange(jobs);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO Integrations(JobId,App,Status,Version,Message,Changed)
+            SELECT Id,'argo','Installed','1','fixture',Id FROM Jobs WHERE Status='Complete'
+            """);
+        fleet = await Fleet();
+        if (!fleet.Truncated || fleet.Rows.Length != 200 || fleet.Rows[0].JobId != jobs[^1].Id ||
+            fleet.Rows[^1].JobId != jobs[1].Id || fleet.Rows.Any(row => row.Sync != null))
+            throw new Exception("Fleet failed to bound installation-only entries in descending order.");
+        await transaction.RollbackAsync();
+        Console.WriteLine("PASS GitOps fleet ordering, limit, cached health, lifecycle and privacy");
+    }
+
     private static async Task Reject(Func<Task> action)
     {
         try { await action(); }
@@ -91,22 +132,35 @@ internal static class IntegrationHealthChecks
 
     private static void CheckControllerParsing(Plan plan)
     {
-        void Expect(string app, string body, string state)
+        void Expect(string app, string body, string state, string? action = null)
         {
             var health = IntegrationProbe.Parse(app, plan, body);
-            if (health.State != state || health.Detail.Contains(Sensitive))
+            if (health.State != state || JsonSerializer.Serialize(health).Contains(Sensitive) ||
+                action != null && health.Action?.Contains(action, StringComparison.OrdinalIgnoreCase) != true)
                 throw new Exception($"Unexpected {app} health. Expected {state}, got {health.State}.");
         }
         Expect("argo-sync", Argo(plan), "Healthy");
-        Expect("argo-sync", Argo(plan, sync: "OutOfSync"), "Out of sync");
+        Expect("argo-sync", Argo(plan, sync: "OutOfSync"), "Out of sync", "diff");
+        var app = JsonNode.Parse(Argo(plan, sync: "Unknown"))!;
+        app["status"]!["conditions"] = JsonSerializer.SerializeToNode(new[]
+        {
+            new { type = "ComparisonError", message = "app path does not exist " + Sensitive }
+        });
+        Expect("argo-sync", app.ToJsonString(), "Unknown", "manifest path");
         Expect("argo-sync", Argo(plan, sync: Sensitive), "Unknown");
         Expect("argo-sync", Argo(plan, minutes: -15), "Stale");
         Expect("flux-sync", Flux(plan), "Healthy");
         Expect("flux-sync", Flux(plan, applied: Other), "Out of sync");
         Expect("flux-sync", Flux(plan, applied: Sensitive), "Unknown");
-        Expect("flux-sync", Flux(plan, suspended: true), "Suspended");
+        Expect("flux-sync", Flux(plan, suspended: true), "Suspended", "suspension");
         Expect("flux-sync", Flux(plan, generation: 2), "Reconciling");
-        Expect("flux-sync", Flux(plan, ready: "False"), "Degraded");
+        Expect("flux-sync", Flux(plan, ready: "False"), "Degraded", "GitRepository");
+        var flux = JsonNode.Parse(Flux(plan, ready: "False"))!;
+        flux["items"]![0]!["status"]!["conditions"]![0]!["message"] = "authentication required " + Sensitive;
+        Expect("flux-sync", flux.ToJsonString(), "Degraded", "credentials");
+        flux["items"]![0]!["status"]!["conditions"]![0]!["status"] = "True";
+        flux["items"]![1]!["status"]!["conditions"]![0]!["reason"] = "BuildFailed";
+        Expect("flux-sync", flux.ToJsonString(), "Degraded", "referenced files");
         Expect("flux-sync", """{"kind":"List","items":[]}""", "Missing");
         Expect("cpi", Workloads(["daemonset/vsphere-cpi"], 0), "Degraded");
         Expect("cpi", Workloads(["daemonset/other"], 1), "Missing");

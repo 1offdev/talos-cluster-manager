@@ -1,6 +1,6 @@
 # Audit and incident review
 
-Sign in as the administrator and open **Audit log**. For a single deployment, use **Deployment details → Diagnostics and audit → Cluster audit log**. The numeric deployment ID remains distinct if a name is reused. Keep separate user accounts. People who share the administrator login appear as the same actor.
+Sign in as the administrator and open **Audit log**. For a single deployment, use **Deployment details → Diagnostics → Cluster audit log**. The numeric deployment ID remains distinct if a name is reused. Keep separate user accounts. People who share the administrator login appear as the same actor.
 
 ## Trace a change
 

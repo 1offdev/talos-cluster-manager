@@ -166,7 +166,7 @@ internal static class RecoveryKit
         finally { Directory.Delete(stage, true); }
     }
 
-    private static async Task Sanitize(string file, Vault vault, string stream)
+    internal static async Task Sanitize(string file, Vault vault, string stream)
     {
         var cs = new SqliteConnectionStringBuilder { DataSource = file, Pooling = false, Mode = SqliteOpenMode.ReadWrite };
         await using var db = new Store(new DbContextOptionsBuilder<Store>().UseSqlite(cs.ToString()).Options);

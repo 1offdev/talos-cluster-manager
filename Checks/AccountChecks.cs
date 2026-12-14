@@ -79,6 +79,7 @@ internal static class AccountChecks
         await Denied(() => service.InspectMachine(selected, "", default));
         await Denied(() => service.InspectRestore(selected.Id, default));
         await Denied(() => service.Saved());
+        await Denied(() => service.GitOpsFleet());
         await Denied(() => service.VipAddresses());
         await Denied(() => service.Retry(2));
         await Denied(() => service.Cancel(1));

@@ -17,7 +17,7 @@
             <div class="row">
                 <div>
                     <h2>Notifications</h2>
-                    <p>In-app notifications are always on. HTTPS webhook @(inbox.HasWebhook ? $"enabled · {inbox.Rules.Format}" : "off").</p>
+                    <p>In-app health alerts are always on. HTTPS webhook @(inbox.HasWebhook ? $"enabled · {inbox.Rules.Format} · {ModeName(inbox.AuthMode)}" : "off").</p>
                 </div>
                 <button type="button" disabled="@(busy || edit != null)" @onclick="StartEdit">Configure alerts</button>
             </div>
@@ -48,36 +48,145 @@
                         <label>Consecutive checks to trigger<input type="number" min="1" max="10" @bind="edit.Samples" /></label>
                     </div>
                     <p>One healthy check resolves an alert. A failed background sample always counts toward a monitoring alert.</p>
-                    <div>
-                        <label for="alert-format">Webhook format</label>
-                        <div class="select">
-                            <select id="alert-format" @bind="edit.Format" disabled="@clear">
-                                <option value="JSON">Generic JSON</option>
-                                <option value="Slack">Slack incoming webhook</option>
-                                <option value="Teams">Microsoft Teams Workflows · Adaptive Card</option>
-                            </select>
-                            <Icon Name="chevron-down" />
+                    <section class="stack">
+                        <h2>Activity notifications</h2>
+                        <p>Record future outcomes in the activity list and send them to the same webhook when enabled. Clearing a category cancels its pending deliveries.</p>
+                        <div class="pair">
+                            <label><input type="checkbox" @bind="edit.ActivityDeployments" /> Cluster deployments</label>
+                            <label><input type="checkbox" @bind="edit.ActivityMaintenance" /> Maintenance and machine configuration</label>
+                            <label><input type="checkbox" @bind="edit.ActivityUpgrades" /> Talos upgrades and rollbacks</label>
+                            <label><input type="checkbox" @bind="edit.ActivityTeardown" /> Cluster teardown</label>
+                            <label><input type="checkbox" @bind="edit.ActivityIntegrations" /> Integration installations</label>
+                            <label><input type="checkbox" @bind="edit.ActivityGitOps" /> GitOps sync configuration</label>
+                            <label><input type="checkbox" @bind="edit.ActivitySnapshots" /> etcd snapshots</label>
                         </div>
-                        @if (edit.Format == "Teams")
+                        <p>Reports completion or pause, and whether snapshots were verified. An installed GitOps configuration can still be out of sync.</p>
+                    </section>
+                    <section class="webhook-settings">
+                        <h2>HTTPS webhook</h2>
+                        <p>Send the cluster name, rule, timestamp, event ID and action to a trusted destination. Replacing the URL, credentials or format cancels pending deliveries.</p>
+                        @if (inbox.HasWebhook)
                         {
-                            <p>Use a workflow that accepts an HTTPS POST with an Adaptive Card. Token-based user authentication is unavailable.</p>
+                            <label><input type="checkbox" @bind="clear" @bind:after="RemovalChanged" /> Disable and remove saved webhook and credentials</label>
                         }
-                        <label for="alert-hook">@(inbox.HasWebhook ? "Replace HTTPS webhook" : "Optional HTTPS webhook")</label>
-                        <input id="alert-hook" type="password" autocomplete="off" maxlength="2048" disabled="@clear"
-                            @bind="endpoint" placeholder="@(inbox.HasWebhook ? "Leave empty to keep the saved endpoint" : "https://alerts.example.com/manager")" />
-                        <p>Saving enables automatic JSON posts with cluster name, rule, timestamp, event ID and opening or resolution state. Use a trusted HTTPS destination. Changing the format, replacing the destination or disabling it cancels pending deliveries.</p>
-                    </div>
-                    @if (inbox.HasWebhook)
-                    {
-                        <label><input type="checkbox" @bind="clear" /> Disable and remove saved webhook</label>
-                    }
+                        @if (!clear)
+                        {
+                            <div class="pair">
+                                <div>
+                                    <label for="alert-format">Webhook format</label>
+                                    <div class="select">
+                                        <select id="alert-format" @bind="edit.Format" @bind:after="TargetChanged">
+                                            <option value="JSON">Generic JSON</option>
+                                            <option value="Slack">Slack incoming webhook</option>
+                                            <option value="Teams">Teams Workflows</option>
+                                        </select>
+                                        <Icon Name="chevron-down" />
+                                    </div>
+                                </div>
+                                <div>
+                                    <label for="alert-hook">@(inbox.HasWebhook ? "Replace HTTPS webhook" : "Optional HTTPS webhook")</label>
+                                    <input id="alert-hook" type="password" autocomplete="off" maxlength="2048"
+                                        @bind="endpoint" @bind:event="oninput" @bind:after="TargetChanged"
+                                        placeholder="@(inbox.HasWebhook ? "Blank keeps the saved URL" : "https://alerts.example.com")" />
+                                </div>
+                            </div>
+                            @if (inbox.AuthMode == "Unavailable")
+                            {
+                                <p class="warning">The saved webhook cannot be decrypted. Restore the protection keys, replace the URL and credentials, or remove the webhook.</p>
+                            }
+                            @if (edit.Format == "Teams")
+                            {
+                                <p>Use a workflow that accepts an HTTPS POST with an Adaptive Card.</p>
+                            }
+                            <div>
+                                <label for="alert-auth">Webhook authentication</label>
+                                <div class="select">
+                                    <select id="alert-auth" @bind="credentials.Mode" @bind:after="ModeChanged">
+                                        @if (CanKeep)
+                                        {
+                                            <option value="Keep">Keep saved credentials · @ModeName(inbox.AuthMode)</option>
+                                        }
+                                        @if (credentials.Mode == "")
+                                        {
+                                            <option value="" disabled>Choose authentication</option>
+                                        }
+                                        <option value="None">None</option>
+                                        <option value="Bearer">Bearer token</option>
+                                        <option value="Basic">Basic authentication</option>
+                                        <option value="ApiKey">API key · X-API-Key</option>
+                                        <option value="Headers">Custom headers</option>
+                                        <option value="Hmac">HMAC-SHA256 signature</option>
+                                        <option value="MutualTls">Mutual TLS</option>
+                                    </select>
+                                    <Icon Name="chevron-down" />
+                                </div>
+                                @if (HasCredentials && !CanKeep)
+                                {
+                                    <p>Changing the endpoint or format requires a new authentication choice. Saved credentials cannot be reused.</p>
+                                }
+                                @if (HasCredentials && credentials.Mode == "None")
+                                {
+                                    <p class="warning">Saving removes the saved credentials and sends future alerts without additional authentication.</p>
+                                }
+                            </div>
+                            <div @key="credentials" class="webhook-fields">
+                                @switch (credentials.Mode)
+                                {
+                                    case "Basic":
+                                        <div class="pair">
+                                            <label>Username<input type="password" autocomplete="off" maxlength="256" @bind="credentials.User" @bind:event="oninput" @bind:after="ResetFeedback" /></label>
+                                            <label>Password<input type="password" autocomplete="new-password" maxlength="4096" @bind="credentials.Secret" @bind:event="oninput" @bind:after="ResetFeedback" /></label>
+                                        </div>
+                                        break;
+                                    case "Bearer":
+                                    case "ApiKey":
+                                    case "Hmac":
+                                        <label>@(credentials.Mode == "Hmac" ? "HMAC signing secret" : ModeName(credentials.Mode))
+                                            <input type="password" autocomplete="off" maxlength="4096" @bind="credentials.Secret" @bind:event="oninput" @bind:after="ResetFeedback" />
+                                        </label>
+                                        @if (credentials.Mode == "Hmac")
+                                        {
+                                            <p>The receiver verifies X-Talos-Signature (sha256= followed by a hex digest) using HMAC-SHA256 over X-Talos-Timestamp, a period and the raw request body.</p>
+                                        }
+                                        break;
+                                    case "Headers":
+                                        <p>Add up to four X- headers. Use letters, digits and hyphens for names. Forwarding and request override headers are restricted.</p>
+                                        @foreach (var header in credentials.Headers)
+                                        {
+                                            <div class="webhook-header" @key="header">
+                                                <label>Header name<input maxlength="64" placeholder="X-Example" autocomplete="off" spellcheck="false" @bind="header.Name" @bind:event="oninput" @bind:after="ResetFeedback" /></label>
+                                                <label>Header value<input type="password" maxlength="4096" autocomplete="off" @bind="header.Value" @bind:event="oninput" @bind:after="ResetFeedback" /></label>
+                                                <button type="button" disabled="@(credentials.Headers.Count == 1)" @onclick="() => RemoveHeader(header)">Remove</button>
+                                            </div>
+                                        }
+                                        <div><button type="button" disabled="@(credentials.Headers.Count >= 4)" @onclick="AddHeader"><Icon Name="plus" />Add header</button></div>
+                                        break;
+                                    case "MutualTls":
+                                        <p>Choose the leaf client certificate and matching unencrypted private key in PEM format, up to 32 KiB each.</p>
+                                        <div class="pair">
+                                            <label>Client certificate<InputFile accept=".pem,.crt" OnChange="e => ReadPem(e.File, true)" /></label>
+                                            <label>Private key<InputFile accept=".pem,.key" OnChange="e => ReadPem(e.File, false)" /></label>
+                                        </div>
+                                        break;
+                                }
+                            </div>
+                            <div class="webhook-test">
+                                <p>Testing sends a visible sample alert to the selected destination. It does not save changes.</p>
+                                <button type="button" disabled="@(credentials.Mode == "" || (!inbox.HasWebhook && string.IsNullOrWhiteSpace(endpoint)))" @onclick="Test">
+                                    @(testing ? "Sending test…" : "Test webhook")
+                                </button>
+                            </div>
+                            @if (message != null) { <p role="status">@message</p> }
+                        }
+                    </section>
+                    @if (error != null) { <p class="warning" role="alert">@error</p> }
                     <div class="actions">
                         <button type="button" @onclick="CancelEdit">Cancel</button>
-                        <button type="button" class="primary" @onclick="Save">Save alert rules</button>
+                        <button type="button" class="primary" disabled="@(!clear && credentials.Mode == "")" @onclick="Save">Save alert rules</button>
                     </div>
                 </fieldset>
             }
-            @if (message != null) { <p role="status">@message</p> }
+            @if (edit == null && message != null) { <p role="status">@message</p> }
             @if (inbox.Alerts.Length > 0)
             {
                 <div class="scroll" style="max-height:28rem">
@@ -121,12 +230,34 @@
             }
             else
             {
-                <p>No notifications yet. Resolved alerts are kept for 30 days.</p>
+                <p>No health alerts yet. Resolved alerts are kept for 30 days.</p>
+            }
+            @if (inbox.Activity.Length > 0)
+            {
+                <h2>Recent activity</h2>
+                <p>Up to 50 outcomes from the last 30 days. For details, review the cluster history and audit log.</p>
+                <div class="scroll" style="max-height:20rem">
+                    <table>
+                        <thead><tr><th>Cluster</th><th>Outcome</th><th>Time (UTC)</th><th>Webhook</th></tr></thead>
+                        <tbody>
+                            @foreach (var item in inbox.Activity)
+                            {
+                                var job = Jobs.FirstOrDefault(j => j.Id == item.JobId);
+                                <tr @key="item.Id">
+                                    <td>@(job?.Name ?? $"Deployment {item.JobId}")</td>
+                                    <td>@ActivityNotifications.Description(item.Code)</td>
+                                    <td>@Stamp(item.Opened)</td>
+                                    <td class="@(item.Delivery == "Failed" ? "warning" : "")">@item.Delivery</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             }
         </div>
     </details>
 }
-@if (error != null) { <p class="warning" role="alert">@error</p> }
+@if (edit == null && error != null) { <p class="warning" role="alert">@error</p> }
 
 @code {
     [Parameter, EditorRequired] public Job[] Jobs { get; set; } = [];
@@ -136,7 +267,8 @@
     private AlertRules? edit;
     private long revision;
     private string endpoint = "";
-    private bool busy, clear;
+    private bool busy, clear, testing;
+    private WebhookCredentials credentials = new();
     private string? error, message;
     private static string Stamp(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).ToString("MM-dd HH:mm");
 
@@ -144,7 +276,7 @@
     {
         edit = inbox!.Rules with { };
         revision = inbox.Revision;
-        message = null;
+        TargetChanged();
     }
 
     private void CancelEdit()
@@ -152,14 +284,106 @@
         endpoint = "";
         clear = false;
         edit = null;
-        error = null;
+        credentials = new();
+        ResetFeedback();
+    }
+
+    private bool HasCredentials => inbox is { HasWebhook: true, AuthMode: not "None" };
+    private bool CanKeep => HasCredentials && endpoint == "" && edit?.Format == inbox!.Rules.Format;
+
+    private static string ModeName(string mode) => mode switch
+    {
+        "Basic" => "Basic authentication",
+        "Bearer" => "Bearer token",
+        "ApiKey" => "API key",
+        "Hmac" => "HMAC-SHA256",
+        "Headers" => "Custom headers",
+        "MutualTls" => "Mutual TLS",
+        "None" => "No additional authentication",
+        _ => "Authentication unavailable"
+    };
+
+    private void ResetFeedback() => error = message = null;
+
+    private void RemovalChanged()
+    {
+        endpoint = "";
+        TargetChanged();
+    }
+
+    private void TargetChanged()
+    {
+        ResetFeedback();
+        // Bind both saved credentials and unsaved replacements to a single target.
+        var requireChoice = HasCredentials || credentials.Mode != "None";
+        credentials = new();
+        if (!clear && CanKeep) credentials.Mode = "Keep";
+        else if (!clear && requireChoice) credentials.Mode = "";
+    }
+
+    private void ModeChanged()
+    {
+        ResetFeedback();
+        credentials = new() { Mode = credentials.Mode };
+        if (credentials.Mode == "Headers") AddHeader();
+    }
+
+    private void AddHeader()
+    {
+        ResetFeedback();
+        if (credentials.Headers.Count < 4) credentials.Headers.Add(new());
+    }
+
+    private void RemoveHeader(WebhookHeader header)
+    {
+        ResetFeedback();
+        if (credentials.Headers.Count > 1) credentials.Headers.Remove(header);
+    }
+
+    private async Task ReadPem(IBrowserFile file, bool certificate)
+    {
+        if (busy) return;
+        busy = true;
+        ResetFeedback();
+        var draft = credentials;
+        if (certificate) draft.Certificate = "";
+        else draft.Secret = "";
+        try
+        {
+            await using var stream = file.OpenReadStream(32 * 1024, stop.Token);
+            using var reader = new StreamReader(stream);
+            var pem = await reader.ReadToEndAsync(stop.Token);
+            if (certificate) draft.Certificate = pem;
+            else draft.Secret = pem;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            error = "Unable to read the file. Choose a PEM file of at most 32 KiB.";
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Test()
+    {
+        if (busy || clear) return;
+        busy = testing = true;
+        ResetFeedback();
+        try { message = await Service.TestWebhook(edit!, revision, endpoint, credentials, stop.Token); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            error = ex is SafeError ? ex.Message : "Delivery could not be confirmed. Check the destination before testing again.";
+        }
+        finally { busy = testing = false; }
     }
 
     private Task Save() => Change(async () =>
     {
-        await Service.SaveRules(edit!, revision, clear ? "" : endpoint.Trim(), clear, stop.Token);
+        ResetFeedback();
+        await Service.SaveRules(edit!, revision, endpoint, clear, stop.Token, credentials);
         CancelEdit();
-        message = "Alert settings saved. Changes apply at the next check.";
+        message = "Alert settings saved. Activity settings apply to future outcomes. Health rules apply at the next check.";
     });
 
     private Task Acknowledge(long id) => Change(async () =>
@@ -178,6 +402,7 @@
             inbox = await Service.Notifications(stop.Token);
             error = null;
         }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception ex) when (!stop.IsCancellationRequested)
         {
             if (update == null) inbox = null;

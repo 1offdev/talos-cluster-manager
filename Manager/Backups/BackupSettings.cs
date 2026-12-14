@@ -8,7 +8,8 @@ internal sealed record BackupSettings
 {
     public string Endpoint { get; set; } = "";
     public string Ca { get; set; } = "";
-    public string Region { get; set; } = "us-east-1";
+    private const string DefaultRegion = "us-east-1";
+    public string Region { get; set; } = DefaultRegion;
     public string Bucket { get; set; } = "";
     public string Prefix { get; set; } = "talos-manager";
     public string Access { get; set; } = "";
@@ -37,8 +38,14 @@ internal sealed record BackupSettings
             url.Scheme != "https" || url.UserInfo != "" || url.PathAndQuery != "/" || url.Fragment != "" ||
             url.GetLeftPart(UriPartial.Authority) != Endpoint.TrimEnd('/')))
             throw new SafeError("Use the HTTPS origin of your S3 service without a path, query or credentials.");
+        var region = Region;
+        if (string.IsNullOrWhiteSpace(region))
+        {
+            if (Endpoint == "") throw new SafeError("Enter the AWS region for your bucket.");
+            region = DefaultRegion;
+        }
         if (!Regex.IsMatch(Bucket, @"\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\z") || Bucket.Contains("..") ||
-            !Regex.IsMatch(Region, @"\A[a-z0-9-]{1,63}\z") || Prefix.Length > 160 ||
+            !Regex.IsMatch(region, @"\A[a-z0-9-]{1,63}\z") || Prefix.Length > 160 ||
             Prefix.Split('/').Any(p => !Regex.IsMatch(p, @"\A[a-zA-Z0-9_-][a-zA-Z0-9._-]*\z")))
             throw new SafeError("Check the bucket, region and prefix. Use simple directory names without a leading or trailing slash.");
         if (KeepDays is < 2 or > 365 || SyncSeconds is < 1 or > 300 || EtcdHours is < 1 or > 168)
@@ -46,7 +53,7 @@ internal sealed record BackupSettings
         if (SnapshotHours is < 1 or > 24 || ValidationHours is < 0 or > 168 ||
             !Regex.IsMatch(StorageClass, @"\A[A-Z0-9_]{0,64}\z") || KmsKey.Length > 512 || KmsKey.Any(char.IsControl))
             throw new SafeError("Review snapshot frequency, validation, storage class and KMS key.");
-        var same = Endpoint == previous.Endpoint && Region == previous.Region && Bucket == previous.Bucket &&
+        var same = Endpoint == previous.Endpoint && region == previous.Region && Bucket == previous.Bucket &&
             Prefix == previous.Prefix && PathStyle == previous.PathStyle && previous.Stream != "";
         if (Ca != "" && (Ca.Length > 20000 || Endpoint == "")) throw new SafeError("Use private CA trust only for a custom HTTPS endpoint.");
         if (Ca != "") Ca = VCenterTls.Normalize(Ca);
@@ -56,6 +63,7 @@ internal sealed record BackupSettings
             throw new SafeError("Enter both S3 credentials for a new destination or credential change.");
         return this with
         {
+            Region = region,
             Access = reuse ? previous.Access : Access,
             Secret = reuse ? previous.Secret : Secret,
             Stream = same ? previous.Stream : Guid.NewGuid().ToString("N"),

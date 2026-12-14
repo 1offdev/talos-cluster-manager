@@ -4,7 +4,7 @@ This manager supports returning a managed cluster from v1.14.8 to its previous v
 
 ## Review and run
 
-1. Open the cluster and expand **Version history** to see completed changes. **Up to date** compares the recorded release with the newest verified release bundled with this manager. Click **Check Talos versions** for live observations. Expand **Running versions** for per-node results.
+1. Open the cluster, choose **Talos OS** and expand **Version history** to see completed changes. **Up to date** compares the recorded release with the newest verified release bundled with this manager. Click **Check Talos versions** for live observations. Expand **Running versions** for per-node results.
 2. If eligible, open **Review rollback**. Check the affected machines and their reverse upgrade order. For a paused upgrade, only machines that actually booted into the new release and have matching evidence are candidates. Unchanged machines stay on the original release.
 3. Confirm backups and compatibility risks, ensure no concurrent maintenance, and type the exact cluster name. **Start rolling rollback** submits a persistent job. Closing the tab leaves it running. The job stops before the next VM if a check fails. A single control plane causes a Kubernetes API outage during reboot. Review workload placement, disruption budgets and storage quorum even on larger clusters.
 

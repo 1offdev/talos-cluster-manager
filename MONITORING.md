@@ -1,6 +1,6 @@
 # Cluster monitoring
 
-Open a completed deployment and scroll to **Cluster health**. Select a machine there or from **Machines** to inspect its placement, operating system, current service states and performance. Monitoring is read-only. Dashboard access requires permission to monitor a completed cluster. Reading logs requires separate permission. No monitoring agent, Metrics Server or additional workload installation is required.
+Open a completed deployment and select **Health**. Select a machine there or from **Machines** to inspect its placement, operating system, current service states and performance. Monitoring is read-only. Dashboard access requires permission to monitor a completed cluster. Reading logs requires separate permission. No monitoring agent, Metrics Server or additional workload installation is required.
 
 ## Reading the dashboard
 
@@ -34,7 +34,7 @@ SQLite stores numerical samples with machine names, deployment IDs and source ti
 
 The local administrator can open **Alerts** and **Configure alerts**. Rules apply to all completed deployments. Select sources, thresholds and the number of consecutive failed checks required. The manager counts each sample once and resets streaks after a three-minute gap. Acknowledgement silences the new-alert indicator for all sessions. A healthy check resolves the condition. Resolved notifications expire after 30 days. The inbox lists up to 150 notifications with unacknowledged open alerts first.
 
-An optional HTTPS webhook sends JSON fields `id`, `cluster`, `rule`, `action` (opened or resolved) and `at`. The URL is encrypted in SQLite. Use a trusted fully qualified DNS endpoint and restrict outbound traffic as appropriate. Redirects are disabled. The manager checks its queue every 15 seconds and retries transient failures twice after 30 and 60 seconds. Deduplicate by the Idempotency-Key header, including after manager restarts. Replacing or removing the endpoint cancels pending deliveries. An in-flight request might still complete.
+An optional HTTPS webhook sends JSON fields `id`, `cluster`, `rule`, `action` (opened or resolved) and `at`. The URL and optional credentials are encrypted together in SQLite. [Activity notifications](ACTIVITY.md) can also report selected operation outcomes. All seven categories start off. Use a trusted fully qualified DNS endpoint and restrict outbound traffic as appropriate. Redirects are disabled. The manager checks its queue every 15 seconds and retries transient failures twice after 30 and 60 seconds. Deduplicate by the Idempotency-Key header, including after manager restarts. Replacing or removing the endpoint cancels pending deliveries. An in-flight request might still complete.
 
 [Cluster integrations](INTEGRATIONS.md#check-integration-health) reports controller readiness and GitOps reconciliation on completed managed clusters. The integration alert rule covers failures, missing resources and unconfirmed reads. Open the affected cluster to see the individual status and sample time.
 
@@ -52,12 +52,20 @@ Run `dotnet run --project Checks` for deterministic source, redaction, retention
 
 **Fleet health** compares saved Talos and Kubernetes versions with reviewed patch paths. Imported clusters are read-only. Open a cluster to run the live upgrade preflight. The observed column compares the OS image and kubelet version from each matched node with the recorded plan. Unavailable, stale and incomplete readings cannot confirm a match. Client expiry covers the two downloaded administrative credentials. The summary counts clusters with either credential due within 30 days. The alert threshold is independently configurable.
 
-The manager retains seven days of hourly counts for completed clusters. Select a cluster’s check counts and expand a day for hourly detail. A pass requires a ready API, all expected nodes Ready and consistent etcd membership. Missing evidence is unknown unless a failure was observed. No samples are added for periods when the manager is offline. Historical counts describe checks, not elapsed downtime. Workload, integration, host and service alerts remain separate.
+The manager retains seven days of hourly counts for completed clusters. Select the check counts to see the latest affected hour, the reason for each failed or unknown check, and what to inspect next. Repeated results are grouped with UTC timestamps. Expand a day to inspect another hour. Older records contain totals only, so the manager cannot reconstruct their causes. Select an observed version to compare each VM’s live OS and kubelet (Kubernetes node agent) with the plan. A pass requires a ready API, all expected nodes Ready and consistent etcd membership. Missing evidence is unknown unless a failure was observed. No samples are added for periods when the manager is offline. Historical counts describe checks, not elapsed downtime. Workload, integration, host and service alerts remain separate.
 
-**Deployment details → Diagnostics and audit** links to [audit history and diagnostic downloads](AUDIT.md). The ZIP contains a snapshot of manager and cluster metadata, health counts and alert and activity totals. It omits raw logs, free-form errors and configuration files.
+**Deployment details → Diagnostics** links to [audit history and diagnostic downloads](AUDIT.md). The ZIP contains a snapshot of manager and cluster metadata, health counts and alert and activity totals. It omits raw logs, free-form errors and configuration files.
 
 ## Notification destinations
 
 The default webhook format is generic JSON. Keep the URL empty on a fresh installation for in-app alerts only. On an existing installation a blank URL retains the saved destination. Use **Disable and remove saved webhook** to disconnect it.
 
 For an optional chat destination, set **Webhook format** and enter the corresponding private HTTPS URL under **Configure alerts**. Slack uses an incoming webhook text message. Microsoft Teams uses an Adaptive Card sent to a compatible Teams Workflows webhook. The receiver must accept the webhook URL directly. The manager does not sign in as a chat user. Use an approved channel because messages include the cluster name, condition, rule, event ID and UTC time. Saving enables delivery of future opens and resolutions. Changing the format cancels pending deliveries. The receiver may still process an in-flight request. Generic JSON, Slack and Teams share a single destination and retry queue.
+
+### Webhook authentication
+
+Choose one method under **Alerts → Configure alerts**. Options include no additional authentication, Bearer, Basic, an API key in `X-API-Key`, up to four allowed custom `X-` headers, HMAC-SHA256 or mutual TLS. For mutual TLS, upload a valid client leaf certificate and matching unencrypted private key as separate PEM files up to 32 KiB each. Server certificate verification stays enabled.
+
+For HMAC, compute SHA-256 HMAC using the UTF-8 secret over the ASCII value of `X-Talos-Timestamp` (Unix seconds), one literal period and the exact request body bytes. Compare `X-Talos-Signature` with `sha256=` followed by the lowercase hex digest using a constant-time comparison. Reject stale timestamps and deduplicate by event ID.
+
+**Test webhook** sends a real test message using the draft settings without saving. Saved secrets stay on the server. Changing the URL or format requires a fresh authentication choice. Replacing credentials cancels pending messages. A request already in flight may finish.

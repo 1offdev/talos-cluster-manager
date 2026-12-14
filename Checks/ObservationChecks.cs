@@ -33,6 +33,20 @@ static class ObservationChecks
             Vmware.ParseCounters(json, [], DateTimeOffset.UtcNow).Length > 0 ||
             Vmware.ParseCounters(json.Replace("[3000]", "[-1]"), ids, DateTimeOffset.UtcNow).Single().Cpu != null)
             throw new Exception("Wrong VM, scale or missing counter accepted.");
+        foreach (var image in new[] { "Talos (v1.14.7)", "Talos Linux v1.14.7", "Talos v1.14.7" })
+        {
+            using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
+            {
+                metadata = new { name = "worker" },
+                status = new
+                {
+                    addresses = new[] { new { type = "InternalIP", address = "192.0.2.2" } },
+                    nodeInfo = new { osImage = image, kubeletVersion = "v1.37.0" }
+                }
+            }));
+            var machine = ObservationMonitor.Machine(document.RootElement, [new Node("worker", false, "vm-1", "192.0.2.2")]);
+            if (machine?.OperatingSystem != "Talos v1.14.7") throw new Exception("Missing Talos node version.");
+        }
         await EndToEnd(root);
         await AlertChecks.Run(root);
         Console.WriteLine("PASS observation coalescing, history retention, counter scope, services, etcd, workloads, logs and privacy");

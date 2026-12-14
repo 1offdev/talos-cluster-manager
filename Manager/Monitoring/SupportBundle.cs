@@ -45,7 +45,7 @@ internal static class SupportBundle
         var hours = await FleetHealth.Read(db, job.Id, ct);
         var alerts = await db.Database.SqlQuery<AlertCount>($"""
             SELECT Code, COUNT(*) AS Total, SUM(Resolved IS NULL) AS Open FROM Notifications
-            WHERE JobId={job.Id} GROUP BY Code
+            WHERE JobId={job.Id} AND Code NOT GLOB 'activity.*' GROUP BY Code
             """).ToListAsync(ct);
         var events = await db.AuditEvents.Where(e => e.JobId == job.Id)
             .GroupBy(e => e.Category).Select(g => new EventCount(g.Key, g.Count())).ToListAsync(ct);

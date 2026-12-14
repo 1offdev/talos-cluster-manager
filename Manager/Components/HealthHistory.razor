@@ -1,0 +1,133 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<section class="well stack health-history" aria-label="Health history">
+    <div class="row">
+        <h2>@Cluster.Name · Health history</h2>
+        <button type="button" @onclick="Close">Close</button>
+    </div>
+    <p>Last check @Clock(Hours.Max(h => h.Captured), "yyyy-MM-dd HH:mm:ss") UTC. Each check counts once, even when several conditions failed.</p>
+    @if (CurrentHour is { } hour)
+    {
+        <div class="check-report">
+            <div class="row">
+                <h3 tabindex="-1" @ref="title">Check details · @hour.Time.ToString("MMM d, HH:mm") UTC</h3>
+                @if (selected != null)
+                {
+                    <button type="button" class="text-link" @onclick="() => Select(null)">Return to latest</button>
+                }
+            </div>
+            @if (loading) { <p role="status">Loading check details…</p> }
+            else if (failed)
+            {
+                <p role="alert" class="warning">Details unavailable. <button type="button" @onclick="() => Load(hour)">Retry</button></p>
+            }
+            else
+            {
+                @foreach (var group in details.GroupBy(d => (d.Issue, d.Reason, d.Guidance)).OrderByDescending(g => g.Key.Issue))
+                {
+                    var count = group.Count();
+                    <article class="check-finding">
+                        <div>
+                            <strong class="@(group.Key.Issue ? "warning" : "")">@(group.Key.Issue ? "Issue" : "Unknown")</strong>
+                            <span>@Clock(group.First().Captured, "HH:mm:ss") UTC</span>
+                        </div>
+                        <div>
+                            <strong>@group.Key.Reason</strong>
+                            <p>@group.Key.Guidance</p>
+                            @if (count > 1)
+                            {
+                                <details>
+                                    <summary>@count checks with this result</summary>
+                                    <p>@string.Join(", ", group.Select(d => Clock(d.Captured, "HH:mm:ss"))) UTC</p>
+                                </details>
+                            }
+                        </div>
+                    </article>
+                }
+                @if (hour.Issues + hour.Unknown > details.Length)
+                {
+                    <p>Details unavailable for @(hour.Issues + hour.Unknown - details.Length) checks. Earlier versions saved hourly totals only. Review alerts or operator logs for this hour.</p>
+                }
+            }
+        </div>
+    }
+    <p>Expand a day and select an issue or unknown count to inspect that hour. Repeated checks may reflect one ongoing incident.</p>
+    @foreach (var day in Hours.GroupBy(x => x.Time.Date))
+    {
+        var issues = day.Sum(h => h.Issues);
+        <details @key="day.Key">
+            <summary>@day.Key.ToString("ddd, MMM d") · @day.Sum(h => h.Good) passed · @issues @(issues == 1 ? "issue" : "issues") · @day.Sum(h => h.Unknown) unknown</summary>
+            <div class="scroll" tabindex="0" role="region" aria-label="Hourly checks">
+                <table>
+                    <thead><tr><th scope="col">Hour (UTC)</th><th scope="col">Passed</th><th scope="col">Issues</th><th scope="col">Unknown</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in day)
+                        {
+                            <tr @key="row.Hour" class="@(row.Hour == CurrentHour?.Hour ? "current-hour" : null)">
+                                <th scope="row">@row.Time.ToString("HH:mm")</th>
+                                <td>@row.Good</td>
+                                @foreach (var (count, kind) in new[] { (row.Issues, "issues"), (row.Unknown, "unknown checks") })
+                                {
+                                    <td>
+                                        @if (count == 0) { <span>0</span> }
+                                        else
+                                        {
+                                            <button type="button" class="text-link" aria-label="@($"Inspect {count} {kind} at {row.Time:MMM d HH:mm} UTC")"
+                                                    @onclick="() => Select(row)">@count</button>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Job Cluster { get; set; } = null!;
+    [Parameter, EditorRequired] public HealthHour[] Hours { get; set; } = [];
+    [Parameter] public EventCallback Close { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private ElementReference title;
+    private long? selected;
+    private HealthHour? requested;
+    private HealthDetail[] details = [];
+    private bool loading, failed;
+    private int generation;
+    private HealthHour? CurrentHour => Hours.FirstOrDefault(h => h.Hour == selected)
+        ?? Hours.FirstOrDefault(h => h.Issues > 0) ?? Hours.FirstOrDefault(h => h.Unknown > 0);
+    private static string Clock(long stamp, string format) => DateTimeOffset.FromUnixTimeSeconds(stamp).UtcDateTime.ToString(format);
+
+    protected override Task OnParametersSetAsync() =>
+        CurrentHour is { } hour && (hour != requested || failed) ? Load(hour) : Task.CompletedTask;
+
+    private async Task Select(HealthHour? row)
+    {
+        selected = row?.Hour;
+        if (CurrentHour is { } hour) await Load(hour);
+        if (!stop.IsCancellationRequested) await title.FocusAsync();
+    }
+
+    private async Task Load(HealthHour hour)
+    {
+        var current = ++generation;
+        requested = hour;
+        loading = true;
+        failed = false;
+        details = [];
+        try
+        {
+            var result = await Service.HealthDetails(Cluster.Id, hour.Hour, stop.Token);
+            if (current == generation) details = result;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception) { if (current == generation) failed = true; }
+        finally { if (current == generation) loading = false; }
+    }
+
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

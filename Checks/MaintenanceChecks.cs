@@ -17,6 +17,16 @@ internal static class MaintenanceChecks
         job.Plan = job.Plan with { TalosVersion = "v1.14.7", KubernetesVersion = "1.37.0" };
         job.Secrets = vault.Seal("job-1", "sensitive-value");
         await db.SaveChangesAsync();
+        await FleetHealth.Initialize(db);
+        var hour = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 3600 * 3600;
+        var now = DateTime.UtcNow;
+        var observed = new ClusterObservation(now, new(now, "Ready", new() { ["demo-cp1"] = "Not ready" }, 1),
+            null, null, null, null, null, null, null, null, null);
+        await FleetHealth.Record(db, job, observed, hour, default);
+        await FleetHealth.Record(db, job, observed with
+        {
+            Readiness = new(now, "Ready", new() { ["demo-cp1"] = "Ready" }, 1)
+        }, hour + 1, default);
         await ManagerBackups.Initialize(db);
         var settings = new BackupSettings { Bucket = "example-backups", Access = "example", Secret = "synthetic" }.Prepare(new());
         await ManagerBackups.Save(db, vault, settings);

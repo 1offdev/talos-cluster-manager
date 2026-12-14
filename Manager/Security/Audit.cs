@@ -89,6 +89,7 @@ internal static class Audit
                 VALUES(unixepoch(),'admin','Monitoring','Updated alert settings · revision ' || NEW.Revision);
             END;
             """);
+        await ActivityNotifications.Initialize(db);
         await tx.CommitAsync();
     }
 

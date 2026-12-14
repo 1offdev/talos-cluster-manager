@@ -7,6 +7,7 @@ namespace Manager;
 
 public record IntegrationHealth(DateTime Checked, string State, string Detail)
 {
+    public string? Action { get; init; }
     public bool Stale => DateTime.UtcNow - Checked > TimeSpan.FromMinutes(2);
     public bool NeedsAttention => State is not ("Healthy" or "Suspended");
 }
@@ -237,6 +238,32 @@ internal static class IntegrationProbe
 
     private static string Short(string? revision) => revision?[..12] ?? "unknown";
 
+    // Only emit fixed advice. Controller messages can contain private repository URLs and credentials.
+    private static string Advice(JsonElement issue, string fallback)
+    {
+        var message = Text(issue, "message") ?? "";
+        bool Mentions(string fragment) => message.Contains(fragment, StringComparison.OrdinalIgnoreCase);
+        if (Text(issue, "reason") == "AuthenticationFailed" || Mentions("authentication failed") ||
+            Mentions("authentication required") || Mentions("unauthorized") || Mentions("permission denied (publickey)"))
+            return "Verify repository credentials and read access to the selected revision.";
+        if (Mentions("path not found") || Mentions("path does not exist") || Mentions("no such file or directory"))
+            return "Check the manifest path and file names at the selected Git revision.";
+        return Text(issue, "reason") switch
+        {
+            "BuildFailed" => "Validate the Kustomization and its referenced files at the selected revision.",
+            "HealthCheckFailed" => "Inspect the workload rollout and failing health checks.",
+            "GitOperationFailed" => "Check repository reachability, read access and the selected branch.",
+            _ => fallback
+        };
+    }
+
+    private static string FluxFailure(JsonElement resource, string fallback)
+    {
+        var conditions = Field(resource, "status", "conditions");
+        // Called only after Condition has verified that Ready is false for this generation.
+        return Advice(conditions.EnumerateArray().First(c => Text(c, "type") == "Ready"), fallback);
+    }
+
     private static IntegrationHealth Flux(DateTime now, JsonElement source, JsonElement sync)
     {
         var available = Revision(Text(source, "status", "artifact", "revision"));
@@ -250,7 +277,41 @@ internal static class IntegrationProbe
             !Current(source) || !Current(sync) ? "Reconciling" :
             fetched != "ready" || reconciled != "ready" || available == null || applied == null ? "Unknown" :
             available != applied ? "Out of sync" : "Healthy";
-        return new(now, state, $"Source {fetched} · {Short(available)} · Kustomization {reconciled} · applied {Short(applied)}");
+        return new(now, state, $"Source {fetched} · {Short(available)} · Kustomization {reconciled} · applied {Short(applied)}")
+        {
+            Action = state switch
+            {
+                "Healthy" => null,
+                "Suspended" => "Review the GitRepository and Kustomization suspension flags before resuming reconciliation.",
+                "Out of sync" => "Compare source and applied commits, then check pending Kustomization reconciliation.",
+                "Reconciling" => "Wait for Flux to observe the latest resource generation.",
+                "Degraded" when fetched == "failed" => FluxFailure(source, "Inspect GitRepository readiness and source access."),
+                "Degraded" => FluxFailure(sync, "Inspect Kustomization readiness and apply permissions."),
+                _ => "Check Flux controller readiness and the reported Git revisions."
+            }
+        };
+    }
+
+    private static string? ArgoAdvice(JsonElement app, string state, bool enabled)
+    {
+        if (state == "Healthy") return null;
+        if (state == "Stale") return "Check the application controller and refresh the Application comparison.";
+        var conditions = Field(app, "status", "conditions");
+        if (conditions.ValueKind == JsonValueKind.Array)
+            foreach (var condition in conditions.EnumerateArray())
+                if (Text(condition, "type") is "ComparisonError" or "InvalidSpecError" or "SyncError")
+                    return Advice(condition, "Verify the Application source, manifest path and project permissions.");
+        var operation = Field(app, "status", "operationState");
+        if (Text(operation, "phase") is "Failed" or "Error")
+            return Advice(operation, "Review the failed sync operation and destination permissions.");
+        return state switch
+        {
+            "Out of sync" when enabled => "Review the resource diff and check for blocked automatic sync.",
+            "Out of sync" => "Review the resource diff before a manual sync. Automatic sync is off.",
+            "Suspended" => "Inspect suspended resources before resuming their rollout.",
+            "Unknown" => "Check Application comparison status and the selected revision.",
+            _ => "Inspect workload health and rollout events in the destination namespace."
+        };
     }
 
     private static IntegrationHealth Argo(DateTime now, JsonElement app)
@@ -277,6 +338,9 @@ internal static class IntegrationProbe
         DateTime? at = timestamp.ValueKind == JsonValueKind.String && timestamp.TryGetDateTimeOffset(out var time) ? time.UtcDateTime : null;
         var state = at == null || at < now.AddMinutes(-10) || at > now.AddMinutes(1) ? "Stale" :
             sync != "Synced" ? sync : health != "Healthy" ? health : compared == null ? "Unknown" : "Healthy";
-        return new(now, state, $"{sync} · {health} · compared {Short(compared)} · auto-sync {(enabled ? "on" : "off")} · reconciled {at?.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "unknown"}");
+        return new(now, state, $"{sync} · {health} · compared {Short(compared)} · auto-sync {(enabled ? "on" : "off")} · reconciled {at?.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "unknown"}")
+        {
+            Action = ArgoAdvice(app, state, enabled)
+        };
     }
 }

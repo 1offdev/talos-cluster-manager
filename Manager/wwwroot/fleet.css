@@ -133,3 +133,20 @@
     .fleet-tools .select, .fleet-search { flex: 1 1 100%; }
     .fleet-tools :is(input, select) { font-size: 1rem; }
 }
+
+.health-history { background: var(--canvas); gap: 1rem; }
+.check-report { background: var(--quiet); padding: 1rem; border-radius: var(--round); }
+.check-report > .row { padding-bottom: .5rem; }
+.check-finding { display: grid; grid-template-columns: 9rem 1fr; padding-block: .875rem; border-top: 1px solid var(--line); gap: 1rem; }
+.check-finding > div:first-child { display: flex; flex-direction: column; color: var(--muted); }
+.check-finding details { padding: 0; border: none; }
+.check-finding summary { color: var(--link); padding-bottom: 0; }
+.check-finding details p { margin-block: .5rem 0; }
+.health-history .current-hour { background: var(--selected); }
+.health-history th, .health-history td { padding: .625rem; }
+.health-history button.text-link { text-decoration: underline; min-width: 2rem; }
+@container fleet (width < 40rem) {
+    .health-history { padding: .875rem; }
+    .check-finding { grid-template-columns: 1fr; gap: .25rem; }
+    .check-finding > div:first-child { flex-direction: row; gap: .5rem; }
+}

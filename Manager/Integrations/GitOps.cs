@@ -60,15 +60,41 @@ internal static class GitOps
             }
             await Create(new { apiVersion = "v1", kind = "Secret", metadata = new { name = secret, @namespace = ns, labels }, stringData = data });
         }
-        var metadata = new { name, @namespace = ns };
+        var resources = Resources(name, app, source, privateRepo);
+        await Create(resources[0]);
         if (flux)
         {
-            var spec = new Dictionary<string, object> { ["url"] = source.Url, ["interval"] = "1m", ["ref"] = new { branch = source.Branch } };
-            if (privateRepo) spec["secretRef"] = new { name = secret };
-            await Create(new { apiVersion = "source.toolkit.fluxcd.io/v1", kind = "GitRepository", metadata, spec });
             await Run(["wait", "-n", ns, "--for=condition=Ready", "gitrepositories.source.toolkit.fluxcd.io/" + name, "--timeout=240s"],
                 "Flux could not confirm the Git source. Check repository access, branch, DNS and TLS.");
-            await Create(new
+            await Create(resources[1]);
+            await Run(["wait", "-n", ns, "--for=condition=Ready", "kustomizations.kustomize.toolkit.fluxcd.io/" + name, "--timeout=240s"],
+                "Flux has not confirmed reconciliation. Inspect the Kustomization and workload health.");
+        }
+        else
+        {
+            await Run(["wait", "-n", ns, "--for=jsonpath={.status.sync.status}=Synced", "applications.argoproj.io/" + name, "--timeout=240s"],
+                "Argo CD has not confirmed sync. Inspect the Application and repository credentials.");
+        }
+    }
+
+    // Only non-secret resources enter the preview, using the same builder as the worker.
+    internal static string Preview(Job job, AddOn app, GitSource source)
+    {
+        Validate(job, app, source);
+        var items = Resources(job.Name + "-bootstrap", app, source, source.Token != "");
+        return JsonSerializer.Serialize(new { apiVersion = "v1", kind = "List", items }, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    private static object[] Resources(string name, AddOn app, GitSource source, bool privateRepo)
+    {
+        var metadata = new { name, @namespace = app.Namespace };
+        if (app.Id == "flux-sync")
+        {
+            var secret = name + "-git";
+            var spec = new Dictionary<string, object> { ["url"] = source.Url, ["interval"] = "1m", ["ref"] = new { branch = source.Branch } };
+            if (privateRepo) spec["secretRef"] = new { name = secret };
+            var repository = new { apiVersion = "source.toolkit.fluxcd.io/v1", kind = "GitRepository", metadata, spec };
+            var kustomization = new
             {
                 apiVersion = "kustomize.toolkit.fluxcd.io/v1",
                 kind = "Kustomization",
@@ -82,13 +108,12 @@ internal static class GitOps
                     wait = true,
                     sourceRef = new { kind = "GitRepository", name }
                 }
-            });
-            await Run(["wait", "-n", ns, "--for=condition=Ready", "kustomizations.kustomize.toolkit.fluxcd.io/" + name, "--timeout=240s"],
-                "Flux has not confirmed reconciliation. Inspect the Kustomization and workload health.");
+            };
+            return [repository, kustomization];
         }
         else
         {
-            await Create(new
+            var application = new
             {
                 apiVersion = "argoproj.io/v1alpha1",
                 kind = "Application",
@@ -100,9 +125,8 @@ internal static class GitOps
                     source = new { repoURL = source.Url, targetRevision = source.Branch, path = source.Directory },
                     syncPolicy = new { automated = new { prune = false, selfHeal = false } }
                 }
-            });
-            await Run(["wait", "-n", ns, "--for=jsonpath={.status.sync.status}=Synced", "applications.argoproj.io/" + name, "--timeout=240s"],
-                "Argo CD has not confirmed sync. Inspect the Application and repository credentials.");
+            };
+            return [application];
         }
     }
 }

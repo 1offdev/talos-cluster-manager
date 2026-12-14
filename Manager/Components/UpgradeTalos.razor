@@ -1,7 +1,7 @@
 @inject ConsoleService Service
 @implements IDisposable
 
-<section class="well stack">
+<section class="stack">
     <div class="row">
         <h2>Talos OS</h2>
         @if (Job.Status == "Complete" && Job.Plan.TalosVersion == TalosEngine.Version && (review == null || Match))
@@ -9,6 +9,7 @@
             <span class="badge" data-status="Ready">✓ Up to date</span>
         }
     </div>
+    <p>Talos is the operating system on each VM. Checking versions reads the running nodes without starting an upgrade. Talos patches leave the Kubernetes version unchanged.</p>
     @if (Job.Plan.Upgrade is { } state)
     {
         var total = state.Rollback?.Source.Nodes.Length ?? Job.Nodes.Length;
@@ -21,7 +22,7 @@
     }
     @if (Job.Status is "Upgrade queued" or "Upgrading" or "Rollback queued" or "Rolling back")
     {
-        <p>Closing this tab leaves the operation running. Stopping prevents further commands. A node may remain cordoned or reboot.</p>
+        <p>Closing this tab leaves the operation running. Stopping prevents further commands. A node may still reboot or stay cordoned, which prevents Kubernetes from scheduling new pods on it.</p>
         @if (Job.Allows(ClusterAction.Cancel))
         {
             <div><button type="button" disabled="@busy" @onclick="Stop">@(RollingBack ? "Stop rollback" : "Stop upgrade")</button></div>
@@ -43,11 +44,11 @@
         }
         else if (!RollingBack)
         {
-            <p>Target @Target · Kubernetes stays at @Job.Plan.KubernetesVersion.</p>
+            <p>Target @Target · Kubernetes @Job.Plan.KubernetesVersion.</p>
         }
         @if (Candidate is { } candidate)
         {
-            <p>Previous installation · @candidate.Source.From. Check the running versions and boot IDs to review rollback.</p>
+            <p>Previous installation · @candidate.Source.From. Check versions to review rollback. The manager uses boot IDs to detect whether a VM has restarted since the upgrade.</p>
         }
         <div><button type="button" disabled="@busy" @onclick="Check">@(checking ? "Checking nodes…" : "Check Talos versions")</button></div>
         @if (review != null)
@@ -72,7 +73,12 @@
             }
             else if (!RollingBack && Target != null && !confirmRollback && Job.Allows(ClusterAction.Upgrade))
             {
-                <p>Each VM drains and reboots individually. Talos, etcd and Kubernetes must be healthy before continuing. Check spare capacity, disruption budgets and storage quorum. Single replicas may go offline.</p>
+                <p>The manager drains one VM at a time, asking Kubernetes to evict its pods before rebooting. Make sure other nodes have room for those pods. A workload with one replica can go offline.</p>
+                <details>
+                    <summary>What to check before a reboot</summary>
+                    <p>Pod disruption budgets limit how many replicas can go offline. If a budget blocks eviction, restore healthy replicas before retrying. Check that your storage can also tolerate losing a node.</p>
+                    <p>etcd stores Kubernetes cluster state. Back it up separately from application data on persistent volumes. Verify both backups before continuing.</p>
+                </details>
                 <WindowPicker @ref="window" />
                 <label><input id="upgrade-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
                 <div>

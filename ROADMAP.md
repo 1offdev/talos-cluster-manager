@@ -24,6 +24,15 @@ This checklist tracks source changes separately from lab validation. A checked i
 - [x] [Integration monitoring](INTEGRATIONS.md), Flux and Argo CD sync observations, Slack and Teams webhook payloads
 - [x] Optional vSphere StorageClass and Envoy HTTPS listener with explicit prerequisites
 
+## Preview 4
+
+- [x] Direct deployment task navigation and contextual guidance for nine maintenance operations
+- [x] GitOps fleet view, controller status, CLI checks and credential-free resource previews
+- [x] Failed and unknown health check details with timestamps, suggested checks and live node versions
+- [x] Authenticated webhooks, test delivery and separate [activity notifications](ACTIVITY.md)
+- [x] Optional signing region for custom S3 endpoints
+- [x] Software updates links directly to matched upstream GitHub releases
+
 ## Lab validation
 
 Use a disposable cluster with approved addresses, tested backups and permission to make changes. Start with [the lab checklist](LAB-CHECKS.md).

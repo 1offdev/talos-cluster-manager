@@ -6,6 +6,7 @@ internal sealed record AlertMessage(string Id, string Cluster, string Rule, stri
 {
     private string Description => Rule switch
     {
+        "test" => "Test notification from Talos Cluster Manager",
         "api" => "Kubernetes API unavailable or unready",
         "nodes" => "Expected nodes missing or unready",
         "etcd" => "etcd status unavailable or members disagree",
@@ -17,7 +18,7 @@ internal sealed record AlertMessage(string Id, string Cluster, string Rule, stri
         "memory" => "Memory threshold reached",
         "integrations" => "Integration health or GitOps sync needs attention",
         "monitor" => "Monitoring sample unavailable",
-        _ => "Cluster notification"
+        _ => ActivityNotifications.Description(Rule) ?? "Cluster notification"
     };
 
     internal JsonContent Content(string format)

@@ -101,9 +101,11 @@ public sealed partial class ObservationMonitor
         var pressure = Elements(status, "conditions").Where(c => Identifier(c, "status") == "True")
             .Select(c => Identifier(c, "type")).Where(t => t is "DiskPressure" or "MemoryPressure" or "PIDPressure" or "NetworkUnavailable").ToArray();
         var os = Field(info, "osImage").ToString();
+        // Talos nodes may report the version in parentheses, e.g. Talos (v1.14.7).
+        var talos = Regex.Match(os, @"\ATalos(?: Linux)? (?:\((?<version>v?[0-9.]+)\)|(?<version>v?[0-9.]+))\z");
         return new(matches[0].Name, Identifier(meta, "name"), Identifier(labels, "topology.kubernetes.io/zone"),
             Identifier(labels, "topology.kubernetes.io/region"), Identifier(info, "kubeletVersion"),
-            Regex.IsMatch(os, @"\ATalos(?: Linux)? v?[0-9.]+\z") ? os : Identifier(info, "operatingSystem"),
+            talos.Success ? "Talos " + talos.Groups["version"].Value : Identifier(info, "operatingSystem"),
             Identifier(info, "architecture"), Field(Field(item, "spec"), "unschedulable").ValueKind == JsonValueKind.True, pressure);
     }
 }

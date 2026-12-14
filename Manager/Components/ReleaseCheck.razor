@@ -12,7 +12,7 @@
         }
     </div>
     @if (error) { <p role="alert" class="error">Unable to check releases. Verify your session and try again.</p> }
-    @if (Catalog.Latest is { } snapshot && ReleaseSource.Sources.Any(s => snapshot.Versions.GetValueOrDefault(s.Id) == null))
+    @if (Catalog.Latest is { } snapshot && ReleaseSource.Sources.Any(s => snapshot.Releases.GetValueOrDefault(s.Id) == null))
     {
         <p class="warning">Some versions could not be determined. Check api.github.com access and rate limits. A project may have no matching recent release.</p>
     }
@@ -22,9 +22,10 @@
             <tbody>
                 @foreach (var source in ReleaseSource.Sources)
                 {
-                    var version = Catalog.Latest?.Versions.GetValueOrDefault(source.Id);
+                    var release = Catalog.Latest?.Releases.GetValueOrDefault(source.Id);
+                    var version = release?.Version;
                     <tr @key="source.Id">
-                        <td><a href="@source.Page" target="_blank" rel="noopener noreferrer">@source.Label</a></td>
+                        <td><a href="@(release?.Page ?? source.Page)" target="_blank" rel="noopener noreferrer">@source.Label</a></td>
                         <td>@(source.Current ?? "Source build")</td>
                         <td>@(version ?? "—")</td>
                         <td>@(Catalog.Latest == null ? "Unchecked" : ReleaseSource.Compare(source.Current, version))</td>
@@ -33,7 +34,7 @@
             </tbody>
         </table>
     </div>
-    <p>Upstream releases may require compatibility testing. This comparison leaves the manager, installed controllers and approved versions unchanged. Check cluster deployment details for installed versions.</p>
+    <p>Select a product to review its matched release. F5 links to the chart directory. Upstream releases may require compatibility testing. This comparison leaves the manager, installed controllers and approved versions unchanged. Check cluster deployment details for installed versions.</p>
 </div>
 
 @code {

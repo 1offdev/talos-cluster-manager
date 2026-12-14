@@ -16,11 +16,25 @@ internal static class OperationsChecks
               {"tag_name":"v1.0.0-rc1","prerelease":true,"draft":false}
             ]
             """);
-        if (ReleaseSource.Sources.Single(x => x.Id == "manager").Select(releases.RootElement) != "0.2.0-preview.10" ||
-            ReleaseSource.Sources.Single(x => x.Id == "flux").Select(releases.RootElement) != "0.1.0" ||
+        if (ReleaseSource.Sources.Single(x => x.Id == "manager").Select(releases.RootElement)?.Version != "0.2.0-preview.10" ||
+            ReleaseSource.Sources.Single(x => x.Id == "flux").Select(releases.RootElement)?.Version != "0.1.0" ||
             ReleaseSource.Compare("0.2.0-preview.10", "0.2.0") != "Newer release" ||
             ReleaseSource.Compare(null, "0.1.0") != "Source build" || ReleaseSource.Compare("0.1.0", null) != "Unavailable")
             throw new Exception("Incorrect upstream release selection");
+        using var charts = JsonDocument.Parse("""
+            [
+              {"tag_name":"argo-workflows-99.0.0","prerelease":false,"draft":false},
+              {"tag_name":"argo-cd-10.20.12","prerelease":false,"draft":false,"html_url":"https://github.com/argoproj/argo-helm/releases/tag/argo-cd-10.20.12"},
+              {"tag_name":"argo-cd-10.20.9","prerelease":false,"draft":false},
+              {"tag_name":"argo-cd-11.0.0","prerelease":true,"draft":false},
+              {"tag_name":"v2.0.0","prerelease":false,"draft":false,"html_url":"https://example.invalid/other"}
+            ]
+            """);
+        var argo = ReleaseSource.Sources.Single(x => x.Id == "argo").Select(charts.RootElement);
+        var flux = ReleaseSource.Sources.Single(x => x.Id == "flux").Select(charts.RootElement);
+        if (argo != new UpstreamRelease("10.20.12", "https://github.com/argoproj/argo-helm/releases/tag/argo-cd-10.20.12") ||
+            flux?.Page != "https://github.com/fluxcd/flux2/releases/tag/v2.0.0")
+            throw new Exception("Release links must follow the winning tag in the configured project.");
         var options = new DbContextOptionsBuilder<Store>().UseSqlite($"Data Source={root}/operations.db").Options;
         await using var db = new Store(options);
         await db.Database.EnsureCreatedAsync();
@@ -83,6 +97,7 @@ internal static class OperationsChecks
         var history = await FleetHealth.Read(db, job.Id, default);
         if (FleetReview.For(job, history) is not { Good: 1, Issues: 1, Unknown: 1, TalosTarget: "v1.14.8", KubernetesTarget: "1.37.1" })
             throw new Exception("Health counts or upgrade path incorrect");
+        await CheckDetails(db, job, sample, stamp);
         var data = await SupportBundle.Build(db, job, default);
         using var zip = new ZipArchive(new MemoryStream(data));
         if (zip.Entries.Count != 4) throw new Exception("Missing diagnostics");
@@ -95,5 +110,85 @@ internal static class OperationsChecks
                 throw new Exception("Sensitive data in diagnostics");
         }
         Console.WriteLine("PASS audit migration, rollback, attribution, search, version drift, hourly sample counts and diagnostic ZIP redaction");
+    }
+
+    private static async Task CheckDetails(Store db, Job job, ClusterObservation sample, long hour)
+    {
+        Task<HealthDetail[]> Read() => FleetHealth.Details(db, job.Id, hour, default);
+        var node = job.Nodes.Single();
+        var now = sample.Checked;
+        var initial = await Read();
+        if (initial is not [{ Issue: true }, { Issue: false }] || initial[0].Captured != hour + 2 ||
+            !initial[0].Reason.Contains("API unavailable") || !initial[0].Guidance.Contains("6443") ||
+            !initial[1].Reason.Contains("No cluster observation"))
+            throw new Exception("Duplicate sample or missing API detail.");
+
+        // Older installations have counts without any per-check evidence.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO HealthHours(JobId,Hour,Captured,Good,Issues,Unknown,Versions)
+            VALUES({job.Id},{hour - 3600},{hour - 3600},0,1,2,'Unknown')
+            """);
+        await FleetHealth.Initialize(db);
+        if ((await FleetHealth.Details(db, job.Id, hour - 3600, default)).Length != 0 ||
+            (await FleetHealth.Details(db, job.Id + 1, hour, default)).Length != 0 ||
+            (await FleetHealth.Details(db, job.Id, hour + 1, default)).Length != 0)
+            throw new Exception("Health details crossed an hour, job or historical evidence boundary.");
+
+        var problem = sample with
+        {
+            Readiness = new(now, "Not ready", new() { [node.Name] = "Role changed" }, 2),
+            Etcd = new([new(node.Name, "1", "sensitive-value", 5, 1, 5, false, true)], 1)
+        };
+        await FleetHealth.Record(db, job, problem, hour + 3, default);
+        await FleetHealth.Record(db, job, null, hour + 3, default);
+        await FleetHealth.Record(db, job, null, hour + 1, default);
+        await FleetHealth.Record(db, job, sample with { Etcd = null }, hour + 4, default);
+        await FleetHealth.Record(db, job, sample with { Checked = now.AddMinutes(-2) }, hour + 5, default);
+        await FleetHealth.Record(db, job, sample with
+        {
+            Readiness = new(now, "sensitive-value", new() { [node.Name] = "sensitive-value", ["unexpected-secret"] = "Ready" }, 1)
+        }, hour + 6, default);
+        var details = await Read();
+        if (details.Length != 6 || details.Any(d => d.Guidance.Length == 0 || d.ToString().Contains("sensitive-value") ||
+            d.ToString().Contains("unexpected-secret") || d.ToString().Contains("192.0.2.")) ||
+            !details[1].Reason.Contains("stale") || details[1].Issue ||
+            !details[2].Reason.Contains("etcd status unavailable") || details[2].Issue ||
+            !details[3].Issue || !details[3].Reason.Contains(node.Name + " · role changed") ||
+            !details[3].Reason.Contains("etcd reported an error") || !details[3].Reason.Contains("API not ready") ||
+            !details[3].Guidance.Contains("50000") || !details[3].Guidance.Contains("kubectl"))
+            throw new Exception("Combined health detail, freshness or sanitized guidance was incorrect.");
+
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER RejectDetail BEFORE INSERT ON HealthDetails
+            BEGIN SELECT RAISE(ABORT, 'test rollback'); END;
+            """);
+        try
+        {
+            await FleetHealth.Record(db, job, problem, hour + 7, default);
+            throw new Exception("Health detail failure was ignored.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode == 19) { }
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectDetail");
+        await using (var tx = await db.Database.BeginTransactionAsync())
+        {
+            await FleetHealth.Record(db, job, problem, hour + 7, default);
+            await tx.RollbackAsync();
+        }
+        var current = (await FleetHealth.Read(db, job.Id, default)).Single(x => x.Hour == hour);
+        if (current.Captured != hour + 6 || current.Issues + current.Unknown != details.Length ||
+            !(await Read()).SequenceEqual(details))
+            throw new Exception("Counts and health details diverged after rollback.");
+
+        var expired = hour - 168 * 3600;
+        await FleetHealth.Record(db, job, problem, expired, default);
+        if ((await FleetHealth.Details(db, job.Id, expired, default)).Length != 0)
+            throw new Exception("Expired detail returned before cleanup.");
+        await Alerts.Clean(db, default);
+        if (await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS Value FROM HealthDetails WHERE Captured={expired}
+            UNION ALL SELECT 1 FROM HealthHours WHERE Hour={expired}
+            """).AnyAsync() || !(await Read()).SequenceEqual(details))
+            throw new Exception("Incorrect health evidence retention.");
+        Console.WriteLine("PASS health detail isolation, multiple reasons, redaction, duplicate protection, atomic rollback and retention");
     }
 }

@@ -258,3 +258,35 @@
 @media (max-width: 23rem) {
     .masthead .brand span { display: none; }
 }
+
+.webhook-settings, .webhook-fields {
+    display: grid;
+    gap: 1rem;
+}
+.webhook-settings { border-top: 1px solid var(--line); padding-top: 1.25rem; }
+.webhook-settings p { margin: 0; }
+.webhook-settings .select + p { margin-top: .5rem; }
+.webhook-fields:empty { display: none; }
+.webhook-header {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: .75rem;
+    align-items: end;
+}
+.webhook-settings .pair label + input { margin-top: .375rem; }
+.webhook-settings h2 + p { margin-top: 0; }
+.webhook-settings label > input:not([type=checkbox]) { margin-top: .375rem; }
+.webhook-test {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    border-top: 1px solid var(--line);
+    padding-top: 1rem;
+}
+.webhook-test p { flex: 1 1 20rem; }
+@container workspace (max-width: 42rem) {
+    .alerts fieldset .pair, .webhook-header { grid-template-columns: 1fr; gap: .75rem; }
+    .webhook-header button { justify-self: start; }
+    .webhook-header + .webhook-header { border-top: 1px solid var(--line); padding-top: 1rem; }
+}

@@ -52,6 +52,27 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     find("#password").send_keys((root / "test-password").read_text(), Keys.ENTER)
     find(".ops")
     inspect("details")
+    for task, selector in [("Virtual machines", ".ops-machines"), ("Health", ".ops-health"),
+                           ("Configuration", ".ops-group fieldset"), ("Integrations", ".ops-group h2"),
+                           ("Diagnostics", "#deployment-tools"), ("Activity", "#deployment-activity"),
+                           ("Teardown", ".ops-teardown"), ("Maintenance", "#maintenance-title")]:
+        button = browser.find_element("xpath", f"//nav[@class='ops-nav']/button[normalize-space()='{task}']")
+        button.send_keys(Keys.ENTER)
+        find(selector)
+        WebDriverWait(browser, 5).until(lambda d: button.get_attribute("aria-pressed") == "true")
+        inspect("details-" + task.split()[0])
+    browser.set_window_size(390, 844)
+    Select(find("#appearance")).select_by_value("dark")
+    picker = Select(find(".ops-nav select"))
+    assert picker.first_selected_option.text == "Maintenance"
+    inspect("maintenance-small")
+    picker.select_by_visible_text("Talos OS")
+    find(".ops-group .row h2")
+    inspect("talos-small")
+    picker.select_by_visible_text("Overview")
+    find(".readiness")
+    Select(find("#appearance")).select_by_value("light")
+    browser.set_window_size(1340, 900)
     for view in ["Review", "Recovery", "Vips", "Connection"]:
         browser.get(base + "/?view=" + view)
         find(f'main[data-view="{view}"] h1')

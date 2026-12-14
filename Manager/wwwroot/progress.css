@@ -28,34 +28,18 @@
 .ops-placement dd, .ops-facts dd { color: var(--muted); margin-top: .125rem; }
 .ops-nav {
     display: flex;
-    overflow: auto;
-    align-items: center;
-    gap: 1.25rem;
+    flex-wrap: wrap;
+    gap: .25rem;
+    padding-bottom: .625rem;
     border-bottom: 1px solid var(--divider);
-    background: var(--canvas);
-    margin-block: -.625rem;
-    z-index: 2;
+    margin-block: -.5rem;
 }
-.ops-nav a {
-    flex: none;
-    display: flex;
-    align-items: center;
-    min-height: 3rem;
-    text-decoration: none;
-    font-weight: 550;
-    color: var(--muted);
-    border-bottom: 2px solid transparent;
-}
-.ops-nav a:focus-visible { outline-offset: -2px; }
-.ops-nav a:hover, .ops-nav a:focus-visible,
-.ops:has(#deployment-overview:target) a[href="#deployment-overview"],
-.ops:has(#deployment-machines:target) a[href="#deployment-machines"],
-.ops:has(#deployment-health:target) a[href="#deployment-health"],
-.ops:has(#deployment-actions:target) a[href="#deployment-actions"],
-.ops:has(#deployment-tools:target) a[href="#deployment-tools"],
-.ops:has(#deployment-activity:target) a[href="#deployment-activity"] {
-    color: var(--link);
-    border-bottom-color: currentColor;
+.ops-nav button { background: transparent; border-color: transparent; padding-inline: .6rem; }
+.ops-nav button[aria-pressed="true"] { background: var(--selected); color: var(--link); font-weight: 600; }
+.ops-nav label, .ops-overview:empty { display: none; }
+@container deployment (max-width: 42rem) {
+    .ops-nav button { display: none; }
+    .ops-nav label { display: block; width: 100%; }
 }
 .ops-overview { display: grid; gap: 1rem; }
 .ops .readiness {
@@ -80,7 +64,7 @@
 }
 .ops-group > details > summary:hover, .ops-overview > details > summary:hover { text-decoration: underline; }
 .ops-group details .stack > p { margin-block: 0; }
-.ops-group > section { margin-top: 1.25rem; padding: var(--ops-pad); }
+.ops-group > section.well { padding: var(--ops-pad); }
 .ops-group h2, .ops-machines h2, .ops-health h2, #deployment-activity h2 {
     display: flex;
     align-items: center;
@@ -106,7 +90,6 @@
 .ops-teardown > h2 { color: var(--danger); }
 .ops-teardown ul, .ops-group ul { padding-inline-start: 1.25rem; }
 @container deployment (min-width: 43rem) {
-    .ops-nav { position: sticky; top: var(--header-height, 3.5rem); }
     .ops > [id], .ops :is(input, button, select, textarea, summary, a) { scroll-margin-block-start: 4rem; }
     .ops-facts, .ops .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .ops-facts > div + div { border-left: 1px solid var(--divider); padding-left: 1rem; }

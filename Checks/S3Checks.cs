@@ -12,6 +12,7 @@ internal sealed class S3Checks : ITools
         {
             Bucket = "example-backups",
             Endpoint = $"https://127.0.0.1:{port}",
+            Region = "",
             PathStyle = true,
             Access = "testing",
             Secret = "test-only",

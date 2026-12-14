@@ -1,6 +1,22 @@
 # Talos Cluster Manager · 14 December 2026
 
-## v0.1.0-preview.3
+## v0.1.0-preview.4
+
+Deployment details now opens one task at a time. Use the section buttons on desktop or the section picker on a phone. Maintenance explains all nine operations, their risks and follow-up checks. Paused work opens on the relevant task where permitted.
+
+- **Infrastructure → GitOps** shows Flux and Argo CD controller and sync records. Review the Kubernetes resource list without repository credentials and use the CLI checks for independent inspection.
+- **Fleet health** shows live per-node versions and seven days of sanitized failed and unknown check details. Older totals cannot be explained retroactively.
+- **Alerts → Configure alerts** supports optional authentication, explicit test delivery and seven opt-in [activity categories](ACTIVITY.md). Changing a destination or its credentials cancels pending deliveries.
+- Custom S3 endpoints default to `us-east-1` for signing when the region is blank. AWS requires an explicit region.
+- Software updates opens the matching upstream release. Verified the Argo CD 10.20.12 link in Chromium and confirmed HTTP 200 on GitHub.
+
+### Preview 4 verification
+
+Locked restore and Release build passed with zero warnings or errors. All 46 isolated checks passed, including webhook signing, loopback mutual TLS, recovery, redaction and health detail retention. Chromium exercised setup through teardown, recovery, all nine operation guides, machine configuration, access controls, Fleet health, GitOps review and webhook settings. Axe-core reported no violations under the sampled WCAG 2.0 and 2.1 A/AA tags across 33 desktop and mobile states. Manual assistive technology review remains outstanding.
+
+Linux development and published builds served all 17 referenced asset URLs and established interactive Blazor sessions. Local Nginx and Traefik checks passed. Litestream passed recovery checks with a local HTTPS S3 emulator. Compose validation and a local ARM64 image build passed. All test hosts were stopped. No external notifications were sent. The live validation limits below still apply.
+
+## Published baseline · v0.1.0-preview.3
 
 The [roadmap](ROADMAP.md) separates implemented work from [lab checks](LAB-CHECKS.md) and later enterprise validation.
 

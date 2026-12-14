@@ -1,8 +1,11 @@
 @inject ConsoleService Service
 @implements IDisposable
 
-<details class="well" open="@(Pending != null)">
-    <summary>Cluster maintenance · Kubernetes @Job.Plan.KubernetesVersion</summary>
+<section class="stack" aria-labelledby="maintenance-title">
+    <div class="row">
+        <h2 id="maintenance-title">Cluster maintenance</h2>
+        <p>Kubernetes @Job.Plan.KubernetesVersion</p>
+    </div>
     <div class="stack">
         @if (Job.Status == "Complete" && Job.History.Any(line => line.EndsWith(Job.Step)) && Job.Step != "Cluster ready")
         {
@@ -24,64 +27,47 @@
         {
             @if (Pending == null)
             {
-                <label>Operation
-                    <select @bind="action" @bind:after="Reset" disabled="@busy">
-                        @foreach (var choice in Enum.GetValues<MaintenanceAction>().Where(Allowed))
-                        {
-                            <option value="@choice">@(Label(choice))</option>
-                        }
-                    </select>
-                </label>
-                @if (!Upgrade && !Adding && !Rotation)
-                {
-                    <label>Virtual machine
-                        <select @bind="vm" @bind:after="Reset" disabled="@busy">
-                            <option value="">Select a node</option>
-                            @foreach (var node in Job.Nodes.Where(n => !Retiring || !n.Control && Job.Plan.Group(n)?.SeparateHosts != true))
+                <div class="pair">
+                    <label>Operation
+                        <select @bind="action" @bind:after="Reset" disabled="@busy">
+                            @foreach (var choice in Enum.GetValues<MaintenanceAction>().Where(Allowed))
                             {
-                                <option value="@node.Name">@node.Name · @(node.Control ? "control plane" : "worker")</option>
+                                <option value="@choice">@(Label(choice))</option>
                             }
                         </select>
                     </label>
-                }
+                    @if (!Upgrade && !Adding && !Rotation)
+                    {
+                        <label>Virtual machine
+                            <select @bind="vm" @bind:after="Reset" disabled="@busy">
+                                <option value="">Select a node</option>
+                                @foreach (var node in Job.Nodes.Where(n => !Retiring || !n.Control && Job.Plan.Group(n)?.SeparateHosts != true))
+                                {
+                                    <option value="@node.Name">@node.Name · @(node.Control ? "control plane" : "worker")</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                </div>
             }
-            @if (Rotation)
-            {
-                <p>Generate and verify a new talosconfig and kubeconfig using the saved cluster secrets. Download both again after completion. Previous certificates remain valid until expiry.</p>
-            }
-            else if (Adding)
-            {
-                <p>Add one default worker with @Job.Plan.WorkerCpu vCPU, @Job.Plan.WorkerRam GiB memory and @Job.Plan.Disk GiB disk. DHCP and sufficient capacity are required.</p>
-            }
-            else if (Retiring)
-            {
-                <p class="warning">Permanently deletes the selected worker VM, its disk and its Kubernetes node. Migrate local data first. Control planes and groups with host separation are excluded.</p>
-                @if (action == MaintenanceAction.ReplaceWorker)
+            var guide = Guidance(action);
+            <div class="well" aria-live="polite" aria-atomic="true">
+                <p><strong>When to use it</strong> · @guide.Purpose</p>
+                <p class="@(Retiring ? "warning" : null)"><strong>What to watch for</strong> · @guide.Risk</p>
+                @if (Job.Plan.ControlCount == 1 && (Upgrade || action == MaintenanceAction.Reboot && Job.Nodes.Any(n => n.Name == vm && n.Control)))
                 {
-                    <p>A new VM of the same size and group must join before removal. Node-specific changes are lost. Failed workers must be powered off in vCenter with regular workloads cleared.</p>
+                    <p class="warning">Restarting the only control plane interrupts API access.</p>
                 }
-            }
-            else if (Upgrade)
+                <p><strong>Afterward</strong> · @guide.Next</p>
+            </div>
+            @if (Retiring)
             {
-                <p>Talos upgrades control-plane components and kubelets in sequence and updates proxy and manifests. Expect workload restarts. Recovery can continue a partial upgrade.</p>
-            }
-            else
-            {
-                <p>@(action switch
-                {
-                    MaintenanceAction.Cordon => "Blocks new scheduling. Running pods stay on the node.",
-                    MaintenanceAction.Uncordon => "Allows new workloads. Check the node is safe to use.",
-                    MaintenanceAction.Drain => "Evicts eligible workloads and leaves the node cordoned. Check spare capacity and disruption budgets.",
-                    _ => "Drains, reboots and restores the previous scheduling state. Single replicas may go offline."
-                })</p>
-            }
-            @if (Job.Plan.ControlCount == 1)
-            {
-                <p class="warning">Restarting the only control plane interrupts API access.</p>
+                <p>Only workers outside host separation rules are eligible. Control planes cannot be removed here.</p>
             }
             <div>
                 @if (!Adding && !Retiring && !Rotation)
                 {
+                    <p>The readiness check inspects VM identities, Kubernetes nodes and etcd without changing the cluster.</p>
                     <button disabled="@(busy || string.IsNullOrEmpty(Name))" @onclick="Review">Check maintenance readiness</button>
                 }
                 @if (Pending?.Phase == MaintenancePhase.Review)
@@ -106,9 +92,9 @@
             }
             @if (report != null || Rotation || Adding || Retiring && Job.Nodes.Any(n => !n.Control && n.Name == vm))
             {
-                @if (Adding || Retiring)
+                @if (Adding || Retiring || Rotation)
                 {
-                    <p>Checks run when the job starts. Verify backups, storage, disruption budgets and available capacity.</p>
+                    <p>The manager checks prerequisites when the job starts. Closing this page leaves the job running.</p>
                 }
                 <WindowPicker @ref="window" />
                 <label><input type="checkbox" @bind="accepted" /> I have current backups and accept the disruption risk.</label>
@@ -127,7 +113,7 @@
         @if (busy) { <p role="status">Checking operation…</p> }
         @if (error != null) { <p role="alert" class="warning">@error</p> }
     </div>
-</details>
+</section>
 
 @code {
     private WindowPicker? window;
@@ -156,6 +142,47 @@
         MaintenanceAction.ReplaceWorker => "Replace worker",
         _ => choice.ToString()
     };
+    private (string Purpose, string Risk, string Next) Guidance(MaintenanceAction choice) => choice switch
+    {
+        MaintenanceAction.Cordon => (
+            "Stop Kubernetes from assigning new pods (groups of containers) to a node while you investigate it.",
+            "Running pods stay on the node. Other nodes need room for new pods.",
+            "Drain before taking the node offline. Use Uncordon when it can accept workloads again."),
+        MaintenanceAction.Drain => (
+            "Move eligible workloads off a node before planned downtime. Drain also cordons the node.",
+            "A single copy of an app may go offline. Availability rules (disruption budgets), unmanaged pods or temporary data (emptyDir) can block removal. DaemonSet pods stay. These run per-node services.",
+            "Check that replacement pods are healthy. The node stays cordoned until you use Uncordon."),
+        MaintenanceAction.Uncordon => (
+            "Allow new pods on a cordoned node after maintenance or a cancelled drain.",
+            "Pending pods can start immediately. Verify node health, networking and storage first.",
+            "Check that scheduling is enabled and pending pods can start. Existing pods do not automatically move back."),
+        MaintenanceAction.Reboot => (
+            "Restart one Talos node to recover a stuck service after checking logs. The manager drains it first and verifies a new boot ID.",
+            "Evictions can block the restart. Single replicas may go offline. If the result is uncertain, inspect the VM console before resuming.",
+            "Verify workloads and node readiness. The previous scheduling state is restored, so a previously cordoned node stays cordoned."),
+        MaintenanceAction.UpgradeKubernetes => (
+            $"Apply the approved Kubernetes patch from {Job.Plan.KubernetesVersion} to {Target}. Talos updates control-plane components, kube-proxy, kubelets and manifests.",
+            "Check registry access and backups first. Components restart and workloads may be interrupted.",
+            "Verify system pods and workloads. If paused, inspect component versions and wait for changes to settle before resuming."),
+        MaintenanceAction.AddWorker => (
+            $"Increase capacity with one default worker using {Job.Plan.WorkerCpu} vCPU, {Job.Plan.WorkerRam} GiB RAM and a {Job.Plan.Disk} GiB disk.",
+            "Reserve vCenter capacity and a DHCP lease. An interrupted import can leave a VM in vCenter.",
+            "Verify the new worker is Ready, check pending pods and back up the updated manager records."),
+        MaintenanceAction.RemoveWorker => (
+            "Reduce capacity by draining and retiring a healthy worker. Verify the remaining nodes can run its workloads.",
+            "This permanently deletes the VM, its disk and its Kubernetes node. Move local data first and check disruption budgets.",
+            "Verify the old VM and node are gone, check workloads and back up the updated manager records."),
+        MaintenanceAction.ReplaceWorker => (
+            "Replace a failed or retiring worker. A new VM of the same size and group must join before removal. Allow extra capacity and a DHCP lease.",
+            "The old VM, disk and Kubernetes node are permanently deleted. Move local data first. For a failed worker, confirm it is powered off in vCenter, clear regular pods and verify storage ownership.",
+            "Check the new worker and workloads, reapply individual machine edits and back up the updated manager records."),
+        MaintenanceAction.RotateClients => (
+            "Renew expiring Talos and Kubernetes administrator credentials. The manager verifies both replacements before updating the downloads.",
+            "Old certificates remain valid until expiry. Rotation keeps the same certificate authorities and cannot revoke a leaked credential.",
+            "Download both talosconfig and kubeconfig, update authorized clients and securely retire old copies."),
+        _ => throw new ArgumentOutOfRangeException(nameof(choice))
+    };
+
     private bool Allowed(MaintenanceAction choice) => choice switch
     {
         MaintenanceAction.RotateClients => Administrator,

@@ -6,7 +6,7 @@ Start with a separate installation or an offline copy and a recovery plan. Use a
 
 1. Back up the stopped manager database and original protection keys. Use [the operations guide](OPERATIONS.md) to start the reviewed build. Verify passkey and password access, proxy origin, trusted CA and **Test connection**.
 2. Verify the first administrator can view **Audit log**. Create a temporary member with only View on one cluster. Confirm the member cannot access Users, Backups, Audit log, vCenter settings, other clusters or configuration downloads. Revoke its session. Repeat with a short UTC expiry and check that access ends.
-3. Check **Fleet health** for missing observations and drift. Verify that **Diagnostics and audit** produces a ZIP without raw operational details. Confirm backup settings, restore test and recovery kit status. No recorded history before the feature was installed is expected.
+3. Check **Fleet health** for missing observations and drift. Verify that **Diagnostics** produces a ZIP without raw operational details. Confirm backup settings, restore test and recovery kit status. No recorded history before the feature was installed is expected.
 4. In **Users → Groups**, grant a temporary group Monitor on one cluster. Verify access for a local member, then disable the group and confirm that direct View access remains. For a linked test account, verify the signed group mapping applies only after provider sign-in. Check **Audit log** for the local group name.
 
 ## Console and accessibility

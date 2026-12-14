@@ -126,9 +126,10 @@
         <section class="well stack">
             <h2>S3 destination</h2>
             <label>Bucket<input @bind="form.Bucket" placeholder="example-backups" /></label>
-            <label>Region<input @bind="form.Region" /></label>
             <label>Prefix<input @bind="form.Prefix" /></label>
             <label>Custom endpoint · leave blank for AWS<input @bind="form.Endpoint" placeholder="https://s3.example.org" /></label>
+            <label>Region<input @bind="form.Region" aria-describedby="s3-region-help" required="@(form.Endpoint == "")" /></label>
+            <p id="s3-region-help">AWS requires the bucket region. For MinIO, RustFS or another custom endpoint, leave this blank to sign requests with us-east-1 or enter the region your service expects.</p>
             <label><input type="checkbox" @bind="form.PathStyle" /> Use path-style addressing</label>
             <p>Use the HTTPS service address for MinIO or RustFS. Changing destinations starts a new backup history.</p>
             <details>

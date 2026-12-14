@@ -10,7 +10,7 @@ assert root.name.startswith("manager-check-") and (root / "test-password").is_fi
 base = "http://127.0.0.1:5095"
 options = webdriver.ChromeOptions()
 options.binary_location = "/usr/bin/chromium"
-for flag in ["--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking",
+for flag in ["--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking", "--window-size=1440,1000",
              "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"]:
     options.add_argument(flag)
 
@@ -28,24 +28,35 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         el.click()
 
     try:
+        browser.set_window_size(1320, 890)
         browser.get(base)
         element("//*[@id='password']").send_keys((root / "test-password").read_text())
         click("//form[@action='/session']/button[@type='submit']")
-        wait("Cluster maintenance")
+        click("//button[normalize-space(.)='Diagnostics']")
         click("//*[@id='restore-inspection']/summary")
         click("//button[contains(.,'Compare VM inventory')]")
         wait("1 of 2 VM identities matched")
         wait("Hold changes.")
         click("//*[@id='restore-inspection']/summary")
-        summary = "//summary[contains(.,'Cluster maintenance')]"
+        click("//button[normalize-space(.)='Maintenance']")
+        wait("Cluster maintenance")
+        guidance = {
+            "Cordon": "Running pods stay on the node.",
+            "Drain": "DaemonSet pods stay.",
+            "Uncordon": "Pending pods can start immediately.",
+            "Reboot": "The previous scheduling state is restored",
+            "Upgrade Kubernetes to 1.37.1": "approved Kubernetes patch from 1.37.0 to 1.37.1",
+            "Rotate client credentials": "Old certificates remain valid until expiry.",
+            "Add worker": "Increase capacity with one default worker",
+            "Remove worker": "This permanently deletes the VM",
+            "Replace worker": "A new VM of the same size and group must join before removal.",
+        }
 
         def select(action, worker=None):
-            if not element(summary + "/..").get_attribute("open"):
-                click(summary)
-            wait("Operation")
             Select(element("//label[contains(.,'Operation')]/select")).select_by_visible_text(action)
+            wait(guidance[action])
             if worker:
-                Select(element("//label[contains(.,'Virtual machine')]/select")).select_by_value(worker)
+                Select(element("//label[contains(text(),'Virtual machine')]/select")).select_by_value(worker)
 
         def confirm(action, name="machine-test"):
             wait("Type " + name + " to confirm")
@@ -56,6 +67,13 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
             WebDriverWait(browser, 5).until(lambda b: element(button).is_enabled())
             click(button)
 
+        wait("When to use it")
+        wait("What to watch for")
+        wait("Afterward")
+        select("Drain", "demo-cp1")
+        select("Uncordon", "demo-cp1")
+        select("Reboot", "demo-cp1")
+        wait("Restarting the only control plane interrupts API access.")
         select("Upgrade Kubernetes to 1.37.1")
         click("//button[contains(.,'Check maintenance readiness')]")
         confirm("Upgrade Kubernetes to 1.37.1")
@@ -70,6 +88,8 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         click("//button[contains(.,'Check maintenance readiness')]")
         confirm("Cordon node", "demo-w1")
         wait("demo-w1 · cordoned")
+        select("Remove worker", "demo-w1")
+        wait("Type DELETE demo-w1 to confirm")
         select("Replace worker", "demo-w1")
         confirm("Replace worker", "DELETE demo-w1")
         wait("Verified 1 worker · Replace demo-w1 with demo-w2")

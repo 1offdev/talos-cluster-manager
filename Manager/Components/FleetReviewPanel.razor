@@ -48,7 +48,16 @@
                         <tr @key="job.Id">
                             <td data-label="Cluster"><button type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@plan.Name</button><small>@plan.Profile</small><small>@row.Policy</small></td>
                             <td data-label="Patch path"><div>Talos @VersionPath(plan.Imported, plan.TalosVersion, row.TalosTarget)<br />Kubernetes @VersionPath(plan.Imported, plan.KubernetesVersion, row.KubernetesTarget)</div></td>
-                            <td data-label="Observed versions" class="@(Drift(row) ? "warning" : "")">@(current?.Versions ?? (row.Latest == null ? "Unknown" : "Stale"))</td>
+                            <td data-label="Observed versions">
+                                @if (job.Status == "Complete" && !plan.Imported)
+                                {
+                                    var state = current?.Versions ?? (row.Latest == null ? "Unknown" : "Stale");
+                                    <button type="button" class="text-link" aria-label="@($"Inspect node versions for {job.Name} · {state}")"
+                                            aria-expanded="@(versions == job.Id ? "true" : "false")"
+                                            @onclick="() => { expanded = null; versions = versions == job.Id ? null : job.Id; }">@state</button>
+                                }
+                                else { <span>@(plan.Imported ? "Read-only" : "Not sampling")</span> }
+                            </td>
                             <td data-label="Client expiry (UTC)" class="@(Due(row) ? "warning" : "")"><div>Talos @Expiry(current?.TalosExpiry)<br />Kubernetes @Expiry(current?.KubernetesExpiry)</div></td>
                             <td data-label="7-day checks">
                                 @if (row.Latest == null) { <span>Pending</span> }
@@ -58,7 +67,7 @@
                                         <div class="fleet-checks" aria-hidden="true">
                                             <span style="flex-grow:@row.Good"></span><span style="flex-grow:@row.Issues"></span><span style="flex-grow:@row.Unknown"></span>
                                         </div>
-                                        <button type="button" class="text-link" aria-expanded="@(expanded == job.Id ? "true" : "false")" @onclick="() => expanded = expanded == job.Id ? null : job.Id">
+                                        <button type="button" class="text-link" aria-expanded="@(expanded == job.Id ? "true" : "false")" @onclick="() => { versions = null; expanded = expanded == job.Id ? null : job.Id; }">
                                             @row.Good passed · @row.Issues @(row.Issues == 1 ? "issue" : "issues") · @row.Unknown unknown
                                         </button>
                                     </div>
@@ -70,35 +79,13 @@
             </table>
         </div>
     }
+    @if (filtered.FirstOrDefault(x => x.Job.Id == versions)?.Job is { Status: "Complete" } cluster)
+    {
+        <ObservedVersions @key="cluster.Id" Cluster="cluster" Close="() => versions = null" />
+    }
     @if (filtered.FirstOrDefault(x => x.Job.Id == expanded) is { Latest: not null } item && lookup != null)
     {
-        <section class="well stack">
-            <div class="row">
-                <h2>@item.Job.Name · Health history</h2>
-                <button type="button" @onclick="() => expanded = null">Close</button>
-            </div>
-            <p>Last check @DateTimeOffset.FromUnixTimeSeconds(item.Latest.Captured).ToString("yyyy-MM-dd HH:mm:ss") UTC. Each day shows counts by outcome. Click a day for hourly details.</p>
-            @foreach (var day in lookup[item.Job.Id].GroupBy(x => x.Time.Date))
-            {
-                <details @key="day.Key">
-                    <summary>@day.Key.ToString("ddd, MMM d") · @day.Sum(h => h.Good) passed · @day.Sum(h => h.Issues) @(day.Sum(h => h.Issues) == 1 ? "issue" : "issues") · @day.Sum(h => h.Unknown) unknown</summary>
-                    <div class="scroll">
-                        <table>
-                            <thead><tr><th scope="col">Hour (UTC)</th><th scope="col">Passed</th><th scope="col">Issues</th><th scope="col">Unknown</th></tr></thead>
-                            <tbody>
-                                @foreach (var hour in day)
-                                {
-                                    <tr @key="hour.Hour">
-                                        <td>@hour.Time.ToString("HH:mm")</td><td>@hour.Good</td>
-                                        <td class="@(hour.Issues > 0 ? "warning" : "")">@hour.Issues</td><td>@hour.Unknown</td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                </details>
-            }
-        </section>
+        <HealthHistory @key="item.Job.Id" Cluster="item.Job" Hours="lookup[item.Job.Id].ToArray()" Close="() => expanded = null" />
     }
     <p>Observed versions compare node OS and kubelet reports with saved versions. Expiry dates cover manager client credentials. Health requires a ready API, every expected node Ready and consistent etcd membership. Missing samples are gaps. Counts do not measure uptime.</p>
 </div>
@@ -108,7 +95,7 @@
     [Parameter, EditorRequired] public EventCallback<int> Selected { get; set; }
     private readonly CancellationTokenSource closing = new();
     private HealthHour[]? history;
-    private int? expanded;
+    private int? expanded, versions;
     private bool failed;
     private string filter = "All clusters", search = "";
     private static HealthHour? Current(FleetReview row) => row.Job.Status == "Complete" && row.Latest is { Stale: false } h &&

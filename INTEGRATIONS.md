@@ -1,6 +1,6 @@
 # Cluster integrations
 
-Sign in as the original local administrator. Open a completed, manager-created cluster and expand **Cluster integrations**. Select a controller, read the prerequisites, enter any dedicated service credentials, type the cluster name and choose **Install integration**. Installing a controller grants cluster permissions. Confirm compatibility with your Kubernetes, vSphere and vendor versions, available capacity, pod security policy and existing CRDs first. Use an isolated test cluster before production.
+Sign in as the original local administrator. Open a completed, manager-created cluster and select **Integrations**. Select a controller, read the prerequisites, enter any dedicated service credentials, type the cluster name and choose **Install integration**. Installing a controller grants cluster permissions. Confirm compatibility with your Kubernetes, vSphere and vendor versions, available capacity, pod security policy and existing CRDs first. Use an isolated test cluster before production.
 
 The manager processes one queued installation at a time, independently of the browser. It verifies API access, the Kubernetes minor version, cluster role creation permission, destination namespace and release digest. The manager needs HTTPS access to GitHub releases, release asset hosts, raw.githubusercontent.com and codeload.github.com. The cluster must reach the container registries listed by each publisher. The URL and SHA-256 pins are in [Catalog.cs](Manager/Integrations/Catalog.cs).
 
@@ -58,6 +58,10 @@ kubectl -n envoy-gateway-system get services
 The manager checks the GatewayClass controller and acceptance, Gateway acceptance and programming, the single reserved VIP, HTTPS listener and reference resolution. A timeout can leave an active listener. Inspect it before retrying.
 
 ## Bootstrap GitOps
+
+Open **Infrastructure → GitOps** as the local administrator. Filter by cluster or controller and select Flux or Argo CD. Review installation and sync separately. The list covers up to 200 recently changed records. Use **Inspect with the CLI** to check the selected cluster independently.
+
+During review, **Preview Kubernetes resources** shows the JSON resource list that starts reconciliation. It omits the repository credential Secret. For manual use, configure private repository access separately and check the current kubectl context before applying anything. After bootstrap the controller runs inside Kubernetes and continues while the manager is offline.
 
 After installing Argo CD or Flux, open **Bootstrap GitOps**. Choose an installed controller, supply an HTTPS clone URL ending in `.git`, branch, relative repository directory or `.`, and an existing target namespace. Keep credentials out of the URL. For a private repository use **Private repository** and enter a username and dedicated read-only repository token. Choose **Review first sync**, verify the destination and type the cluster name before **Start GitOps sync**.
 

@@ -107,6 +107,10 @@
         {
             <Recovery Entries="Entries" Imported="Deployed" />
         }
+        else if (view == View.GitOps)
+        {
+            <GitOpsPanel Jobs="jobs" />
+        }
         else if (view == View.Review)
         {
             <FleetReviewPanel Jobs="jobs" Selected="Select" />

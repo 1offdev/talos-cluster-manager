@@ -45,9 +45,9 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
         return target.CompareTo(local) switch { > 0 => "Newer release", 0 => "Same version", _ => "No newer match" };
     }
 
-    internal string? Select(JsonElement entries)
+    internal UpstreamRelease? Select(JsonElement entries)
     {
-        string? best = null;
+        UpstreamRelease? best = null;
         foreach (var entry in entries.EnumerateArray())
         {
             var chart = Id == "f5";
@@ -62,13 +62,27 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
                 value = value[..^4];
             }
             if (Id != "manager" && value.Contains('-')) continue;
-            if (Order(value) is { } rank && (best == null || rank.CompareTo(Order(best)!.Value) > 0)) best = value;
+            if (Order(value) is not { } rank || best != null && rank.CompareTo(Order(best.Version)!.Value) <= 0) continue;
+            // Keep the URL paired with the winning release even in a shared chart repository.
+            best = new(value, chart ? Page : ReleasePage(entry, tag));
         }
         return best;
     }
+
+    private string ReleasePage(JsonElement entry, string tag)
+    {
+        // Accept GitHub's link only within this repository's releases and for this exact tag.
+        if (entry.TryGetProperty("html_url", out var url) && url.ValueKind == JsonValueKind.String &&
+            Uri.TryCreate(url.GetString(), UriKind.Absolute, out var link) &&
+            link.AbsoluteUri.StartsWith(Page + "/", StringComparison.OrdinalIgnoreCase) &&
+            link.AbsoluteUri.EndsWith("/" + tag, StringComparison.Ordinal))
+            return link.AbsoluteUri;
+        return $"{Page}/tag/{Uri.EscapeDataString(tag)}";
+    }
 }
 
-internal record ReleaseSnapshot(DateTime Checked, Dictionary<string, string?> Versions);
+internal record UpstreamRelease(string Version, string Page);
+internal record ReleaseSnapshot(DateTime Checked, Dictionary<string, UpstreamRelease?> Releases);
 
 internal sealed class ReleaseCatalog(IHttpClientFactory factory)
 {
@@ -85,7 +99,7 @@ internal sealed class ReleaseCatalog(IHttpClientFactory factory)
             using var client = factory.CreateClient("ReleaseMetadata");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(45));
-            var results = new Dictionary<string, string?>();
+            var results = new Dictionary<string, UpstreamRelease?>();
             foreach (var source in ReleaseSource.Sources)
             {
                 ct.ThrowIfCancellationRequested();

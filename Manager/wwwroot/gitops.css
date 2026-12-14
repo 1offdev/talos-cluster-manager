@@ -1,0 +1,56 @@
+.gitops h2:focus { outline-offset: .25rem; }
+.gitops-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, .6fr) auto;
+    gap: 1rem;
+    align-items: end;
+}
+.gitops-filters label { margin: 0; }
+.gitops-filters label:has(input) {
+    display: flex;
+    gap: .5rem;
+    align-items: center;
+    min-height: 2.5rem;
+}
+.gitops-filters .select { margin-top: .375rem; }
+.gitops td { vertical-align: top; white-space: normal; }
+.gitops td:last-child, .gitops td:nth-child(2) { white-space: nowrap; }
+.gitops td:first-child { min-width: 9rem; }
+.gitops td:nth-child(3), .gitops td:nth-child(4) { min-width: 10rem; max-width: 22rem; }
+.gitops .badge[data-status="Healthy"] { color: var(--success); }
+.gitops .badge:is([data-status="Degraded"],[data-status="Out of sync"],[data-status="Missing"]) { color: var(--danger); }
+.gitops-observation { margin-top: .375rem; }
+.gitops .warning { color: var(--warning); }
+.gitops .fleet-empty p { margin-bottom: .625rem; }
+.gitops-controller { border-bottom: 0; }
+.gitops-controller > .stack, .gitops-controller fieldset { gap: 1rem; }
+.gitops-controller .stack p { margin-bottom: 0; }
+.gitops-controller legend { margin-bottom: .75rem; font-size: 1.0625rem; font-weight: 600; }
+.gitops-controller .well { margin-top: .75rem; }
+.gitops-controller details.well[open] summary { margin-bottom: .75rem; }
+.gitops-cli div { display: flex; gap: .5rem; align-items: center; }
+.gitops-cli code { flex: 1; white-space: pre-wrap; }
+.gitops-cli div + p { margin-top: 1rem; }
+@container fleet (width < 48rem) {
+    .gitops-filters { grid-template-columns: 1fr; gap: .75rem; }
+    .gitops td:nth-child(n) { min-width: 0; max-width: none; white-space: normal; }
+    .gitops-controller .pair { grid-template-columns: 1fr; }
+}
+.gitops-review {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: .625rem 1rem;
+    align-items: baseline;
+}
+.gitops-review dd { margin: 0; }
+.gitops-preview pre {
+    max-height: 22rem;
+    border-radius: var(--round);
+    background: var(--canvas);
+}
+.gitops-preview pre code { white-space: pre; background: transparent; margin: 0; }
+.gitops-preview .row { margin-top: 1rem; }
+@media (max-width: 36rem) {
+    .gitops-review { grid-template-columns: 1fr; gap: .25rem; }
+    .gitops-review dd + dt { margin-top: .5rem; }
+}

@@ -1,0 +1,24 @@
+@if (Job.Status == "Complete" && !Job.Plan.Imported && (Job.HasKubeconfig || Job.Kubeconfig != null))
+{
+    var app = AddOn.Get(Controller + "-sync");
+    var manifest = GitOps.Preview(Job, app, Source);
+    <details class="gitops-preview">
+        <summary>Preview Kubernetes resources</summary>
+        <p>The manager will create these resources in <strong>@app.Namespace</strong>. You can copy the JSON list for independent review. Applying it starts reconciliation.</p>
+        @if (Source.Token != "")
+        {
+            <p>Credentials are excluded. The manager creates a separate Kubernetes Secret named <strong>@(Job.Name + "-bootstrap-git")</strong>. For a manual deployment, configure repository access in @app.Namespace first.</p>
+        }
+        <div class="row">
+            <strong>Kubernetes resource list</strong>
+            <CopyValue Value="@manifest" Label="GitOps resources" />
+        </div>
+        <pre class="scroll" role="region" aria-label="GitOps resources" tabindex="0"><code>@manifest</code></pre>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    [Parameter, EditorRequired] public string Controller { get; set; } = "";
+    [Parameter, EditorRequired] public GitSource Source { get; set; } = default!;
+}

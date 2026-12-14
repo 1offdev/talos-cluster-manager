@@ -11,7 +11,7 @@ A current browser must support WebAuthn JSON conversion and discoverable credent
 
 The built-in local configuration pins the relying party to `localhost` and matches the request port to the server listener. Publish the same port on both sides of a local tunnel. Other websites on localhost share its cookie and credential boundary. Use a trusted machine, restrict the published port to loopback and avoid untrusted local services.
 
-For a dedicated DNS name, serve the app over HTTPS with a trusted certificate and configure the exact origin before startup. For example, set `TALOS_MANAGER_PASSKEY_ORIGIN=https://manager.example.org:8443`. Include a non-default port if used. This setting has no effect on TLS termination. The server must receive the matching HTTPS scheme and host. Forwarded headers from arbitrary proxies are not trusted. Keep the domain and its subdomains under trusted control. A hostname change requires registration on the new domain.
+For TLS termination at a proxy, use the [reverse proxy settings](REVERSE-PROXY.md). For a dedicated DNS name with TLS directly on the manager, serve the app over HTTPS with a trusted certificate and configure the exact origin before startup. For example, set `TALOS_MANAGER_PASSKEY_ORIGIN=https://manager.example.org:8443`. Include a non-default port if used. This setting has no effect on TLS termination. The server must receive the matching HTTPS scheme and host. Forwarded headers from arbitrary proxies are not trusted. Keep the domain and its subdomains under trusted control. A hostname change requires registration on the new domain.
 
 ## Revocation and recovery
 

@@ -13,7 +13,7 @@ docker compose exec -T manager cat /state/data/setup-token
 
 Open [the dashboard](http://localhost:5080). Read the setup token only on first run in a trusted terminal. It disappears after administrator setup. Sign in with the existing administrator on subsequent starts. Keep the same hostname for passkeys.
 
-The service listens on port 5080 and Compose publishes it only on host loopback. For a remote Docker host, use an authenticated SSH tunnel from your workstation, for example `ssh -N -L 5080:127.0.0.1:5080 operator@manager.example.org`. A shared HTTPS deployment needs a trusted TLS endpoint, correct origin and WebSocket support. See [passkeys](PASSKEYS.md) and [SSO](README.md#administrator-security). Never expose the plain HTTP listener on an untrusted network.
+The service listens on port 5080 and Compose publishes it only on host loopback. For a remote Docker host, use an authenticated SSH tunnel from your workstation, for example `ssh -N -L 5080:127.0.0.1:5080 operator@manager.example.org`. For a shared HTTPS deployment, follow the [reverse proxy guide](REVERSE-PROXY.md). See [passkeys](PASSKEYS.md) and [SSO](README.md#administrator-security). Never expose the plain HTTP listener on an untrusted network.
 
 A new Compose project starts with its own database and keys. Stop a native instance on port 5080 before switching. Starting Compose does not import a Mac installation or its Keychain. Keep the original installation and backups intact. Never run two managers against the same deployment records.
 

@@ -11,12 +11,13 @@ public sealed class PasskeyOrigin
 
     public PasskeyOrigin()
     {
-        var value = Environment.GetEnvironmentVariable("TALOS_MANAGER_PASSKEY_ORIGIN");
+        var value = Environment.GetEnvironmentVariable("TALOS_MANAGER_PUBLIC_ORIGIN");
+        if (string.IsNullOrEmpty(value)) value = Environment.GetEnvironmentVariable("TALOS_MANAGER_PASSKEY_ORIGIN");
         if (string.IsNullOrEmpty(value)) return;
         if (!Uri.TryCreate(value, UriKind.Absolute, out configured) || configured.Scheme != "https" ||
             configured.HostNameType != UriHostNameType.Dns || configured.UserInfo != "" ||
             configured.PathAndQuery != "/" || configured.Fragment != "")
-            throw new InvalidOperationException("TALOS_MANAGER_PASSKEY_ORIGIN must be an HTTPS DNS origin without a path.");
+            throw new InvalidOperationException("The manager origin must be an HTTPS DNS origin without a path.");
     }
 
     public bool Allows(HttpRequest request) =>

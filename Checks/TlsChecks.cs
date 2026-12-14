@@ -6,6 +6,17 @@ static class TlsChecks
 {
     public static async Task Run()
     {
+        var options = ReverseProxy.Options("192.0.2.1, 2001:db8::/64");
+        if (options.KnownProxies.Count != 1 || options.KnownIPNetworks.Count != 1 || options.ForwardLimit != 1 ||
+            options.ForwardedHeaders != Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto)
+            throw new Exception("Unexpected proxy trust scope.");
+        foreach (var invalid in new[] { "", "*", "0.0.0.0/0", "::/0", "proxy.example.org", "192.0.2.1," })
+        {
+            try { ReverseProxy.Options(invalid); throw new Exception("Unsafe proxy configuration accepted."); }
+            catch (InvalidOperationException) { }
+        }
+        Console.WriteLine("PASS proxy trust boundaries and forwarding limits");
+
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(1));

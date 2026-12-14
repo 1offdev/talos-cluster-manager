@@ -5,6 +5,9 @@ services:
       context: .
       target: runtime
     image: ${TALOS_MANAGER_IMAGE:-talos-manager:local}
+    environment:
+      TALOS_MANAGER_PUBLIC_ORIGIN: ${TALOS_MANAGER_PUBLIC_ORIGIN:-}
+      TALOS_MANAGER_TRUSTED_PROXIES: ${TALOS_MANAGER_TRUSTED_PROXIES:-}
     ports:
       - "127.0.0.1:5080:5080"
     restart: unless-stopped

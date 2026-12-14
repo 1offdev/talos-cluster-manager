@@ -6,6 +6,9 @@ obj/
 .vs/
 .idea/
 .vscode/
+!/.vscode/
+/.vscode/*
+!/.vscode/settings.json
 *.user
 *.suo
 .DS_Store

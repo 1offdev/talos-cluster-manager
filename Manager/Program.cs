@@ -110,6 +110,7 @@ public static class ManagerHost
         builder.Services.AddSingleton(new Scratch(work));
         configure?.Invoke(builder.Services);
         var app = builder.Build();
+        app.UseManagerProxy();
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<Store>();

@@ -1,5 +1,11 @@
 # Talos Cluster Manager · 14 December 2026
 
+## HTTPS proxy support
+
+- Added [opt-in proxy settings](REVERSE-PROXY.md), a Compose override and Nginx and Traefik examples. Both Compose modes passed configuration validation. The proxy override removes the host port.
+- Tested Nginx 1.26.3 and Traefik 3.8.2 directly over loopback TLS with Chromium, an isolated manager, a virtual authenticator and a signed test OIDC provider. Secure cookies, Blazor WSS status 101, passkey enrollment and login, OIDC callbacks and rejection of untrusted peers and wrong hosts passed. Traefik forwards secure upgrades as `wss`. The manager handles this after validating the forwarding peer.
+- Run `dotnet build -c Release`, then `python3 Checks/reverse_proxy.py` and `python3 Checks/reverse_proxy.py --traefik` on Linux with the respective proxy binary, OpenSSL, Selenium, Chromium and ChromeDriver available. Nginx Proxy Manager and live Docker networking remain untested.
+
 ## Public release preparation
 
 - Added a [GitHub Container Registry workflow](.github/workflows/publish-image.yml) for published releases, native builds for two Linux architectures and an anonymous pull check. See [first-release steps](OPERATIONS.md#github-container-registry). Publishing and hosted Actions remain untested.

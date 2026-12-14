@@ -1,0 +1,14 @@
+# Traefik dynamic file provider. Supply a certificate for this name in Traefik.
+http:
+  routers:
+    talos-manager:
+      entryPoints: [websecure]
+      rule: "Host(`manager.example.org`)"
+      service: talos-manager
+      tls: {}
+  services:
+    talos-manager:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://talos-manager:5080

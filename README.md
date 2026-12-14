@@ -8,6 +8,8 @@ Create and manage Talos Kubernetes clusters on VMware vCenter from a self-hosted
 
 Run `docker compose up -d --build --wait` in the repository root. On first run, read the setup token with `docker compose exec -T manager cat /state/data/setup-token`. Open [localhost:5080](http://localhost:5080). The image bundles the approved tools. Compose uses separate persistent data and protection key volumes.
 
+For HTTPS behind Traefik, Nginx or Nginx Proxy Manager, see the [reverse proxy guide](REVERSE-PROXY.md) and [Compose override](compose.proxy.yaml).
+
 For prebuilt images, see [GitHub Container Registry releases](OPERATIONS.md#github-container-registry).
 
 See [deployment, backups and CLI compatibility](OPERATIONS.md) before switching from a native installation. Compose starts with independent state.

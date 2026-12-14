@@ -1,0 +1,14 @@
+# Merge with compose.yaml for a reverse proxy on an existing Docker network.
+services:
+  manager:
+    ports: !reset []
+    environment:
+      TALOS_MANAGER_PUBLIC_ORIGIN: ${TALOS_MANAGER_PUBLIC_ORIGIN:?Set the external HTTPS origin}
+      TALOS_MANAGER_TRUSTED_PROXIES: ${TALOS_MANAGER_TRUSTED_PROXIES:?Set the proxy IP or dedicated subnet}
+    networks:
+      ingress:
+        aliases: [talos-manager]
+networks:
+  ingress:
+    external: true
+    name: ${TALOS_MANAGER_PROXY_NETWORK:?Set the existing proxy network name}

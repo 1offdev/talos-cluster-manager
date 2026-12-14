@@ -12,7 +12,7 @@
             @if (Error is not null)
             {
                 <div class="error" role="alert">
-                    @(Error == "sso" ? "SSO failed. Check the provider, callback and approved administrator identity." : setup ? "Setup failed. Check the token and make sure the passwords match." : "Sign-in failed. Check your password and try again.")
+                    @(Error == "sso" ? "SSO failed. Check the provider, callback and linked identity." : setup ? "Setup failed. Check the token and make sure the passwords match." : "Sign-in failed. Check your username and password and try again.")
                 </div>
             }
             @if (setup)
@@ -31,8 +31,16 @@
                     }
                 </div>
             }
+            else
+            {
+                <div>
+                    <label for="login-user">Username</label>
+                    <input id="login-user" name="username" autocomplete="username" maxlength="48" placeholder="admin" />
+                    <p>Leave blank to sign in as admin.</p>
+                </div>
+            }
             <div>
-                <label for="password">Administrator password</label>
+                <label for="password">@(setup ? "Administrator password" : "Password")</label>
                 <input id="password" name="password" type="password" autocomplete="@(setup ? "new-password" : "current-password")" required minlength="14" />
                 @if (setup)
                 {

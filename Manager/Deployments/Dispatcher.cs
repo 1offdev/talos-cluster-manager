@@ -48,7 +48,13 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
     {
         await using var db = await factory.CreateDbContextAsync(stop);
         using var run = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var job = await db.Jobs.Where(j => j.Status == "Queued" || j.Status == "Running" || j.Status == "Cancelling" ||
+        var queued = await db.Jobs.AsNoTracking().Where(j => j.Status == "Maintenance queued" || j.Status == "Upgrade queued")
+            .Select(j => new { j.Id, j.Intent }).ToArrayAsync(stop);
+        var later = queued.Where(j => JsonSerializer.Deserialize<Plan>(j.Intent)?.Window?.Start > DateTime.UtcNow)
+            .Select(j => j.Id).ToArray();
+        var job = await db.Jobs.Where(j => !later.Contains(j.Id) || j.Status.StartsWith("Stopping"))
+            .Where(j => j.Status == "Queued" || j.Status == "Running" || j.Status == "Cancelling" ||
+                j.Status == "Maintenance queued" || j.Status == "Maintaining" || j.Status == "Stopping maintenance" ||
                 j.Status == "Upgrade queued" || j.Status == "Upgrading" || j.Status == "Stopping upgrade" ||
                 j.Status == "Rollback queued" || j.Status == "Rolling back" || j.Status == "Stopping rollback" ||
                 j.Status == "Teardown queued" || j.Status == "Destroying" || j.Status == "Stopping teardown")
@@ -62,12 +68,24 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             return true;
         }
 
+        var maintenance = job.Status is "Maintenance queued" or "Maintaining" or "Stopping maintenance";
         var rollback = job.Status is "Rollback queued" or "Rolling back" or "Stopping rollback";
         var upgrade = rollback || job.Status is "Upgrade queued" or "Upgrading" or "Stopping upgrade";
         var teardown = job.Status is "Teardown queued" or "Destroying" or "Stopping teardown";
         lock (gate) active = (job.Id, run);
         try
         {
+            if (job.Status is "Maintenance queued" or "Upgrade queued" && job.Plan.Window is { } window)
+            {
+                if (window.Start > DateTime.UtcNow) return false;
+                if (window.End <= DateTime.UtcNow) throw new SafeError("Maintenance window expired. Review and reschedule.");
+                job.Plan = job.Plan with { Window = null };
+            }
+            if (maintenance)
+            {
+                await Maintain(db, job, run.Token);
+                return true;
+            }
             if (upgrade)
             {
                 await Rollout(db, job, run.Token);
@@ -96,9 +114,9 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
         catch (OperationCanceledException) when (run.IsCancellationRequested) { /* Recover from journal. */ }
         catch (Exception e)
         {
-            job.Status = rollback ? "Rollback paused" : upgrade ? "Upgrade paused" : teardown ? "Teardown paused" : "Paused";
+            job.Status = maintenance ? "Maintenance paused" : rollback ? "Rollback paused" : upgrade ? "Upgrade paused" : teardown ? "Teardown paused" : "Paused";
             var reason = e is SafeError ? e.Message : "Step failed. Check tool installation, connectivity and remote task state before retrying.";
-            job.Error = reason + (upgrade ? UpgradeRecovery(job) : teardown ? " Check the VM list and Recent Tasks before confirming teardown again." : Recovery(job));
+            job.Error = reason + (maintenance ? MaintenanceRecovery(job) : upgrade ? UpgradeRecovery(job) : teardown ? " Check the VM list and Recent Tasks before confirming teardown again." : Recovery(job));
             job.Record("Paused during " + job.Step + " · " + job.Error);
             await db.SaveChangesAsync();
         }
@@ -115,7 +133,7 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
 
     async Task Execute(Store db, Job job, CancellationToken ct)
     {
-        var connection = vault.Read(await db.Admins.SingleAsync(ct));
+        var connection = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
         var plan = job.Plan;
         Vmware.VerifyParent(plan.Placement);
         var nodes = job.Nodes;

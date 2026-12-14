@@ -34,6 +34,7 @@ static class ObservationChecks
             Vmware.ParseCounters(json.Replace("[3000]", "[-1]"), ids, DateTimeOffset.UtcNow).Single().Cpu != null)
             throw new Exception("Wrong VM, scale or missing counter accepted.");
         await EndToEnd(root);
+        await AlertChecks.Run(root);
         Console.WriteLine("PASS observation coalescing, history retention, counter scope, services, etcd, workloads, logs and privacy");
     }
 

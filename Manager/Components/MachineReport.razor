@@ -51,7 +51,10 @@
             </div>
         }
     </details>
-    <ServiceLogs Id="Job.Id" Machine="Machine" @key="Machine.Name" />
+    @if (Job.Allows(ClusterAction.Logs))
+    {
+        <ServiceLogs Id="Job.Id" Machine="Machine" @key="Machine.Name" />
+    }
 </section>
 @code {
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;

@@ -7,25 +7,43 @@
       "GovcArchive": "9c34a018300fbb02b943e48f277b9cee8f90ab7a6e6936427ef9f48c1e93af50",
       "Govc": "e6c66a8f8a080b81fc2068c40aec0ac645fca7a0252ffacd3a2a40e9617f2876",
       "Talosctl": "8ccbb38dce92262f72f1f520b19c64c1f74cae9f21e3419f86aaf170cb0083b0",
-      "Kubectl": "ff749f4b78d9c4f1ec87307df9b50119ed819e2094aa9810cb9acffc3286c8c7"
+      "Kubectl": "ff749f4b78d9c4f1ec87307df9b50119ed819e2094aa9810cb9acffc3286c8c7",
+      "LitestreamArchive": "3d6161620c67fbaa040e17a3cc829216199ecb6b0e0773d77ea93b0c75230328",
+      "Litestream": "0a3bc2dcac2943b50c61c6512ac832e53f6347a821dac6d7bc788ef15d9dc32d",
+      "HelmArchive": "4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637",
+      "Helm": "a75b5d2deddfc9219d80b2e56c224216843d8137ba4e005862072d2c51ba12bb"
     },
     "linux-amd64": {
       "GovcArchive": "12889f30e42e868487041f6628e9789606c80e13a194fb37c099abffc92d5a59",
       "Govc": "730379a4a401d596050e0c413353016a35a5e1972b51d250e832587afec5d998",
       "Talosctl": "cb13f4841d9c41763bf5e95a8a069bfac5d5e914bb99d4d0f3d53ce3b63a7ece",
-      "Kubectl": "65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8"
+      "Kubectl": "65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8",
+      "LitestreamArchive": "4e1688865b0b3e064de9ca3c6b4145389c4835b05c416e584f034b9c3bf424f6",
+      "Litestream": "0ca229bea9eded73f715375a2785041e4a5d588860a12c44dd5a0901bcfe5e8c",
+      "HelmArchive": "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
+      "Helm": "aa3a2a5e06dce2711845f61255956373a7360ab3ce4f961e164d15d4e5485d5a"
     },
     "darwin-arm64": {
       "GovcArchive": "d5b85abf6e2d8ef602aedb35110567d58016edf5bc4ce13f25fb1a4af31957c3",
       "Govc": "8c7e4c4f7024891fa2a64356b0154ac7ab9f2209211dad6d380feeb3bc0722f0",
       "Talosctl": "36d7d40bed75ce03e9a8e78b782b7d56b75d819fe2fe27447388149e4ab83c84",
-      "Kubectl": "fd65982c97ddad3106754b69ffa196d0e543aa591930ae52aed1adfb92f8c77f"
+      "Kubectl": "fd65982c97ddad3106754b69ffa196d0e543aa591930ae52aed1adfb92f8c77f",
+      "LitestreamArchive": "9427b9027d4e6bd144685d94e739445f5899000e333dc3c894c9f30edf0d16ce",
+      "Litestream": "3d111528122ae8292eec343601427b1c3c371dcc2f89946e9a3c0ec764c9bba8",
+      "HelmArchive": "f9159afca8952e25e7fd4f9b74b07cb402b11a6c38c5366f930cfd2ef27f5462",
+      "Helm": "d8bc86d729fd64376d03108d6af581beae2b77d579fa5d849b3043ac5f149405"
     },
     "darwin-amd64": {
       "GovcArchive": "665233e84940a659596c84e3ce8bb79ec7e1e142f55cb696974b37db45b2a188",
       "Govc": "562c7bb2f39e0e5e90d66f572d5fb91d5a10efea622c07fe56644b6bc2e9d3b7",
       "Talosctl": "45f25aa82328709acdc8e7533bce798a978dc3bcc04776a42f1662fedb33f983",
-      "Kubectl": "6851381c486ff6edd691623e3d65c87cb9a5b02887ff8fbbb38d8a031b748387"
+      "Kubectl": "6851381c486ff6edd691623e3d65c87cb9a5b02887ff8fbbb38d8a031b748387",
+      "LitestreamArchive": "6c52979a1eed0c3273f6ebecb1a61a69c4d5d334b2ad17f750e5b00d1f927b9c",
+      "Litestream": "9924855b4821204946a92dd2c6120a632132077237822cca5bea7031e6fe81b7",
+      "HelmArchive": "5507653dc84c6df03802241446486777b421737ea15cf16f5bc59db8b31244fe",
+      "Helm": "1528dd1377a5302f20d7c300dce1124887ef0a4986e53f263191211c25f0cbe4"
     }
-  }
+  },
+  "Litestream": "0.5.20",
+  "Helm": "4.3.3"
 }

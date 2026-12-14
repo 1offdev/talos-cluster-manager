@@ -1,0 +1,133 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+
+namespace Manager;
+
+// Run independently from circuits. Only complete clusters are sampled.
+// Observations shared with the dashboard are deduplicated by sample timestamp.
+public sealed class MonitoringWorker(IDbContextFactory<Store> factory, ObservationMonitor monitor, Vault vault,
+    ILogger<MonitoringWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var client = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        })
+        { Timeout = TimeSpan.FromSeconds(8) };
+        await Task.WhenAll(Repeat(Scan, 30, stoppingToken),
+            Repeat(ct => AlertWebhook.Dispatch(factory, vault, client, ct), 15, stoppingToken));
+    }
+
+    private async Task Repeat(Func<CancellationToken, Task> action, int seconds, CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds));
+        do
+        {
+            try { await action(ct); }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Monitoring cycle failed. Check SQLite access and monitoring settings. The next cycle will retry.");
+            }
+        } while (await timer.WaitForNextTickAsync(ct));
+    }
+
+    internal async Task Scan(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        await Alerts.Clean(db, ct);
+        var ids = await db.Jobs.Where(j => j.Status == "Complete").Select(j => j.Id).ToArrayAsync(ct);
+        await Parallel.ForEachAsync(ids, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = 2 },
+            async (id, token) =>
+            {
+                try
+                {
+                    ClusterObservation? sample = null;
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(75));
+                    try { sample = await monitor.Read(id, timeout.Token); }
+                    catch (Exception) when (!token.IsCancellationRequested) { /* Feed the missing-sample rule. */ }
+                    await using var current = await factory.CreateDbContextAsync(token);
+                    await Alerts.EvaluateJob(current, id, sample, token);
+                    if (sample?.Hosts?.Machines is { Length: > 0 } machines)
+                    {
+                        var job = await current.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id && j.Status == "Complete", token);
+                        if (job == null || job.Updated > sample.Checked) return;
+                        var nodes = job.Nodes;
+                        if (machines.Length == nodes.Length && machines.All(m => m.Identity != null))
+                            await ConsoleService.RecordNodes(current, job, machines.Select(m => m.Identity!).ToArray(), token);
+                    }
+                }
+                catch (Exception) when (!token.IsCancellationRequested)
+                {
+                    logger.LogWarning("Could not reconcile monitoring state for deployment {Deployment}. Check inventory and database access.", id);
+                }
+            });
+    }
+}
+
+internal static class AlertWebhook
+{
+    private record Delivery(long Id, int JobId, string Name, string Code, string Event, long NextAttempt,
+        long Opened, long? Resolved, int Attempts, string Endpoint);
+
+    internal static Uri Validate(string url)
+    {
+        if (url.Length > 2048 || !Uri.TryCreate(url, UriKind.Absolute, out var endpoint) ||
+            endpoint.Scheme != Uri.UriSchemeHttps || endpoint.Fragment != "" || endpoint.UserInfo != "" ||
+            endpoint.IsLoopback || endpoint.HostNameType != UriHostNameType.Dns ||
+            !endpoint.IdnHost.Contains('.') || endpoint.IdnHost.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
+            throw new SafeError("Use an HTTPS webhook with a fully qualified DNS name, without user information or a fragment.");
+        return endpoint;
+    }
+
+    // One sender per manager. Retry transient failures with the same idempotency key.
+    // Membership and content of an alert are confined to fixed labels and the cluster name.
+    internal static async Task Dispatch(IDbContextFactory<Store> factory, Vault vault, HttpClient client, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        for (int i = 0; i < 8; i++)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var item = await db.Database.SqlQuery<Delivery>($"""
+                SELECT q.Id, n.JobId, j.Name, n.Code, q.Event, q.NextAttempt, n.Opened, n.Resolved, q.Attempts, s.Endpoint
+                FROM WebhookQueue q JOIN Notifications n ON q.AlertId=n.Id JOIN Jobs j ON n.JobId=j.Id
+                CROSS JOIN NotificationSettings s
+                WHERE s.Endpoint IS NOT NULL AND j.Status!='Destroyed' AND q.State='Pending' AND q.NextAttempt<={now}
+                  AND NOT EXISTS (SELECT 1 FROM WebhookQueue prev WHERE prev.AlertId=q.AlertId AND prev.Id<q.Id AND prev.State='Pending')
+                ORDER BY q.NextAttempt, q.Id LIMIT 1
+                """).SingleOrDefaultAsync(ct);
+            if (item == null) return;
+            var state = "Pending";
+            try
+            {
+                var url = Validate(vault.Open("alert-webhook", item.Endpoint));
+                using var request = new HttpRequestMessage(HttpMethod.Post, url);
+                var key = $"talos-{item.Id}-{item.Opened}";
+                request.Headers.Add("Idempotency-Key", key);
+                request.Content = JsonContent.Create(new
+                {
+                    id = key,
+                    cluster = item.Name,
+                    rule = item.Code,
+                    action = item.Event,
+                    at = DateTimeOffset.FromUnixTimeSeconds(item.Event == "opened" ? item.Opened : item.Resolved!.Value)
+                });
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (response.IsSuccessStatusCode) state = "Delivered";
+                else if ((int)response.StatusCode < 500 && response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout))
+                    state = "Failed";
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { /* Request exceptions can contain secret URLs. */ }
+            if (state == "Pending" && item.Attempts >= 2) state = "Failed";
+            var next = now + 30 * (1 << item.Attempts);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE WebhookQueue SET Attempts=Attempts+1, State={state}, NextAttempt={next}
+                WHERE Id={item.Id} AND State='Pending'
+                """, ct);
+        }
+    }
+}

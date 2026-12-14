@@ -1,0 +1,282 @@
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Identity
+@inject AuthenticationStateProvider Auth
+@inject Sessions Sessions
+@inject IDbContextFactory<Store> Factory
+@inject IPasswordHasher<Admin> Hasher
+@inject Vault Vault
+@inject BackupWorker Worker
+@inject EtcdSnapshots Etcd
+@inject Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions> KeyOptions
+@implements IDisposable
+
+<div><h1>Backups</h1>
+    <p>Keep recovery copies outside the cluster. Use a private, encrypted bucket. Store the manager’s protection keys separately.</p>
+</div>
+@if (error != null) { <div class="warning" role="alert">@error</div> }
+@if (loaded)
+{
+    <section class="well stack">
+        <div class="row"><h2>Manager database</h2><span role="status">@Worker.Status</span></div>
+        @if (saved.Stream != "") { <code>@saved.Bucket/@saved.Root/manager.db</code> }
+        @if (saved.Stream != "" && kitNeeded)
+        {
+            <p class="warning">Download a fresh recovery kit below. The current settings and protection keys have no matching kit export.</p>
+        }
+        <p>Litestream streams SQLite changes while the manager runs. Verify a restore to check a fresh marker and database integrity in a temporary copy. The live database stays in place.</p>
+        <div class="actions">
+            <button disabled="@(!saved.Enabled || busy)" @onclick="Verify">Verify restore</button>
+            <button disabled="@(!saved.Enabled || busy)" @onclick="Sync">Sync now</button>
+            <button disabled="@(saved.Stream == "" || busy)" @onclick="Snapshots">List snapshots</button>
+            <button disabled="@busy" @onclick="Refresh">Refresh status</button>
+            <span>@Worker.LastCheck</span>
+        </div>
+        @if (diagnostics != null) { <p>@diagnostics</p> }
+        @if (saved.Stream != "")
+        {
+            <details>
+                <summary>Test point-in-time recovery</summary>
+                <p>Verify a retained UTC time in temporary storage. For a new host use the encrypted kit and the same UTC time with <code>--recover</code>.</p>
+                <label>Recovery time in UTC<input type="datetime-local" step="1" @bind="point" @bind:format="yyyy-MM-ddTHH:mm:ss" /></label>
+                <button disabled="@(busy || point == null)" @onclick="CheckTime">Verify selected time</button>
+            </details>
+        }
+        @if (snapshots != null)
+        {
+            <h3>Latest full snapshots · @snapshots.Length shown</h3>
+            <p>Incremental changes between full snapshots are also available for point-in-time recovery.</p>
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>UTC</th><th>Bytes</th><th>Transaction</th></tr></thead>
+                    <tbody>
+                        @foreach (var snapshot in snapshots)
+                        {
+                            <tr><td>@snapshot.Timestamp.ToString("u")</td><td>@snapshot.Size.ToString("N0")</td><td>@snapshot.Transaction</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+    <div class="columns">
+        <section class="well stack">
+            <h2>S3 destination</h2>
+            <label>Bucket<input @bind="form.Bucket" placeholder="example-backups" /></label>
+            <label>Region<input @bind="form.Region" /></label>
+            <label>Prefix<input @bind="form.Prefix" /></label>
+            <label>Custom endpoint · leave blank for AWS<input @bind="form.Endpoint" placeholder="https://s3.example.org" /></label>
+            <label><input type="checkbox" @bind="form.PathStyle" /> Use path-style addressing</label>
+            <p>Use the HTTPS service address for MinIO or RustFS. Changing destinations starts a new backup history.</p>
+            <details>
+                <summary>Private S3 certificate authority</summary>
+                <label>Trusted CA certificates (PEM)<textarea rows="5" spellcheck="false" maxlength="20000" @bind="form.Ca"></textarea></label>
+                <p>For a custom endpoint only. Re-enter both credentials when changing trust.</p>
+            </details>
+            <label>Access key ID<input autocomplete="off" @bind="form.Access" /></label>
+            <label>Secret access key<input type="password" autocomplete="new-password" @bind="form.Secret" /></label>
+            @if (saved.Stream != "") { <p>Leave both blank to keep credentials for the same destination.</p> }
+        </section>
+        <section class="well stack">
+            <h2>Schedule</h2>
+            <label><input type="checkbox" @bind="form.Enabled" /> Stream the manager database</label>
+            <label>Sync interval in seconds<input type="number" min="1" max="300" @bind="form.SyncSeconds" /></label>
+            <label>Retention in days for both backup types<input type="number" min="2" max="365" @bind="form.KeepDays" /></label>
+            <details>
+                <summary>Advanced Litestream settings</summary>
+                <div class="stack">
+                    <label>Full snapshot interval in hours<input type="number" min="1" max="24" @bind="form.SnapshotHours" /></label>
+                    <label>Replica validation interval in hours · 0 disables<input type="number" min="0" max="168" @bind="form.ValidationHours" /></label>
+                    <label><input type="checkbox" @bind="form.VerifyCompaction" /> Verify compaction</label>
+                    <label><input type="checkbox" @bind="form.Retention" /> Allow expired backup deletion for both backup types</label>
+                    <label>S3 storage class · optional<input @bind="form.StorageClass" placeholder="STANDARD" /></label>
+                    <label>S3 KMS key ID · optional<input @bind="form.KmsKey" /></label>
+                </div>
+            </details>
+            <h3>Cluster etcd snapshots</h3>
+            <p>Independent of database streaming. Each selected cluster starts within the next minute. These files contain Kubernetes secrets. Configure bucket encryption and restrict read access.</p>
+            <label>Hours between snapshots<input type="number" min="1" max="168" @bind="form.EtcdHours" /></label>
+            @if (clusters.Length == 0) { <p>No completed managed clusters yet.</p> }
+            @foreach (var c in clusters)
+            {
+                <div class="row">
+                    <label><input type="checkbox" checked="@selected.Contains(c.Id)" @onchange="e => Toggle(c.Id, e.Value is true)" /> @c.Name</label>
+                    @if (saved.Clusters.Contains(c.Id))
+                    {
+                        <button disabled="@busy" @onclick="() => Request(c.Id)">Snapshot etcd now</button>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+    <section class="well stack">
+        <label>Local administrator password<input type="password" autocomplete="current-password" @bind="password" /></label>
+        <div class="actions">
+            <button disabled="@busy" @onclick="() => Apply(false)">Test bucket access</button>
+            <button class="primary" disabled="@busy" @onclick="() => Apply(true)">Save backup settings</button>
+            <span role="status">@(busy ? "Working…" : message)</span>
+        </div>
+    </section>
+    @if (saved.Stream != "")
+    {
+        <details class="well">
+            <summary>Manual Litestream operations</summary>
+            <p>Uses the saved settings. Streaming briefly stops during maintenance. Enforcing retention deletes expired remote data. A local reset discards unsynced replication metadata and requires streaming to be off.</p>
+            <label><input type="checkbox" @bind="confirm" /> I have reviewed the saved destination and deletion risks.</label>
+            <div class="actions">
+                <button disabled="@busy" @onclick="() => Execute(BackupWorker.Operation.Snapshot)">Create snapshot</button>
+                <button disabled="@(!saved.Retention || busy || !confirm)" @onclick="() => Execute(BackupWorker.Operation.Retention)">Enforce retention</button>
+                <button disabled="@(saved.Enabled || busy || !confirm)" @onclick="() => Execute(BackupWorker.Operation.Reset)">Reset local metadata</button>
+            </div>
+        </details>
+    }
+    @if (copies.Length > 0)
+    {
+        <section class="well stack">
+            <h2>Recent etcd snapshots</h2>
+            @foreach (var copy in copies)
+            {
+                <div>@DateTimeOffset.FromUnixTimeSeconds(copy.Stamp).ToString("u") · @copy.Result<br /><code>@copy.ObjectKey</code></div>
+            }
+        </section>
+    }
+}
+
+@code {
+    private BackupSettings saved = new(), form = new();
+    private record Cluster(int Id, string Name);
+    private Cluster[] clusters = [];
+    private bool kitNeeded;
+    private Task Request(int id) => Run(async db =>
+    {
+        await Etcd.Request(db, saved.Revision, id);
+        message = "Snapshot requested. Refresh status to check the verified upload.";
+    });
+    private EtcdSnapshots.Copy[] copies = [];
+    private HashSet<int> selected = [];
+    private bool loaded, busy;
+    private string password = "";
+    private string? message, error;
+    private readonly CancellationTokenSource closing = new();
+    public void Dispose() => closing.Cancel();
+    private void Toggle(int id, bool enabled) { if (enabled) selected.Add(id); else selected.Remove(id); }
+
+    protected override Task OnInitializedAsync() => Run(async db =>
+    {
+        saved = (await ManagerBackups.Read(db, Vault)) with { Access = "", Secret = "" };
+        form = saved with { };
+        selected = saved.Clusters.ToHashSet();
+        await History(db);
+        loaded = true;
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var stop = closing.Token;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stop))
+            {
+                if (busy || !loaded) continue;
+#pragma warning disable BL0013
+                if (!Sessions.Valid((await Auth.GetAuthenticationStateAsync()).User)) break;
+#pragma warning restore BL0013
+                await using var db = await Factory.CreateDbContextAsync(stop);
+                var update = await db.Database.SqlQuery<EtcdSnapshots.Copy>($"SELECT * FROM EtcdCopies WHERE Stream={saved.Stream}")
+                    .OrderByDescending(c => c.Stamp).Take(20).ToArrayAsync(stop);
+                if (!busy) { copies = update; StateHasChanged(); }
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception) { error = "Automatic refresh stopped. Reload to check backup status."; }
+    }
+
+    private async Task History(Store db)
+    {
+        if (saved.Stream != "" && KeyOptions.Value.XmlRepository is { } ring)
+        {
+            var fingerprint = RecoveryKit.Fingerprint(ring.GetAllElements());
+            kitNeeded = !await db.Database.SqlQuery<int>($"SELECT Id AS Value FROM KitExports WHERE Revision={saved.Revision} AND Fingerprint={fingerprint}").AnyAsync();
+        }
+        var candidates = await db.Jobs.Where(j => j.Status == "Complete").Select(j => new { j.Id, j.Name, j.Intent }).ToArrayAsync();
+        clusters = candidates.Where(j => !System.Text.Json.JsonSerializer.Deserialize<Plan>(j.Intent)!.Imported)
+            .Select(j => new Cluster(j.Id, j.Name)).ToArray();
+        selected.IntersectWith(await db.Jobs.Where(j => j.Status != "Destroyed").Select(j => j.Id).ToArrayAsync());
+        copies = await db.Database.SqlQuery<EtcdSnapshots.Copy>($"SELECT * FROM EtcdCopies WHERE Stream={saved.Stream}")
+            .OrderByDescending(c => c.Stamp).Take(20).ToArrayAsync();
+    }
+
+    private string? diagnostics;
+    private bool confirm;
+    private BackupWorker.Snapshot[]? snapshots;
+    private Task Refresh() => Run(async db =>
+    {
+        await History(db);
+        diagnostics = saved.Enabled ? await Worker.Diagnostics(db, closing.Token) : null;
+    });
+    private Task Sync() => Run(async db =>
+    {
+        await Worker.Sync(db, closing.Token);
+        diagnostics = await Worker.Diagnostics(db, closing.Token);
+        message = "Remote sync confirmed.";
+    });
+    private Task Snapshots() => Run(async db => snapshots = await Worker.History(db, closing.Token));
+    private Task Execute(BackupWorker.Operation op) => Run(async db =>
+    {
+        if (op != BackupWorker.Operation.Snapshot && !confirm) throw new SafeError("Review the risks first.");
+        confirm = false;
+        snapshots = null;
+        await Worker.OneShot(db, saved.Revision, op, closing.Token);
+        message = $"Litestream {op} completed.";
+    });
+    private DateTime? point;
+    private Task CheckTime() => Run(db => Worker.Verify(db, closing.Token, point));
+    private Task Verify() => Run(db => Worker.Verify(db, closing.Token));
+    private Task Apply(bool save) => Run(async db =>
+    {
+        var admin = await db.Admins.SingleAsync();
+        if (Hasher.VerifyHashedPassword(admin, admin.Hash, password) == PasswordVerificationResult.Failed)
+            throw new SafeError("Check the local administrator password.");
+        form.Clusters = selected.ToArray();
+        var next = form.Prepare(await ManagerBackups.Read(db, Vault));
+        if (!save)
+        {
+            using var client = EtcdSnapshots.Client(next);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+            limit.CancelAfter(TimeSpan.FromSeconds(20));
+            await client.ListObjectsV2Async(new() { BucketName = next.Bucket, Prefix = next.Prefix + "/", MaxKeys = 1 }, limit.Token);
+            message = "Bucket listing succeeded. Verify a restore after enabling writes.";
+            return;
+        }
+        await ManagerBackups.Save(db, Vault, next);
+        Worker.Reload();
+        Etcd.Wake();
+        snapshots = null;
+        diagnostics = null;
+        confirm = false;
+        saved = next with { Access = "", Secret = "" };
+        form = saved with { };
+        message = "Settings saved.";
+        await History(db);
+    });
+
+    private async Task Run(Func<Store, Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try
+        {
+#pragma warning disable BL0013
+            if (!Sessions.Valid((await Auth.GetAuthenticationStateAsync()).User)) throw new SafeError("Sign in as administrator again.");
+#pragma warning restore BL0013
+            await using var db = await Factory.CreateDbContextAsync();
+            await action(db);
+        }
+        catch (SafeError e) { error = e.Message; }
+        catch (Amazon.S3.AmazonS3Exception) { error = "S3 rejected the request. Check credentials, region and bucket listing permissions."; }
+        catch (Exception) { error = "Backup operation failed. Check network access, TLS, protection keys and disk space."; }
+        finally { password = ""; busy = false; }
+    }
+}

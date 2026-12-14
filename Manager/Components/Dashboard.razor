@@ -1,4 +1,4 @@
-@attribute [Authorize]
+@attribute [Authorize(Roles = "Administrator")]
 
 @if (!Toolchain.Current.Ready)
 {
@@ -20,10 +20,11 @@ else if (view == View.Connection)
         {
             <p class="warning">Cannot decrypt saved credentials. Restore your original keys first if possible. Saving replaces the unreadable connection after checking the original vCenter inventory. Recover downloads separately from a talosconfig backup.</p>
         }
+        @if (adding) { <button @onclick="() => { adding = false; Back(); }">Cancel adding vCenter</button> }
         <p>Credentials are encrypted and used by background deployments.</p>
     </div>
     <div class="columns">
-        <ConnectionForm Saved="@saved" Locked="@(jobs.Length > 0 && !lostKeys)" OnSaved="Saved" OnCancel="Back" />
+        <ConnectionForm Saved="@(adding ? null : saved)" Locked="@(saved != null && !adding && !lostKeys)" OnSaved="Saved" OnCancel="Back" />
         <aside class="well">
             <h2>Before you deploy</h2>
             @if (Toolchain.Current.Ready) { <ToolStatus /> }
@@ -45,13 +46,24 @@ else if (saved is not null)
         }
         <span>Updated @checkedAt.ToString("HH:mm:ss") UTC</span>
     </nav>
+    <AlertCenter Jobs="jobs" Selected="Select" />
     <div class="intro row">
         <div>
             <h1>@Heading</h1>
-            <p>@saved.Url</p>
+            @if (endpoints.Length > 1 && view is View.Clusters or View.Machines)
+            {
+                <label>vCenter for new clusters and recovery
+                    <select value="@saved.Url" @onchange="ChooseEndpoint">
+                        @foreach (var endpoint in endpoints) { <option value="@endpoint">@endpoint</option> }
+                    </select>
+                </label>
+                <p>Fleet views include all saved endpoints. Existing clusters keep their original binding.</p>
+            }
+            else { <p>@(view == View.Status ? Active?.Plan.VCenter ?? endpoints.FirstOrDefault() : saved.Url)</p> }
         </div>
         <div class="actions">
-            <button type="button" @onclick="() => view = View.Connection">Edit vCenter</button>
+            <button type="button" @onclick="EditEndpoint">Edit vCenter</button>
+            <button type="button" @onclick="() => { adding = true; view = View.Connection; }">Add vCenter</button>
             @if (view != View.Create)
             {
                 <button type="button" class="primary" @onclick="() => view = View.Create"><Icon Name="plus" /> New cluster</button>
@@ -83,7 +95,7 @@ else if (saved is not null)
             }
             else if (Active is { } job)
             {
-                <Progress @key="job.Id" Job="job" Sample="samples.GetValueOrDefault(job.Id)" Changed="Refresh" />
+                <Progress Administrator="true" @key="job.Id" Job="job" Sample="samples.GetValueOrDefault(job.Id)" Changed="Refresh" />
             }
             else
             {

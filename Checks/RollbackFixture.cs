@@ -10,7 +10,7 @@ sealed partial class Fixture : ITalosRollback
     public Task<Guid> Boot(string dir, Node node, Node[] nodes, CancellationToken ct)
     {
         var index = UnrelatedReboot ? 4 : Rollbacks.Contains(node.Name) ? 3 :
-            Versions.GetValueOrDefault(node.Name) == TalosEngine.Version ? 2 : 1;
+            Versions.GetValueOrDefault(node.Name) switch { TalosEngine.Version => 2, "v1.14.6" => 5, _ => 1 };
         return Task.FromResult(new Guid(index, 0, 0, new byte[8]));
     }
 

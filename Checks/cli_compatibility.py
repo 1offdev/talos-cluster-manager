@@ -62,9 +62,11 @@ def latest(approved):
                 binary = hashlib.sha256(tar.extractfile("govc").read()).hexdigest()
         url = f"https://dl.k8s.io/release/v{kube}/bin/{system}/{arch}/kubectl.sha256"
         platforms[target] = dict(GovcArchive=archive, Govc=binary,
+                                 Helm=pins["Helm"], HelmArchive=pins["HelmArchive"],
+                                 Litestream=pins["Litestream"], LitestreamArchive=pins["LitestreamArchive"],
                                  Talosctl=digest(ctl["talosctl-" + target].removeprefix("sha256:")),
                                  Kubectl=digest(fetch(url).decode().strip()))
-    candidate = dict(Govc=govc, Talosctl=talos, Kubectl=kube, Platforms=platforms)
+    candidate = dict(Govc=govc, Talosctl=talos, Kubectl=kube, Litestream=approved["Litestream"], Helm=approved["Helm"], Platforms=platforms)
     for name in ("Govc", "Talosctl", "Kubectl"):
         if candidate[name] == approved[name]:
             for target in platforms:

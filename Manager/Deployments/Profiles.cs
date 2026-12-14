@@ -76,13 +76,13 @@ public partial class ConsoleService
     public async Task<EnvironmentProfile[]> ListProfiles()
     {
         await using var db = await Authorized();
-        return await Profiles.List(db, vault.Read(await db.Admins.SingleAsync()).Url);
+        return await Profiles.List(db, vault.Read(await db.Admins.SingleAsync(), selectedEndpoint).Url);
     }
 
     public async Task SaveProfile(EnvironmentProfile profile, EnvironmentProfile? previous)
     {
         await using var db = await Authorized();
-        var c = vault.Read(await db.Admins.SingleAsync());
+        var c = vault.Read(await db.Admins.SingleAsync(), selectedEndpoint);
         profile.Validate(await vm.Discover(c, profile.Placement, CancellationToken.None));
         await Profiles.Save(db, c.Url, profile, previous);
     }

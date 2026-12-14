@@ -1,0 +1,199 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+@if (inbox != null)
+{
+    var open = inbox.Open;
+    var failed = inbox.Failed;
+    var last = inbox.LastScan == null ? (DateTime?)null : DateTimeOffset.FromUnixTimeSeconds(inbox.LastScan.Value).UtcDateTime;
+    <details>
+        <summary>
+            <span aria-live="polite" class="@(inbox.Unread > 0 || failed > 0 ? "warning" : "")">
+                Alerts · @inbox.Unread new · @open open
+                @if (failed > 0) { <span> · @failed failed deliveries</span> }
+            </span>
+        </summary>
+        <div class="stack">
+            <div class="row">
+                <div>
+                    <h2>Notifications</h2>
+                    <p>In-app notifications are always on. HTTPS webhook @(inbox.HasWebhook ? "enabled" : "off").</p>
+                </div>
+                <button type="button" disabled="@(busy || edit != null)" @onclick="StartEdit">Configure alerts</button>
+            </div>
+            <p>Completed clusters are checked in the background about every 30 seconds. Most recent check @(last?.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "pending").</p>
+            @if (Jobs.Any(j => j.Status == "Complete") && (last == null || last < DateTime.UtcNow.AddMinutes(-3)))
+            {
+                <p class="warning">No recent background check. Verify manager tools and cluster access.</p>
+            }
+            @if (edit != null)
+            {
+                <fieldset class="well stack" disabled="@busy">
+                    <legend>Alert rules for all completed clusters</legend>
+                    <div class="pair">
+                        <label><input type="checkbox" @bind="edit.Api" /> Kubernetes API unavailable</label>
+                        <label><input type="checkbox" @bind="edit.Nodes" /> Missing or unready nodes</label>
+                        <label><input type="checkbox" @bind="edit.Etcd" /> etcd disagreement or outage</label>
+                        <label><input type="checkbox" @bind="edit.Services" /> Talos service failure</label>
+                        <label><input type="checkbox" @bind="edit.Workloads" /> Unready workload pods</label>
+                        <label><input type="checkbox" @bind="edit.Inventory" /> Missing or powered-off VMs</label>
+                        <label><input type="checkbox" @bind="edit.Certificates" /> Client certificate renewal</label>
+                        <label><input type="checkbox" @bind="edit.Utilization" /> High VM utilization</label>
+                    </div>
+                    <div class="pair">
+                        <label>CPU threshold (%)<input type="number" min="1" max="100" @bind="edit.Cpu" disabled="@(!edit.Utilization)" /></label>
+                        <label>Memory threshold (%)<input type="number" min="1" max="100" @bind="edit.Memory" disabled="@(!edit.Utilization)" /></label>
+                        <label>Certificate warning (days)<input type="number" min="1" max="365" @bind="edit.Days" disabled="@(!edit.Certificates)" /></label>
+                        <label>Consecutive checks to trigger<input type="number" min="1" max="10" @bind="edit.Samples" /></label>
+                    </div>
+                    <p>One healthy check resolves an alert. A failed background sample always counts toward a monitoring alert.</p>
+                    <div>
+                        <label for="alert-hook">@(inbox.HasWebhook ? "Replace HTTPS webhook" : "Optional HTTPS webhook")</label>
+                        <input id="alert-hook" type="password" autocomplete="off" maxlength="2048" disabled="@clear"
+                            @bind="endpoint" placeholder="@(inbox.HasWebhook ? "Leave empty to keep the saved endpoint" : "https://alerts.example.com/manager")" />
+                        <p>Saving enables automatic JSON posts with cluster name, rule, timestamp, event ID and opening or resolution state. Use a trusted HTTPS destination. Replacing or disabling it cancels pending deliveries.</p>
+                    </div>
+                    @if (inbox.HasWebhook)
+                    {
+                        <label><input type="checkbox" @bind="clear" /> Disable and remove saved webhook</label>
+                    }
+                    <div class="actions">
+                        <button type="button" @onclick="CancelEdit">Cancel</button>
+                        <button type="button" class="primary" @onclick="Save">Save alert rules</button>
+                    </div>
+                </fieldset>
+            }
+            @if (message != null) { <p role="status">@message</p> }
+            @if (inbox.Alerts.Length > 0)
+            {
+                <div class="scroll" style="max-height:28rem">
+                    <table>
+                        <thead><tr><th>Cluster</th><th>Condition</th><th>Opened (UTC)</th><th>Webhook</th><th>Status</th></tr></thead>
+                        <tbody>
+                            @foreach (var alert in inbox.Alerts)
+                            {
+                                var job = Jobs.FirstOrDefault(j => j.Id == alert.JobId);
+                                <tr @key="alert.Id">
+                                    <td>
+                                        @if (job != null)
+                                        {
+                                            <button type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Name</button>
+                                        }
+                                        else { <span>Deployment @alert.JobId</span> }
+                                    </td>
+                                    <td>@alert.Summary</td>
+                                    <td>@Stamp(alert.Opened)</td>
+                                    <td class="@(alert.Delivery == "Failed" ? "warning" : "")">@alert.Delivery</td>
+                                    <td>
+                                        @if (alert.Resolved is long end)
+                                        {
+                                            <span>Resolved @Stamp(end)</span>
+                                        }
+                                        else if (alert.Acknowledged is long ack)
+                                        {
+                                            <span>Acknowledged @Stamp(ack)</span>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" disabled="@busy" @onclick="() => Acknowledge(alert.Id)">Acknowledge</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p>Showing up to 150 alerts, open first. Acknowledging keeps an alert open until recovery.</p>
+            }
+            else
+            {
+                <p>No notifications yet. Resolved alerts are kept for 30 days.</p>
+            }
+        </div>
+    </details>
+}
+@if (error != null) { <p class="warning" role="alert">@error</p> }
+
+@code {
+    [Parameter, EditorRequired] public Job[] Jobs { get; set; } = [];
+    [Parameter] public EventCallback<int> Selected { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private AlertInbox? inbox;
+    private AlertRules? edit;
+    private long revision;
+    private string endpoint = "";
+    private bool busy, clear;
+    private string? error, message;
+    private static string Stamp(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).ToString("MM-dd HH:mm");
+
+    private void StartEdit()
+    {
+        edit = inbox!.Rules with { };
+        revision = inbox.Revision;
+        message = null;
+    }
+
+    private void CancelEdit()
+    {
+        endpoint = "";
+        clear = false;
+        edit = null;
+        error = null;
+    }
+
+    private Task Save() => Change(async () =>
+    {
+        await Service.SaveRules(edit!, revision, clear ? "" : endpoint.Trim(), clear, stop.Token);
+        CancelEdit();
+        message = "Alert settings saved. Changes apply at the next check.";
+    });
+
+    private Task Acknowledge(long id) => Change(async () =>
+    {
+        await Service.Acknowledge(id, stop.Token);
+        message = "Alert list refreshed.";
+    });
+
+    private async Task Change(Func<Task>? update = null)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            if (update != null) await update();
+            inbox = await Service.Notifications(stop.Token);
+            error = null;
+        }
+        catch (Exception ex) when (!stop.IsCancellationRequested)
+        {
+            if (update == null) inbox = null;
+            error = ex is SafeError ? ex.Message : "Cannot refresh notifications. Verify your session and reload.";
+        }
+        finally { busy = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var ct = stop.Token;
+        try
+        {
+            do
+            {
+                if (edit == null)
+                {
+                    await Change();
+                    if (!ct.IsCancellationRequested) StateHasChanged();
+                }
+                await Task.Delay(TimeSpan.FromSeconds(10), ct);
+            } while (!ct.IsCancellationRequested);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace Manager;
 
-public sealed class Tools : ITools
+public sealed partial class Tools : ITools
 {
     static Process Start(ProcessStartInfo info, string tool)
     {
@@ -20,8 +20,7 @@ public sealed class Tools : ITools
     public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null, string? cwd = null, int seconds = 120, string? input = null)
         => Execute(Toolchain.Current.Resolve(tool), tool, args, ct, env, cwd, seconds, input);
 
-    internal static async Task<Result> Execute(string executable, string tool, string[] args, CancellationToken ct,
-        Dictionary<string, string>? env = null, string? cwd = null, int seconds = 120, string? input = null)
+    private static ProcessStartInfo Prepare(string executable, string[] args, Dictionary<string, string>? env, string? cwd)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var info = new ProcessStartInfo(executable)
@@ -38,6 +37,13 @@ public sealed class Tools : ITools
         foreach (var key in new[] { "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "PATH" })
             info.Environment[key] = Environment.GetEnvironmentVariable(key);
         if (env != null) foreach (var pair in env) info.Environment[pair.Key] = pair.Value;
+        return info;
+    }
+
+    internal static async Task<Result> Execute(string executable, string tool, string[] args, CancellationToken ct,
+        Dictionary<string, string>? env = null, string? cwd = null, int seconds = 120, string? input = null)
+    {
+        var info = Prepare(executable, args, env, cwd);
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timer.CancelAfter(TimeSpan.FromSeconds(seconds));
         var token = timer.Token;

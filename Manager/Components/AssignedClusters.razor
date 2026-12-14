@@ -1,0 +1,110 @@
+@attribute [Authorize(Roles = "Member")]
+@implements IAsyncDisposable
+@inject ConsoleService Service
+
+<div class="intro">
+    <h1>Assigned clusters</h1>
+    <p>Only clusters shared with you appear here. Updates every five seconds.</p>
+</div>
+@if (error)
+{
+    <div class="error" role="alert">Access changed or unavailable. <a href="/" data-enhance-nav="false">Reload and sign in again</a>.</div>
+}
+else if (jobs == null)
+{
+    <p role="status">Loading assigned clusters…</p>
+}
+else if (jobs.Length == 0)
+{
+    <p>No clusters assigned. Ask the administrator to grant access.</p>
+}
+else
+{
+    <div class="columns">
+        @if (Active is { } job)
+        {
+            <Progress Job="job" Changed="Refresh" Sample="@sample" @key="job.Id" />
+        }
+        <aside class="well stack">
+            <h2>Clusters</h2>
+            <ul class="jobs" role="list">
+                @foreach (var item in jobs)
+                {
+                    <li @key="item.Id">
+                        <button type="button" class="row" aria-current="@(selected == item.Id ? "true" : null)" @onclick="() => Select(item.Id)">
+                            @item.Name <span class="badge" data-status="@item.Status">@item.Status</span>
+                        </button>
+                    </li>
+                }
+            </ul>
+        </aside>
+    </div>
+}
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private Job[]? jobs;
+    private Job? Active => jobs?.FirstOrDefault(j => j.Id == selected);
+    private int selected, request;
+    private Readiness? sample;
+    private bool error;
+
+    private async Task Select(int id)
+    {
+        sample = null;
+        selected = id;
+        await Refresh();
+    }
+
+    private async Task Refresh()
+    {
+        int current = ++request;
+        try
+        {
+            var assigned = await Service.Jobs();
+            if (current != request || stop.IsCancellationRequested) return;
+            jobs = assigned;
+            error = false;
+            if (Active == null)
+            {
+                selected = jobs.FirstOrDefault()?.Id ?? 0;
+                sample = null;
+            }
+            if (Active is { Status: "Complete", HasKubeconfig: true } job && job.Allows(ClusterAction.Monitor))
+            {
+                var result = await Service.ReadinessFor(selected, stop.Token);
+                if (current == request) sample = result;
+            }
+        }
+        catch (Exception)
+        {
+            if (current != request || stop.IsCancellationRequested) return;
+            jobs = null;
+            sample = null;
+            error = true;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var token = stop.Token;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Refresh();
+                if (token.IsCancellationRequested) break;
+                StateHasChanged();
+                await Task.Delay(TimeSpan.FromSeconds(5), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync();
+        stop.Dispose();
+    }
+}

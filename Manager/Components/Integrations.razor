@@ -1,0 +1,137 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<details>
+    <summary>Cluster integrations</summary>
+    <div class="stack">
+        <p>Controller installation requires cluster-wide permissions. Only install on a cluster without a conflicting provider, namespace or custom resource definition. No automatic removal or upgrade is performed.</p>
+        @foreach (var entry in history)
+        {
+            <div class="well" @key="entry.App">
+                <strong>@(AddOn.Catalog.FirstOrDefault(a => a.Id == entry.App)?.Label ?? entry.App) @entry.Version · @entry.Status</strong>
+                <p class="@(entry.Status == "Paused" ? "warning" : "")">@entry.Message</p>
+                <small>@DateTimeOffset.FromUnixTimeSeconds(entry.Changed).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</small>
+            </div>
+        }
+        @if (error != null) { <p class="warning" role="alert">@error</p> }
+        <fieldset class="stack" disabled="@(busy || Active)">
+            <legend>Install an integration</legend>
+            <label>Component
+                <span class="select">
+                    <select id="integration-name" @bind="choice" @bind:after="Reset">
+                        <option value="">Choose a component</option>
+                        @foreach (var app in AddOn.Catalog.Where(a => !a.Id.EndsWith("-sync", StringComparison.Ordinal)))
+                        {
+                            <option value="@app.Id" disabled="@history.Any(h => h.App == app.Id && h.Status == "Installed")">@app.Label · @app.Version</option>
+                        }
+                    </select>
+                    <Icon Name="chevron-down" />
+                </span>
+            </label>
+            @if (choice != "")
+            {
+                var selected = AddOn.Get(choice);
+                <p>Target namespace <strong>@selected.Namespace</strong> on <strong>@Job.Name</strong>.</p>
+                <p class="warning">@selected.Impact</p>
+                @if (choice == "metallb") { <p>Gateway VIP · @(Job.Plan.GatewayVip ?? "No reservation")</p> }
+                @if (choice == "f5")
+                {
+                    <p>F5 VIP · @(Job.Plan.F5Vip ?? "No reservation")</p>
+                    <label>BIG-IP HTTPS origin<input type="url" @bind="target" placeholder="https://bigip.example.org" /></label>
+                    <label>Dedicated BIG-IP partition<input @bind="scope" /></label>
+                }
+                @if (choice is "cpi" or "csi")
+                {
+                    <p>Uses the connected vCenter. Verify the certificate fingerprint independently with your vCenter administrator.</p>
+                    <label>Datacenter name<input @bind="scope" /></label>
+                    <label>Trusted certificate thumbprint (SHA-1, colon-separated)<input @bind="thumbprint" /></label>
+                }
+                @if (choice is "cpi" or "csi" or "f5")
+                {
+                    <p>The dedicated account is stored as a Kubernetes Secret on this cluster. Restrict access to that namespace.</p>
+                    <label>Service account username<input @bind="username" autocomplete="off" /></label>
+                    <label>Service account password<input type="password" @bind="password" autocomplete="new-password" /></label>
+                }
+                @if (history.Any(h => h.App == choice && h.Status == "Paused"))
+                {
+                    <p class="warning">Confirm only after inspecting and clearing the earlier partial installation. An existing release cannot be adopted.</p>
+                }
+                <label>Type @Job.Name to authorize installation<input id="integration-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" /></label>
+                <div class="actions">
+                    <button type="button" @onclick="Cancel">Cancel</button>
+                    <button type="button" disabled="@(confirmation != Job.Name)" class="primary" @onclick="Install">Install integration</button>
+                </div>
+            }
+        </fieldset>
+    </div>
+    @if (!Active && history.Any(h => h.App is "argo" or "flux" && h.Status == "Installed"))
+    {
+        <GitOpsBootstrap Job="Job" @key="GitOpsKey" />
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    private IntegrationState[] history = [];
+    private string GitOpsKey => string.Join(',', history.Where(h => h.Status == "Installed").Select(h => h.App).Order());
+    private bool Active => history.Any(x => x.Status is "Queued" or "Running");
+    private string choice = "", target = "", scope = "", thumbprint = "", username = "", password = "", confirmation = "";
+    private bool busy;
+    private string? error;
+    private readonly CancellationTokenSource stop = new();
+
+    private void Reset()
+    {
+        error = null;
+        target = scope = thumbprint = username = password = confirmation = "";
+    }
+
+    private void Cancel() { choice = ""; Reset(); }
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        try { history = await Service.IntegrationHistory(Job.Id); }
+        catch (Exception) { error = "Cannot read installations. Check administrator access."; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var ct = stop.Token;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (busy) continue;
+                var previous = history;
+                await Load();
+                if (!ct.IsCancellationRequested && (!previous.SequenceEqual(history) || error != null)) StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task Install()
+    {
+        if (busy || Active) return;
+        busy = true;
+        try
+        {
+            await Service.Install(Job.Id, choice, new(username, password, target, scope, thumbprint), confirmation);
+            Cancel();
+            await Load();
+        }
+        catch (SafeError ex) { error = ex.Message; }
+        catch (Exception) { error = "Cannot confirm installation request. Check installation history before retrying."; }
+        finally { password = ""; busy = false; }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

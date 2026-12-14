@@ -1,0 +1,161 @@
+@page "/users"
+@attribute [Authorize(Roles = "Administrator")]
+@using Microsoft.EntityFrameworkCore
+@inject Store Db
+@inject SingleSignOn Sso
+
+<PageTitle>Users · Talos Cluster Manager</PageTitle>
+<header>
+    <div class="container row">
+        <Brand />
+        <a href="/" data-enhance-nav="false">Back to dashboard</a>
+    </div>
+</header>
+<main class="container workspace stack">
+    <div>
+        <h1>Users</h1>
+        <p>Local accounts can only see assigned clusters. The administrator manages settings, cluster creation, recovery and account access.</p>
+    </div>
+    <div class="columns">
+        <form action="/security/accounts" method="post" class="stack">
+            <AntiforgeryToken />
+            <input type="hidden" name="id" value="@account?.Id" />
+            <input type="hidden" name="revision" value="@account?.Revision" />
+            <h2>@(account == null ? "Add local user" : $"Edit {account.Name}")</h2>
+            @if (Message is { } feedback)
+            {
+                <div class="@(Status == "saved" ? "success" : "error")" role="status">@feedback</div>
+            }
+            <div>
+                <label for="username">Username</label>
+                <input name="username" id="username" required readonly="@(account != null)" maxlength="48"
+                       autocomplete="off" value="@account?.Name" />
+                @if (account == null)
+                {
+                    <p>Use letters, numbers, dots, underscores and hyphens. Names are stored in lowercase.</p>
+                }
+            </div>
+            <div class="pair">
+                <div>
+                    <label for="member-password">@(account == null ? "Local password" : "New password (optional)")</label>
+                    <input type="password" id="member-password" name="password" minlength="14" maxlength="1024"
+                           required="@(account == null)" autocomplete="new-password" />
+                </div>
+                <div>
+                    <label for="member-confirm">Confirm password</label>
+                    <input type="password" id="member-confirm" name="confirm" minlength="14" maxlength="1024"
+                           required="@(account == null)" autocomplete="new-password" />
+                </div>
+            </div>
+            <p>Use at least 14 characters. Signing in with this password remains possible after linking single sign-on.</p>
+            <label><input type="checkbox" name="enabled" checked="@(account?.Enabled ?? true)" /> Account enabled</label>
+            <section class="stack">
+                <h2>Single sign-on</h2>
+                @if (Sso.Current is { } provider)
+                {
+                    <input type="hidden" name="issuer" value="@provider.Issuer" />
+                    <p>Enter the exact subject claim for <strong>@provider.Issuer</strong>. Leave blank to keep local sign-in only or unlink this account.</p>
+                    @if (account?.Issuer != null && account.Issuer != provider.Issuer)
+                    {
+                        <p class="warning">This account is linked to a different issuer. Saving replaces or clears the old link.</p>
+                    }
+                    <div>
+                        <label for="member-subject">Provider subject (sub)</label>
+                        <input id="member-subject" name="subject" maxlength="512" autocomplete="off"
+                               value="@(account?.Issuer == provider.Issuer ? account?.Subject : null)" />
+                    </div>
+                }
+                else
+                {
+                    <p>Configure an OpenID Connect provider in <a href="/security" data-enhance-nav="false">Security</a> to link this account.</p>
+                    @if (account?.Issuer != null)
+                    {
+                        <input type="hidden" name="issuer" value="@account.Issuer" />
+                        <label><input type="checkbox" checked name="subject" value="@account.Subject" /> Keep inactive link for @account.Issuer</label>
+                    }
+                }
+            </section>
+            <section class="stack">
+                <h2>Cluster permissions</h2>
+                <p>Any grant includes viewing that cluster. Logs also require monitoring. New clusters start with no access.</p>
+                <p class="warning">Configuration downloads give direct administrative access outside this manager. Revoking a grant cannot recall a downloaded credential. Teardown deletes VMs and disks.</p>
+                @if (clusters.Length == 0)
+                {
+                    <p>No clusters are recorded yet. Save the account now and assign access after deployment.</p>
+                }
+                @foreach (var cluster in clusters)
+                {
+                    var rights = grants.GetValueOrDefault(cluster.Id);
+                    <details @key="cluster.Id">
+                        <summary>@cluster.Name · @(rights == ClusterAction.None ? "No access" : $"{ClusterAccess.Choices.Count(c => rights.HasFlag(c.Action))} permissions")</summary>
+                        <div class="pair">
+                            @foreach (var choice in ClusterAccess.Choices)
+                            {
+                                <label>
+                                    <input name="@($"grant-{cluster.Id}")" type="checkbox" value="@choice.Action" checked="@rights.HasFlag(choice.Action)" />
+                                    @choice.Label
+                                </label>
+                            }
+                        </div>
+                    </details>
+                }
+            </section>
+            <div>
+                <label for="admin-password">Current administrator password</label>
+                <input id="admin-password" type="password" name="admin-password" autocomplete="current-password" required />
+                <p>Saving signs this user out everywhere. Background jobs already running continue.</p>
+            </div>
+            <div class="actions">
+                <a href="/" data-enhance-nav="false">Cancel</a>
+                <button type="submit" class="primary">@(account == null ? "Create user" : "Save changes")</button>
+            </div>
+        </form>
+        <aside class="well stack">
+            <div class="row">
+                <h2>Local users</h2>
+                <a href="/users" data-enhance-nav="false">Add user</a>
+            </div>
+            @if (users.Length == 0) { <p>No additional accounts yet.</p> }
+            @foreach (var user in users)
+            {
+                <div class="row" @key="user.Id">
+                    <a href="@($"/users?id={user.Id}")" data-enhance-nav="false">@user.Name</a>
+                    <span>@(!user.Enabled ? "Disabled" : user.Subject == null ? "Local" : "Local + SSO")</span>
+                </div>
+            }
+        </aside>
+    </div>
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+    private LocalAccount[] users = [];
+    private LocalAccount? account;
+    private record Cluster(int Id, string Name);
+    private Cluster[] clusters = [];
+    private Dictionary<int, ClusterAction> grants = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        users = await Db.Accounts.AsNoTracking().OrderBy(a => a.Name).Select(a => new LocalAccount
+        {
+            Name = a.Name, Id = a.Id, Enabled = a.Enabled, Revision = a.Revision, Issuer = a.Issuer, Subject = a.Subject
+        }).ToArrayAsync();
+        account = users.SingleOrDefault(a => a.Id == Id);
+        clusters = await Db.Jobs.OrderBy(j => j.Name).Select(j => new Cluster(j.Id, j.Name)).ToArrayAsync();
+        grants = await Db.Grants.Where(g => g.AccountId == Id).ToDictionaryAsync(g => g.JobId, g => g.Actions);
+    }
+
+    private string? Message => Status switch
+    {
+        "saved" => "Account saved.",
+        "password" => "Check the current administrator password.",
+        "invalid" => "Use matching passwords of at least 14 characters.",
+        "name" => "Choose a valid username beginning with a letter or number. The name admin is reserved.",
+        "duplicate" => "The username or provider identity is already assigned.",
+        "stale" => "The account changed in another session. Review the latest settings before saving.",
+        "link" => "Check the issuer and subject. The administrator identity cannot be assigned.",
+        _ => null
+    };
+}

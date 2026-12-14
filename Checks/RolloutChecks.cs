@@ -9,7 +9,7 @@ internal static class RolloutChecks
 {
     public static async Task Run(string root)
     {
-        foreach (var scenario in new[] { "success", "unhealthy", "post", "drift", "staged", "lost", "stop", "restart",
+        foreach (var scenario in new[] { "success", "earlier", "unhealthy", "post", "drift", "staged", "lost", "stop", "restart",
             "rollback", "failed-upgrade", "noentry", "reboot", "quorum", "drain", "lost-rollback", "interrupted", "cancel-rollback", "single" })
             await Case(Directory.CreateDirectory(Path.Combine(root, "upgrade-" + scenario)).FullName, scenario);
         Console.WriteLine("PASS rolling upgrade and rollback, partial recovery, boot history, health gates, version drift, restart, cancellation, ambiguity, redaction and credential retention");
@@ -32,6 +32,11 @@ internal static class RolloutChecks
         var plan = new Plan("demo", "192.0.2.99", new(), TalosVersion: "v1.14.7", KubernetesVersion: "1.37.0");
         if (scenario == "single") plan = plan with { ControlCount = 1, WorkerCount = 0 };
         var nodes = Enumerable.Range(1, plan.ControlCount + plan.WorkerCount).Select(i => new Node("node-" + i, i <= plan.ControlCount, "vm-" + i, "192.0.2." + i, DiskIdentity: "disk-" + i)).ToArray();
+        if (scenario == "earlier")
+        {
+            plan = plan with { TalosVersion = "v1.14.6" };
+            foreach (var node in nodes) fixture.Versions[node.Name] = plan.TalosVersion;
+        }
         db.Admins.Add(new Admin { Hash = "unused", Credentials = vault.Seal("vcenter", JsonSerializer.Serialize(new Connection("https://example.invalid", "user", "sensitive-value"))) });
         var seed = new Job
         {
@@ -62,6 +67,18 @@ internal static class RolloutChecks
             try { ConsoleService.PrepareUpgrade(job, job, version, name, backup); }
             catch (SafeError) { return; }
             throw new Exception("Unsafe upgrade accepted");
+        }
+        if (scenario == "earlier")
+        {
+            Reject(await Read(), "v1.14.8");
+            var current = await db.Jobs.SingleAsync();
+            ConsoleService.PrepareUpgrade(current, await Read(), "v1.14.7", plan.Name, true);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            await Worker().Next(default);
+            var upgraded = await Read();
+            Check(upgraded.Status == "Complete" && upgraded.Plan.TalosVersion == "v1.14.7" && fixture.Upgrades.Count == nodes.Length);
+            return;
         }
         Reject(await Read(), "latest");
         Reject(await Read(), "v1.14.7");

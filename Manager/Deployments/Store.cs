@@ -7,6 +7,8 @@ namespace Manager;
 
 public class Store(DbContextOptions<Store> options) : DbContext(options)
 {
+    public DbSet<LocalAccount> Accounts => Set<LocalAccount>();
+    public DbSet<ClusterGrant> Grants => Set<ClusterGrant>();
     public DbSet<Admin> Admins => Set<Admin>();
     public DbSet<ReservedVip> Vips => Set<ReservedVip>();
     public DbSet<Job> Jobs => Set<Job>();
@@ -42,6 +44,8 @@ public class Job
     public string? Secrets { get; set; }
     public string? Generated { get; set; }
     [NotMapped] public bool HasTalosconfig { get; init; }
+    [NotMapped] public ClusterAction Permissions { get; set; }
+    public bool Allows(ClusterAction any) => (Permissions & any) != 0;
     [NotMapped] public bool HasKubeconfig { get; init; }
     public string? Kubeconfig { get; set; }
     public string? Talosconfig { get; set; }
@@ -62,7 +66,18 @@ public class Vault(IDataProtectionProvider provider)
 {
     public string Seal(string purpose, string value) => provider.CreateProtector(purpose).Protect(value);
     public string Open(string purpose, string value) => provider.CreateProtector(purpose).Unprotect(value);
-    public Connection Read(Admin admin) => admin.Credentials is null
-        ? throw new SafeError("Connect to vCenter first.")
-        : JsonSerializer.Deserialize<Connection>(Open("vcenter", admin.Credentials))!;
+    public Connection Read(Admin admin, string? endpoint = null)
+    {
+        var all = Connections(admin);
+        return (endpoint == null ? all.FirstOrDefault() : all.SingleOrDefault(c => c.Url == endpoint))
+            ?? throw new SafeError("The bound vCenter connection is unavailable. Restore it before proceeding.");
+    }
+
+    internal Connection[] Connections(Admin admin)
+    {
+        if (admin.Credentials == null) return [];
+        var raw = Open("vcenter", admin.Credentials);
+        // Legacy records and jobs without a binding always resolve to the first endpoint.
+        return raw.StartsWith('[') ? JsonSerializer.Deserialize<Connection[]>(raw)! : [JsonSerializer.Deserialize<Connection>(raw)!];
+    }
 }

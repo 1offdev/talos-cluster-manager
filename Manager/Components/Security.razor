@@ -10,12 +10,12 @@
         <section class="stack"><PasskeySettings /></section>
         <section class="well stack">
             <h2>Single sign-on</h2>
-            <p>Use an OpenID Connect provider with OAuth authorization code flow and PKCE. Only the exact issuer and subject below receive administrator access.</p>
+            <p>Use an OpenID Connect provider with OAuth authorization code flow and PKCE. Only the exact issuer and subject below receive administrator access. Link other identities to local accounts in <a href="/users" data-enhance-nav="false">Users</a>.</p>
             <p>Register this redirect URI with your provider.</p>
             <code>@(Origin + "/signin-oidc")</code>
             @if (Status != null)
             {
-                <p role="status">@(Status == "saved" ? "Sign-in settings saved." : Status == "password" ? "Check your administrator password." : "Check the HTTPS issuer, origin and required fields.")</p>
+                <p role="status">@(Status == "saved" ? "Sign-in settings saved." : Status == "linked" ? "That identity belongs to a local user. Unlink it before assigning administrator access." : Status == "password" ? "Check your administrator password." : "Check the HTTPS issuer, origin and required fields.")</p>
             }
             <form method="post" action="/security/sso" class="stack">
                 <AntiforgeryToken />
@@ -23,7 +23,7 @@
                 <div><label for="issuer">Issuer URL</label><input id="issuer" name="issuer" type="url" placeholder="https://identity.example.com" value="@Config.Current?.Issuer" required /></div>
                 <div><label for="client">Client ID</label><input id="client" name="client" value="@Config.Current?.Client" required /></div>
                 <div><label for="secret">Client secret</label><input id="secret" name="secret" type="password" autocomplete="new-password" required /></div>
-                <div><label for="subject">Administrator subject (sub)</label><input id="subject" name="subject" value="@Config.Current?.Subject" required /></div>
+                <div><label for="subject">Administrator subject (sub, optional)</label><input id="subject" name="subject" value="@Config.Current?.Subject" /><p>Leave blank to restrict SSO to linked local users.</p></div>
                 <div><label for="sso-password">Current administrator password</label><input id="sso-password" type="password" name="admin-password" autocomplete="current-password" required /></div>
                 <div class="actions">
                     <button type="submit" name="action" value="save" class="primary">@(Config.Current == null ? "Enable SSO" : "Update SSO")</button>

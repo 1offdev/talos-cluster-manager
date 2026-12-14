@@ -43,11 +43,15 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, INodeInventory, I
         return Task.CompletedTask;
     }
     public Task<Node[]> ReadNodes(Connection c, Plan plan, Node[] nodes, CancellationToken ct) =>
-        Task.FromResult(nodes.Select((n, i) => n with { Mac = $"02:00:00:00:00:0{i}" }).ToArray());
+        Task.FromResult(nodes.Select((n, i) =>
+        {
+            var octet = int.TryParse(n.Id?.Split('-').Last(), out var id) ? id : i;
+            return n with { Mac = $"02:00:00:00:00:{octet:x2}" };
+        }).ToArray());
 
     public Task<DiscoveredCluster[]> DiscoverClusters(Connection c, Placement scope, CancellationToken ct)
     {
-        var plan = new Plan("recovered", "", scope, Folder: new("demo", "demo-id"), Imported: true);
+        var plan = new Plan(c.Url == "https://second.example.invalid/" ? "second-recovery" : "recovered", "", scope, Folder: new("demo", "demo-id"), Imported: true);
         var nodes = Enumerable.Range(1, 5).Select(i => new Node("recovered-" + i, i <= 3, "existing-" + i, "192.0.2." + i, DiskIdentity: "disk-" + i)).ToArray();
         return Task.FromResult(new DiscoveredCluster[] { new("recovered-12345678", plan, nodes) });
     }

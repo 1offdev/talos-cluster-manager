@@ -22,15 +22,18 @@
     @if (Job.Status is "Upgrade queued" or "Upgrading" or "Rollback queued" or "Rolling back")
     {
         <p>Closing this tab leaves the operation running. Stopping prevents further commands. A node may remain cordoned or reboot.</p>
-        <div><button type="button" disabled="@busy" @onclick="Stop">@(RollingBack ? "Stop rollback" : "Stop upgrade")</button></div>
+        @if (Job.Allows(ClusterAction.Cancel))
+        {
+            <div><button type="button" disabled="@busy" @onclick="Stop">@(RollingBack ? "Stop rollback" : "Stop upgrade")</button></div>
+        }
     }
-    else if (Job.Status is "Complete" or "Upgrade paused" or "Rollback paused")
+    else if (Job.Status is "Complete" or "Upgrade paused" or "Rollback paused" && Job.Allows(ClusterAction.Upgrade | ClusterAction.Rollback))
     {
-        @if (Job.Status == "Upgrade paused" && Job.Plan.Upgrade is { Verified: 0, Pending: null })
+        @if (Job.Allows(ClusterAction.Upgrade) && Job.Status == "Upgrade paused" && Job.Plan.Upgrade is { Verified: 0, Pending: null })
         {
             <div><button type="button" disabled="@busy" @onclick="Discard">Cancel unstarted upgrade</button></div>
         }
-        @if (Job.Status == "Rollback paused" && Job.Plan.Upgrade is { Verified: 0, Pending: null, Rollback.Drained: null })
+        @if (Job.Allows(ClusterAction.Rollback) && Job.Status == "Rollback paused" && Job.Plan.Upgrade is { Verified: 0, Pending: null, Rollback.Drained: null })
         {
             <div><button type="button" disabled="@busy" @onclick="Discard">Cancel unstarted rollback</button></div>
         }
@@ -67,9 +70,10 @@
             {
                 <p class="warning">Running versions differ from the expected checkpoint. Inspect the nodes and any staged upgrade before checking again.</p>
             }
-            else if (!RollingBack && Target != null && !confirmRollback)
+            else if (!RollingBack && Target != null && !confirmRollback && Job.Allows(ClusterAction.Upgrade))
             {
                 <p>Each VM drains and reboots individually. Talos, etcd and Kubernetes must be healthy before continuing. Check spare capacity, disruption budgets and storage quorum. Single replicas may go offline.</p>
+                <WindowPicker @ref="window" />
                 <label><input id="upgrade-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
                 <div>
                     <label for="upgrade-name">Type @Job.Name to confirm</label>
@@ -83,7 +87,7 @@
             {
                 <p class="warning">Rollback unavailable. @review.Blocked</p>
             }
-            else if (review.Blocked == null && Candidate is { } request)
+            else if (Job.Allows(ClusterAction.Rollback) && review.Blocked == null && Candidate is { } request)
             {
                 @if (!confirmRollback)
                 {
@@ -129,6 +133,7 @@
 </section>
 
 @code {
+    private WindowPicker? window;
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;
     [Parameter] public EventCallback Changed { get; set; }
     private string? Target => UpgradeIntent.Next(Job.Plan.TalosVersion);
@@ -163,7 +168,7 @@
 
     private Task Start() => Run(async () =>
     {
-        await Service.QueueUpgrade(Job, Target!, name, backedUp);
+        await Service.QueueUpgrade(Job, Target!, name, backedUp, window?.Selection);
         await Changed.InvokeAsync();
     });
 

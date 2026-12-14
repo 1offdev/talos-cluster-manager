@@ -7,15 +7,28 @@ using System.Text.RegularExpressions;
 namespace Manager;
 
 public partial class ConsoleService(IDbContextFactory<Store> factory, AuthenticationStateProvider auth,
-    Sessions sessions, Vault vault, IVmware vm, Dispatcher dispatcher, ClusterMonitor monitor, Scratch scratch, ITalos talos, ObservationMonitor observations)
+    Sessions sessions, Vault vault, IVmware vm, Dispatcher dispatcher, ClusterMonitor monitor, Scratch scratch, ITalos talos, ObservationMonitor observations, ITools machineTools)
 {
-    async Task<Store> Authorized()
+    private async Task<System.Security.Claims.ClaimsPrincipal> Principal()
     {
-        // Resolve each operation afresh and check server-side revocation, without caching circuit identity.
+        // Re-read the circuit identity for every operation. Never cache permissions on a circuit.
 #pragma warning disable BL0013
-        if (!sessions.Valid((await auth.GetAuthenticationStateAsync()).User))
-            throw new SafeError("Session expired. Sign in again.");
+        return (await auth.GetAuthenticationStateAsync()).User;
 #pragma warning restore BL0013
+    }
+
+    // Unscoped operations are exclusively for the original administrator.
+    private async Task<Store> Authorized()
+    {
+        if (!sessions.Valid(await Principal())) throw new SafeError("An active administrator session is required.");
+        return await factory.CreateDbContextAsync();
+    }
+
+    private async Task<Store> Authorized(int id, ClusterAction any)
+    {
+        await using var guard = await factory.CreateDbContextAsync();
+        if (!await ClusterAccess.Allows(guard, sessions, await Principal(), id, any))
+            throw new SafeError("Access denied. Check your session and permissions for this cluster.");
         return await factory.CreateDbContextAsync();
     }
 
@@ -25,16 +38,32 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         return await db.Admins.AnyAsync();
     }
 
+    private string? selectedEndpoint;
+
+    public async Task<string[]> Endpoints()
+    {
+        await using var db = await Authorized();
+        return vault.Connections(await db.Admins.SingleAsync()).Select(c => c.Url).ToArray();
+    }
+
+    public async Task<Connection> SelectEndpoint(string endpoint)
+    {
+        await using var db = await Authorized();
+        var selected = vault.Read(await db.Admins.SingleAsync(), endpoint);
+        selectedEndpoint = selected.Url;
+        return selected with { Password = "" };
+    }
+
     public async Task<Connection?> Saved()
     {
         await using var db = await Authorized();
         var admin = await db.Admins.SingleAsync();
-        return admin.Credentials == null ? null : vault.Read(admin) with { Password = "" };
+        return admin.Credentials == null ? null : vault.Read(admin, selectedEndpoint) with { Password = "" };
     }
 
     private Connection? Previous(Admin admin)
     {
-        try { return admin.Credentials == null ? null : vault.Read(admin); }
+        try { return admin.Credentials == null ? null : vault.Read(admin, selectedEndpoint); }
         catch (System.Security.Cryptography.CryptographicException) { return null; }
     }
 
@@ -46,8 +75,9 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
             throw new SafeError("Enter an HTTPS vCenter origin and username.");
         var admin = await db.Admins.SingleAsync();
         var previous = Previous(admin);
-        if (previous != null && previous.Url != c.Url && await db.Jobs.AnyAsync())
-            throw new SafeError("Existing deployments are bound to the saved vCenter URL.");
+        if (previous != null && previous.Url != c.Url &&
+            vault.Connections(admin).Any(existing => new Uri(existing.Url) == url))
+            throw new SafeError("This endpoint is already saved. Select it to edit its credentials.");
         if (c.Password != "") return c;
         if (previous == null || previous.Url != c.Url || previous.Username != c.Username || previous.CaPem != c.CaPem)
             throw new SafeError("Enter the password when changing server, trust or username.");
@@ -63,23 +93,34 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         await using var db = await Authorized();
         await using var transaction = await db.Database.BeginTransactionAsync();
         var admin = await db.Admins.SingleAsync();
-        if (await db.Jobs.AnyAsync())
+        Connection[] entries;
+        try { entries = vault.Connections(admin); }
+        catch (System.Security.Cryptography.CryptographicException)
         {
-            var original = Previous(admin);
-            if (original != null && original.Url != c.Url) throw new SafeError("Deployment endpoint changed. Refresh.");
-            if (original == null && (await db.Jobs.Select(j => j.Intent).ToArrayAsync())
-                .Any(intent => !inventory.Datacenters.Any(dc => dc.Id == JsonSerializer.Deserialize<Plan>(intent)!.Placement.Datacenter)))
-                throw new SafeError("Cannot verify all recorded datacenters on this vCenter. Restore the original connection and permissions.");
+            var plans = (await db.Jobs.Select(j => j.Intent).ToArrayAsync()).Select(x => JsonSerializer.Deserialize<Plan>(x)!);
+            if (plans.Any(p => p.VCenter != null && p.VCenter != c.Url ||
+                !inventory.Datacenters.Any(dc => dc.Id == p.Placement.Datacenter)))
+                throw new SafeError("Cannot verify every vCenter binding. Restore the original protection keys.");
+            entries = [];
         }
-        admin.Credentials = vault.Seal("vcenter", JsonSerializer.Serialize(c));
+        var index = Array.FindIndex(entries, e => new Uri(e.Url) == new Uri(c.Url));
+        if (index == -1) entries = [.. entries, c];
+        else
+        {
+            if (entries[index].Url != (selectedEndpoint ?? entries[0].Url) || entries[index].Url != c.Url)
+                throw new SafeError("This endpoint already exists. Select it before updating credentials.");
+            entries[index] = c;
+        }
+        admin.Credentials = vault.Seal("vcenter", JsonSerializer.Serialize(entries));
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        selectedEndpoint = c.Url;
     }
 
     public async Task<Inventory> Discover(Placement p)
     {
         await using var db = await Authorized();
-        return await vm.Discover(vault.Read(await db.Admins.SingleAsync()), p, CancellationToken.None);
+        return await vm.Discover(vault.Read(await db.Admins.SingleAsync(), selectedEndpoint), p, CancellationToken.None);
     }
 
     public async Task<Plan> Preflight(Plan plan)
@@ -104,9 +145,9 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
             plan.ControlRam is < 4 or > 256 || plan.WorkerRam is < 4 or > 256 || plan.Disk is < 50 or > 2048)
             throw new SafeError("Check CPU, memory and disk limits.");
         if (await db.Jobs.AnyAsync(j => j.Name == plan.Name || j.Vip == plan.Vip)) throw Duplicate();
-        var c = vault.Read(await db.Admins.SingleAsync());
+        var c = vault.Read(await db.Admins.SingleAsync(), selectedEndpoint);
         var folder = await vm.Folder(c, plan.Placement, plan.Folder?.Name ?? plan.Name, CancellationToken.None);
-        plan = plan with { Folder = folder };
+        plan = plan with { Folder = folder, VCenter = c.Url };
         await vm.Preflight(c, plan.Target(), Topology.Nodes(plan), CancellationToken.None);
         return plan;
     }
@@ -157,18 +198,24 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
 
     public async Task<Readiness?> ReadinessFor(int id, CancellationToken ct)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(id, ClusterAction.Monitor);
         return await monitor.Read(id, ct);
     }
 
     public async Task<Job[]> Jobs()
     {
-        await using var db = await Authorized();
+        var user = await Principal();
+        if (!sessions.Authenticated(user)) throw new SafeError("Session expired. Sign in again.");
+        await using var db = await factory.CreateDbContextAsync();
+        var admin = sessions.Valid(user);
+        var visible = db.Visible(user);
+        if (!admin && !await db.Current(user).AnyAsync()) throw new SafeError("Account changed. Sign in again.");
         // Keep sealed credentials and machine configs out of long-lived circuit state.
-        return await db.Jobs.AsNoTracking().OrderByDescending(j => j.Id)
+        return await db.Jobs.AsNoTracking().Where(j => admin || visible.Any(g => g.JobId == j.Id)).OrderByDescending(j => j.Id)
             .Select(j => new Job
             {
                 Id = j.Id,
+                Permissions = admin ? ClusterAccess.All : visible.Where(g => g.JobId == j.Id).OrderBy(g => g.AccountId).Select(g => g.Actions).FirstOrDefault(),
                 Name = j.Name,
                 Vip = j.Vip,
                 Intent = j.Intent,
@@ -186,7 +233,9 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
 
     public async Task Destroy(Job reviewed, string confirmation)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(reviewed.Id, ClusterAction.Destroy);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await IntegrationWorker.RequireIdle(db, reviewed.Id);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         if (!job.CanDestroy || confirmation != job.Name || job.Status != reviewed.Status ||
             job.Resources != reviewed.Resources || job.Intent != reviewed.Intent || job.Updated != reviewed.Updated)
@@ -194,19 +243,20 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         job.Status = "Teardown queued";
         job.Error = null;
         job.Step = "Waiting for teardown checks";
-        job.Record("Administrator confirmed teardown of " + job.Name);
+        job.Record((await Principal()).Identity?.Name + " confirmed teardown of " + job.Name);
         await db.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     public async Task Cancel(int id)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(id, ClusterAction.Cancel);
         await dispatcher.Cancel(db, id);
     }
 
     public async Task Retry(int id)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(id, ClusterAction.Retry);
         var changed = await db.Jobs.Where(j => j.Id == id && (j.Status == "Paused" || j.Status == "Cancelled"))
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Queued").SetProperty(j => j.Error, (string?)null).SetProperty(j => j.Updated, DateTime.UtcNow));
         if (changed == 0) throw new SafeError("Deployment is no longer paused. Refresh its status.");

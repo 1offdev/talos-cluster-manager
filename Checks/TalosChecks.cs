@@ -37,6 +37,16 @@ public static class TalosChecks
             }
             var control = Read("controlplane");
             var worker = Read("worker");
+            foreach (var role in new[] { "worker", "controlplane" })
+            {
+                var n = new Node("demo", role == "controlplane");
+                var original = MachineSnapshot.Read(Read(role), plan, n);
+                var patch = MachineSnapshot.Patch("environment", "review");
+                var command = await tools.Run("talosctl", ["machineconfig", "patch", role + ".yaml", "-p", patch, "-o", role + "-edited.yaml"], ct, cwd: dir);
+                var changed = MachineSnapshot.Read(Read(role + "-edited"), plan, n);
+                if (command.Code != 0 || original.Digest == changed.Digest || changed.Labels["environment"] != "review")
+                    throw new Exception("Generated config patch or drift failed.");
+            }
 
             foreach (var config in new[] { control, worker })
             {
@@ -49,6 +59,11 @@ public static class TalosChecks
                 throw new Exception("Incorrect Talos VIP configuration.");
 
             await engine.Generate(dir, plan, secrets, ct);
+            var renewed = ConsoleService.Backup(File.ReadAllText(Path.Combine(dir, "talosconfig")), plan.Name);
+            string Entry(string text, string key) => text.Split('\n').Single(line => line.TrimStart().StartsWith(key + ":"));
+            if (Entry(renewed, "ca") != Entry(clean, "ca") || Entry(renewed, "crt") == Entry(clean, "crt") ||
+                Entry(renewed, "key") == Entry(clean, "key"))
+                throw new Exception("Renewal must replace both the client certificate and private key while retaining the CA.");
             if (control != Read("controlplane") || worker != Read("worker"))
                 throw new Exception("Machine configurations changed on retry with saved secrets.");
             foreach (var release in Release.Supported)

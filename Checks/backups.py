@@ -1,0 +1,166 @@
+"""Isolated Litestream to Moto over HTTPS, including cold recovery. Requires moto[server], Selenium and Chromium."""
+from pathlib import Path
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import ssl
+from selenium import webdriver
+from selenium.webdriver.support.ui import WebDriverWait
+
+dll = Path(sys.argv[1]).resolve(strict=True)
+password, phrase = secrets.token_hex(16), secrets.token_hex(24)
+
+
+def port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def terminate(process):
+    process.terminate()
+    process.wait(timeout=30)
+
+
+def wait_http(url, context=None):
+    for _ in range(120):
+        try:
+            with urllib.request.urlopen(url, timeout=2, context=context) as r:
+                if r.status == 200:
+                    return
+        except OSError:
+            time.sleep(.2)
+    raise RuntimeError("Local test server did not start")
+
+
+def run(directory, endpoint):
+    base = "http://127.0.0.1:" + str(port())
+    data = directory / "data"
+    env = dict(os.environ, TALOS_MANAGER_HOME=str(data), TALOS_MANAGER_KEYS=str(directory / "keys"),
+               ASPNETCORE_URLS=base, TALOS_MANAGER_KEYCHAIN="off")
+    command = ["dotnet", str(dll)]
+    options = webdriver.ChromeOptions()
+    options.binary_location = shutil.which("chromium")
+    options.add_experimental_option("prefs", {"download.default_directory": str(directory)})
+    for flag in ["--headless", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1440,1600"]:
+        options.add_argument(flag)
+    with webdriver.Chrome(options=options, service=webdriver.ChromeService(shutil.which("chromedriver"))) as browser:
+        wait = WebDriverWait(browser, 40)
+
+        def visible(text):
+            wait.until(lambda b: text in (b.execute_script("return document.body?.innerText") or ""))
+
+        def node(tag, label):
+            return wait.until(lambda b: b.find_element("xpath", f'//{tag}[contains(.,"{label}")]'))
+
+        def click(tag, label):
+            e = node(tag, label)
+            browser.execute_script("arguments[0].scrollIntoView({block:'center'})", e)
+            e.click()
+
+        def field(label):
+            return node("label", label).find_element("tag name", "input")
+
+        def login():
+            wait_http(base + "/healthz")
+            browser.get(base + "/login")
+            if (data / "setup-token").exists():
+                browser.find_element("id", "token").send_keys((data / "setup-token").read_text().strip())
+                browser.find_element("id", "confirm").send_keys(password)
+            browser.find_element("id", "password").send_keys(password)
+            browser.find_element("css selector", "button.primary").click()
+            visible("Backups")
+            browser.get(base + "/backups")
+            visible("Test bucket access")
+
+        app = subprocess.Popen(command, env=env)
+        try:
+            login()
+            for label, value in [("Bucket", "example-backups"), ("Custom endpoint", endpoint),
+                                 ("Access key ID", "example"), ("Secret access key", "test-only-$value")]:
+                field(label).send_keys(value)
+            click("summary", "Private S3")
+            browser.find_element("tag name", "textarea").send_keys((directory / "cert").read_text())
+            field("path-style").click()
+            field("Stream the manager").click()
+            for button, result in [("Test bucket access", "Bucket listing succeeded"),
+                                   ("Save backup settings", "Settings saved")]:
+                field("Local administrator password").send_keys(password)
+                click("button", button)
+                visible(result)
+            time.sleep(2)
+            click("button", "Sync now")
+            visible("Remote sync confirmed")
+            click("summary", "Manual Litestream")
+            click("button", "Create snapshot")
+            visible("Snapshot completed")
+            click("button", "List snapshots")
+            visible("Latest full snapshots")
+            restore_time = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+            click("summary", "Test point-in-time")
+            browser.execute_script("arguments[0].value=arguments[1]; arguments[0].dispatchEvent(new Event('change',{bubbles:true}))",
+                                   field("Recovery time"), restore_time)
+            click("button", "Verify selected time")
+            visible("Historical copy verified")
+            click("summary", "Disaster recovery")
+            for name, value in [("password", password), ("phrase", phrase), ("confirm", phrase)]:
+                browser.find_element("css selector", f'form[action="/backups/kit"] input[name="{name}"]').send_keys(value)
+            click("button", "Download recovery kit")
+            kit = directory / "manager-recovery.tcm"
+            wait.until(lambda _: kit.exists())
+            assert kit.read_bytes().startswith(b"TCM1") and b"test-only" not in kit.read_bytes()
+        finally:
+            terminate(app)
+        app = subprocess.Popen(command, env=env)
+        try:
+            login()
+            time.sleep(2)
+            click("button", "Verify restore")
+            visible("Restored, integrity checked")
+        finally:
+            terminate(app)
+
+        data = directory / "new"
+        env.update(TALOS_MANAGER_HOME=str(data), TALOS_MANAGER_KEYS=str(directory / "new-keys"))
+        past = dict(env, TALOS_MANAGER_HOME=str(directory / "past"), TALOS_MANAGER_KEYS=str(directory / "past-keys"))
+        subprocess.run(command + ["--recover", restore_time + "Z"], env=past, timeout=60, check=True,
+                       input=(phrase + "\n").encode() + kit.read_bytes())
+        for key, success in [("incorrect", False), (phrase, True), (phrase, False)]:
+            code = subprocess.run(command + ["--recover"], env=env, timeout=60,
+                                  input=(key + "\n").encode() + kit.read_bytes()).returncode
+            assert (code == 0) == success
+        app = subprocess.Popen(command, env=env)
+        try:
+            login()
+            visible("Database streaming off")
+            assert not (data / "setup-token").exists()
+        finally:
+            terminate(app)
+        print("PASS S3 private CA, sync, snapshot, restart, restore, invalid kit, overwrite refusal and recovered login")
+
+
+with tempfile.TemporaryDirectory(prefix="manager-s3-") as folder:
+    root = Path(folder)
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-keyout", "key", "-out", "cert"], cwd=root, check=True, stderr=subprocess.DEVNULL)
+    p = str(port())
+    service = subprocess.Popen(["moto_server", "-H", "127.0.0.1", "-p", p, "-c", "cert", "-k", "key"],
+                               cwd=root, stderr=subprocess.DEVNULL)
+    try:
+        endpoint = "https://127.0.0.1:" + p
+        context = ssl.create_default_context(cafile=str(root / "cert"))
+        wait_http(endpoint, context)
+        with urllib.request.urlopen(urllib.request.Request(endpoint + "/example-backups", method="PUT"), context=context):
+            pass
+        if len(sys.argv) > 2:
+            subprocess.run(["dotnet", sys.argv[2], "--check-s3", p, str(root / "cert")], check=True, timeout=60)
+        run(root, endpoint)
+    finally:
+        terminate(service)

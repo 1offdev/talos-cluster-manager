@@ -1,0 +1,18 @@
+<AuthorizeView Roles="Administrator">
+    <label><input type="checkbox" @bind="scheduled" /> Schedule a maintenance window</label>
+    @if (scheduled)
+    {
+        <div class="pair">
+            <label>Start in UTC<input type="datetime-local" @bind="start" /></label>
+            <label>Start window in minutes<input type="number" min="5" max="1440" @bind="minutes" /></label>
+        </div>
+        <p>Checks run again at execution. A missed window pauses the operation. Work already started can continue beyond the window.</p>
+    }
+</AuthorizeView>
+
+@code {
+    private bool scheduled;
+    private DateTime? start;
+    private int minutes = 60;
+    public MaintenanceWindow? Selection => scheduled ? MaintenanceWindow.Create(start, minutes) : null;
+}

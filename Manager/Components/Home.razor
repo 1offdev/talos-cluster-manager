@@ -7,7 +7,16 @@
         <Brand />
         <div class="actions">
             <Appearance />
-            <a href="/security" data-enhance-nav="false">Security</a>
+            @if (Context.User.IsInRole("Administrator"))
+            {
+                <a href="/users" data-enhance-nav="false">Users</a>
+                <a href="/backups" data-enhance-nav="false">Backups</a>
+                <a href="/security" data-enhance-nav="false">Security</a>
+            }
+            else
+            {
+                <span>@Context.User.Identity?.Name</span>
+            }
             <form method="post" action="/logout">
                 <AntiforgeryToken />
                 <button type="submit">Sign out</button>
@@ -16,6 +25,17 @@
     </div>
 </header>
 <main class="container workspace">
-    <Dashboard @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    @if (Context.User.IsInRole("Administrator"))
+    {
+        <Dashboard @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    }
+    else
+    {
+        <AssignedClusters @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    }
     <noscript>Enable JavaScript to manage deployments.</noscript>
 </main>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+}

@@ -1,0 +1,32 @@
+@page "/backups"
+@attribute [Authorize(Roles = "Administrator")]
+
+<PageTitle>Backups · Talos Cluster Manager</PageTitle>
+<header><div class="container row"><Brand /><a href="/" data-enhance-nav="false">Back to dashboard</a></div></header>
+<main class="container workspace stack">
+    <BackupForm @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <EtcdRestoreGuide />
+    <details class="well">
+        <summary>Disaster recovery · download an encrypted recovery kit</summary>
+        <form method="post" action="/backups/kit" class="stack">
+            <AntiforgeryToken />
+            <p>Export after saving S3 settings and whenever credentials or protection keys rotate. The kit contains S3 access and the current keys, including macOS Keychain material. Store it offline, separate from its passphrase.</p>
+            <label>Local administrator password<input type="password" name="password" autocomplete="current-password" required /></label>
+            <label>Separate recovery passphrase · at least 20 characters<input type="password" name="phrase" minlength="20" maxlength="512" autocomplete="new-password" required /></label>
+            <label>Repeat recovery passphrase<input type="password" name="confirm" minlength="20" maxlength="512" autocomplete="new-password" required /></label>
+            <div><button type="submit">Download recovery kit</button></div>
+        </form>
+    </details>
+    <details class="well">
+        <summary>Start a fresh manager from a backup</summary>
+        <p>Stop the original manager. On a fresh host, use the same build with empty data and key volumes. Run recovery before initial setup.</p>
+        <p>In Bash with your saved Compose files and encrypted kit, enter the recovery passphrase at the prompt.</p>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><code>read -rsp 'Recovery passphrase: ' phrase
+echo
+{ printf '%s\n' "$phrase"; cat manager-recovery.tcm; } |
+  docker compose run --rm --no-deps -T manager --recover
+unset phrase</code></pre>
+        <p>For a specific point, append a UTC timestamp such as <code>2026-01-15T14:30:00Z</code> after <code>--recover</code>.</p>
+        <p>After recovery succeeds, run <code>docker compose up -d --no-build --wait</code> and sign in with the original local administrator password. Review paused jobs and disabled accounts, then reconnect SSO, notifications and backups. Export a new kit.</p>
+    </details>
+</main>

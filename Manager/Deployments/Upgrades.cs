@@ -6,7 +6,12 @@ public record UpgradeIntent(string Target, int Verified = 0, string? Pending = n
     Guid? Before = null, TalosBoot[]? Boots = null, RollbackIntent? Rollback = null)
 {
     // Add a path only after both releases, VMware installer and CLI have been checked.
-    public static string? Next(string current) => current == "v1.14.7" ? "v1.14.8" : null;
+    public static string? Next(string current) => current switch
+    {
+        "v1.14.6" => "v1.14.7",
+        "v1.14.7" => "v1.14.8",
+        _ => null
+    };
 
     internal static void Validate(Job job)
     {
@@ -27,7 +32,7 @@ public partial class ConsoleService
 {
     public async Task<VersionReview> InspectVersions(int id, CancellationToken ct)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(id, ClusterAction.Upgrade | ClusterAction.Rollback);
         var job = await db.Jobs.AsNoTracking().SingleAsync(j => j.Id == id, ct);
         if (job.Status is not ("Complete" or "Upgrade paused" or "Rollback paused")) throw new SafeError("Wait for the current operation to finish.");
         UpgradeIntent.Validate(job);
@@ -37,7 +42,7 @@ public partial class ConsoleService
         try
         {
             await File.WriteAllTextAsync(Path.Combine(dir, "talosconfig"), vault.Open("talosconfig-" + id, job.Talosconfig!), limit.Token);
-            var c = vault.Read(await db.Admins.SingleAsync(ct));
+            var c = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
             var nodes = await dispatcher.UpgradeNodes(job, c, limit.Token);
             return await dispatcher.InspectVersions(dir, job, nodes, limit.Token);
         }
@@ -46,7 +51,7 @@ public partial class ConsoleService
 
     public async Task DiscardUpgrade(Job reviewed)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(reviewed.Id, ClusterAction.Upgrade);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         if (job.Status != "Upgrade paused" || job.Updated != reviewed.Updated ||
             job.Plan.Upgrade is not { Verified: 0, Pending: null, Rollback: null })
@@ -59,17 +64,19 @@ public partial class ConsoleService
         await db.SaveChangesAsync();
     }
 
-    public async Task QueueUpgrade(Job reviewed, string target, string confirmation, bool backup)
+    public async Task QueueUpgrade(Job reviewed, string target, string confirmation, bool backup, MaintenanceWindow? window = null)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(reviewed.Id, ClusterAction.Upgrade);
         await using var tx = await db.Database.BeginTransactionAsync();
+        await IntegrationWorker.RequireIdle(db, reviewed.Id);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
-        PrepareUpgrade(job, reviewed, target, confirmation, backup);
+        PrepareUpgrade(job, reviewed, target, confirmation, backup, (await Principal()).Identity?.Name ?? "operator");
+        await Schedule(job, window);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
 
-    internal static void PrepareUpgrade(Job job, Job reviewed, string target, string confirmation, bool backup)
+    internal static void PrepareUpgrade(Job job, Job reviewed, string target, string confirmation, bool backup, string actor = "operator")
     {
         if (job.Status is not ("Complete" or "Upgrade paused") || job.Status != reviewed.Status ||
             job.Intent != reviewed.Intent || job.Resources != reviewed.Resources || job.Updated != reviewed.Updated)
@@ -84,7 +91,7 @@ public partial class ConsoleService
         job.Status = "Upgrade queued";
         job.Step = "Waiting for upgrade checks";
         job.Error = null;
-        job.Record($"Administrator confirmed backups and rolling Talos upgrade to {target}");
+        job.Record($"{actor} confirmed backups and rolling Talos upgrade to {target}");
     }
 }
 
@@ -143,7 +150,7 @@ public sealed partial class Dispatcher
             return;
         }
         if (job.Status != "Upgrade queued")
-            throw new SafeError(job.Status == "Stopping upgrade" ? "Administrator stopped the upgrade." : "Worker restarted during upgrade.");
+            throw new SafeError(job.Status == "Stopping upgrade" ? "Operator stopped the upgrade." : "Worker restarted during upgrade.");
         UpgradeIntent.Validate(job);
         var plan = job.Plan;
         var state = plan.Upgrade ?? throw new SafeError("Missing upgrade intent.");
@@ -157,7 +164,7 @@ public sealed partial class Dispatcher
             await db.SaveChangesAsync(ct);
         }
         await Save("Checking VM identities, versions and cluster health");
-        var connection = vault.Read(await db.Admins.SingleAsync(ct));
+        var connection = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
         var dir = Directory.CreateDirectory(Path.Combine(scratch.Root, "talos-job-upgrade-" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {

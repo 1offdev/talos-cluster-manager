@@ -12,6 +12,8 @@
     <EmbeddedResource Include="tools.lock.json" />
     <InternalsVisibleTo Include="VmwareChecks" />
     <InternalsVisibleTo Include="Checks" />
+    <PackageReference Include="AWSSDK.S3" Version="4.1.4.3" />
+    <PackageReference Include="YamlDotNet" Version="18.1.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.1" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />

@@ -12,7 +12,8 @@ public record WorkerGroup(string Name, int Count, int Cpu, int Ram, int Disk, st
 public record Plan(string Name, string Vip, Placement Placement, int ControlCpu = 2, int ControlRam = 4, int WorkerCpu = 4, int WorkerRam = 8, int Disk = 50, ClusterFolder? Folder = null,
     string? Profile = null, PoolRequest? NewPool = null, string? Labels = null, string? GatewayVip = null,
     string TalosVersion = TalosEngine.Version, string KubernetesVersion = TalosEngine.Kubernetes, bool Imported = false, string? F5Vip = null, UpgradeIntent? Upgrade = null, TalosChange[]? TalosHistory = null,
-    int ControlCount = 3, int WorkerCount = 2, bool ScheduleControls = false, WorkerGroup[]? Groups = null, bool SeparateControls = false, string[]? RuleIntents = null)
+    int ControlCount = 3, int WorkerCount = 2, bool ScheduleControls = false, WorkerGroup[]? Groups = null, bool SeparateControls = false, string[]? RuleIntents = null,
+    MaintenanceIntent? Maintenance = null, MaintenanceWindow? Window = null, string? VCenter = null)
 {
     [System.Text.Json.Serialization.JsonIgnore] public int TotalWorkers => WorkerCount + (Groups?.Sum(g => g.Count) ?? 0);
     public WorkerGroup? Group(Node node) => node.Group == null ? null : Groups!.Single(g => g.Name == node.Group);

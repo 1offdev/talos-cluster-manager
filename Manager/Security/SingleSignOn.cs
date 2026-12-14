@@ -14,7 +14,7 @@ internal record Provider(string Issuer, string Client, string Secret, string Sub
     public override string ToString() => "OpenID Connect configuration (redacted)";
     public bool Matches(HttpRequest request) => Origin == request.Scheme + "://" + request.Host.Value;
     public bool Allowed(string? issuer, string? subject, string? revision) =>
-        issuer == Issuer && subject == Subject && revision == Revision;
+        issuer == Issuer && Subject.Length > 0 && subject == Subject && revision == Revision;
 }
 
 internal sealed class SingleSignOn(Sessions sessions, Vault vault)
@@ -59,7 +59,7 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault)
             if (!ValidOrigin(origin) || origin != context.Request.Scheme + "://" + context.Request.Host.Value ||
                 !Uri.TryCreate(issuer, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.UserInfo != "" ||
                 uri.Query != "" || uri.Fragment != "" || issuer.Length > 1024 || string.IsNullOrWhiteSpace(secret) ||
-                client.Length is 0 or > 512 || subject.Length is 0 or > 512 || secret.Length > 4096)
+                client.Length is 0 or > 512 || subject.Length > 512 || secret.Length > 4096)
                 return Results.Redirect("/security?sso=invalid");
             provider = new(issuer, client, secret, subject, origin, Guid.NewGuid().ToString("N"));
         }
@@ -69,6 +69,8 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault)
             if (provider == null) await db.Database.ExecuteSqlRawAsync("DELETE FROM Sso");
             else
             {
+                if (await db.Accounts.AnyAsync(a => a.Issuer == provider.Issuer && a.Subject == provider.Subject))
+                    return Results.Redirect("/security?sso=linked");
                 var data = vault.Seal("oidc", JsonSerializer.Serialize(provider));
                 await db.Database.ExecuteSqlAsync($"INSERT OR REPLACE INTO Sso (Id,Protected) VALUES (1,{data})");
             }
@@ -144,19 +146,32 @@ internal static class SsoEndpoints
                 },
                 OnTokenValidated = ctx =>
                 {
-                    if (!Active(ctx.Request, ctx.Properties) || !provider!.Allowed(ctx.SecurityToken.Issuer,
-                        ctx.Principal?.FindFirst("sub")?.Value, ctx.Properties!.Items["revision"]))
-                        ctx.Fail("The administrator identity did not match.");
-                    else ctx.Properties!.Items["verified"] = provider.Revision;
+                    var subject = ctx.Principal?.FindFirst("sub")?.Value;
+                    if (!Active(ctx.Request, ctx.Properties) || ctx.SecurityToken.Issuer != provider!.Issuer ||
+                        string.IsNullOrWhiteSpace(subject) || subject.Length > 512)
+                        ctx.Fail("The identity did not match.");
+                    else ctx.Properties!.Items["verified-sub"] = subject;
                     return Task.CompletedTask;
                 },
                 OnTicketReceived = async ctx =>
                 {
                     ctx.HandleResponse();
-                    if (Active(ctx.Request, ctx.Properties) && ctx.Properties!.Items.TryGetValue("verified", out var verified)
-                        && verified == provider!.Revision)
+                    if (Active(ctx.Request, ctx.Properties) && ctx.Properties!.Items.TryGetValue("verified-sub", out var subject)
+                        && !string.IsNullOrEmpty(subject))
                     {
-                        await sessions.SignIn(ctx.HttpContext, provider.Revision);
+                        LocalAccount? member = null;
+                        if (!provider!.Allowed(provider.Issuer, subject, ctx.Properties.Items["revision"]))
+                        {
+                            var db = ctx.HttpContext.RequestServices.GetRequiredService<Store>();
+                            member = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a =>
+                                a.Enabled && a.Issuer == provider.Issuer && a.Subject == subject);
+                            if (member == null)
+                            {
+                                ctx.Response.Redirect("/login?error=sso");
+                                return;
+                            }
+                        }
+                        await sessions.SignIn(ctx.HttpContext, provider.Revision, member);
                         // Complete cross-site navigation before using the Strict session cookie.
                         ctx.Response.ContentType = "text/html; charset=utf-8";
                         await ctx.Response.WriteAsync("""<!doctype html><meta http-equiv="refresh" content="0;url=/"><a href="/">Continue to dashboard</a>""");

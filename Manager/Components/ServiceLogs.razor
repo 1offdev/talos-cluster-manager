@@ -4,10 +4,10 @@
 <details>
     <summary>Service logs</summary>
     <div class="stack">
-        <p>Inspect the latest 80 lines on demand. Only timestamps, inferred severity and recognized categories are shown. Raw messages stay private. Categories are diagnostic hints.</p>
+        <p>Inspect up to 80 recent lines or follow the service for five minutes. A live stream starts with 20 lines. Older entries may drop during bursts. Only timestamps, inferred severity and recognized categories are shown. Raw messages stay private. Categories are diagnostic hints.</p>
         <label>Talos service
             <span class="select">
-                <select @bind="selected" @bind:after="Clear" disabled="@loading">
+                <select @bind="selected" @bind:after="Clear" disabled="@(loading || following != null)">
                     @foreach (var name in ObservationMonitor.SupportedLogs(Machine))
                     {
                         <option value="@name">@name</option>
@@ -16,7 +16,25 @@
                 <Icon Name="chevron-down" />
             </span>
         </label>
-        <div><button type="button" disabled="@loading" @onclick="Read">@(loading ? "Checking…" : "Read latest logs")</button></div>
+        <div class="row">
+            <button type="button" disabled="@(loading || following != null)" @onclick="Read">@(loading ? "Checking…" : "Read latest logs")</button>
+            @if (following == null)
+            {
+                <button type="button" disabled="@loading" @onclick="Follow">Follow service</button>
+            }
+            else
+            {
+                <button type="button" @onclick="StopStream">Stop following</button>
+            }
+        </div>
+        @if (following != null)
+        {
+            <p role="status">Following @selected · Updates every second when lines arrive.</p>
+        }
+        else if (notice != null)
+        {
+            <p role="status">@notice</p>
+        }
         @if (error != null)
         {
             <p class="warning" role="alert">@error</p>
@@ -52,7 +70,36 @@
     private DateTime at;
     private bool loading;
 
-    private void Clear() { lines = null; error = null; }
+    private CancellationTokenSource? following;
+    private string? notice;
+    private void Clear() { lines = null; error = null; notice = null; }
+    private void StopStream() => following?.Cancel();
+
+    private async Task Follow()
+    {
+        if (loading || following != null) return;
+        Clear();
+        using var active = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        following = active;
+        try
+        {
+            await Service.FollowLogs(Id, Machine.Name, selected, batch => InvokeAsync(() =>
+            {
+                if (active.IsCancellationRequested) return;
+                lines = batch.Reverse().Concat(lines ?? []).Take(80).ToArray();
+                at = DateTime.UtcNow;
+                StateHasChanged();
+            }), active.Token);
+            notice = "Stream ended.";
+        }
+        catch (OperationCanceledException) { notice = "Stream stopped. Start again to reconnect."; }
+        catch (Exception)
+        {
+            Clear();
+            error = "Stream unavailable. Check cluster access, service name and available stream slots.";
+        }
+        finally { following = null; }
+    }
 
     private async Task Read()
     {

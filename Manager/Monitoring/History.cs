@@ -25,6 +25,7 @@ public sealed partial class ObservationMonitor
             CREATE INDEX IF NOT EXISTS IX_PerformanceHistory_At ON PerformanceHistory (At);
             """);
         await Prune(db, CancellationToken.None);
+        await Alerts.Initialize(db);
     }
 
     private static Task Prune(Store db, CancellationToken ct) => db.Database.ExecuteSqlAsync(

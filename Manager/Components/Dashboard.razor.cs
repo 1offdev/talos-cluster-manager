@@ -8,6 +8,25 @@ public partial class Dashboard : IAsyncDisposable
     private enum View { Connection, Create, Status, Clusters, Machines, Vips, Recovery }
     private View view;
     private Connection? saved;
+    private string[] endpoints = [];
+    private bool adding;
+    private async Task EditEndpoint()
+    {
+        if (view == View.Status && Active is { } active)
+            saved = await Service.SelectEndpoint(active.Plan.VCenter ?? endpoints[0]);
+        adding = false;
+        view = View.Connection;
+    }
+    private async Task ChooseEndpoint(ChangeEventArgs e)
+    {
+        try
+        {
+            saved = await Service.SelectEndpoint(e.Value!.ToString()!);
+            selected = 0;
+            view = View.Clusters;
+        }
+        catch { readError = "Could not select this vCenter. Reload the saved connections."; }
+    }
     private bool lostKeys;
     private Job[] jobs = [];
     private Job? Active => jobs.FirstOrDefault(job => job.Id == selected);
@@ -76,7 +95,7 @@ public partial class Dashboard : IAsyncDisposable
         }
         finally { pending.Remove(id); }
     }
-    private int interval => jobs.Any(job => job.Status is "Queued" or "Running" or "Cancelling" or "Teardown queued" or "Destroying" or "Stopping teardown" or "Upgrading" or "Upgrade queued" or "Stopping upgrade" or "Rollback queued" or "Rolling back" or "Stopping rollback") ? 2 : 5;
+    private int interval => jobs.Any(job => job.Status is "Config queued" or "Configuring" or "Queued" or "Running" or "Cancelling" or "Teardown queued" or "Destroying" or "Stopping teardown" or "Upgrading" or "Upgrade queued" or "Stopping upgrade" or "Rollback queued" or "Rolling back" or "Stopping rollback" or "Maintenance queued" or "Maintaining" or "Stopping maintenance") ? 2 : 5;
     private DateTime checkedAt;
     private DateTime lastAttempt;
     private bool loaded;
@@ -88,7 +107,7 @@ public partial class Dashboard : IAsyncDisposable
     {
         try
         {
-            try { saved = await Service.Saved(); }
+            try { saved = await Service.Saved(); endpoints = await Service.Endpoints(); }
             catch (System.Security.Cryptography.CryptographicException) { lostKeys = true; }
             await Refresh();
             selected = jobs.FirstOrDefault()?.Id ?? 0;
@@ -146,7 +165,9 @@ public partial class Dashboard : IAsyncDisposable
     private async Task Saved()
     {
         saved = await Service.Saved();
-        lostKeys = false;
+        endpoints = await Service.Endpoints();
+        if (adding) selected = 0;
+        adding = lostKeys = false;
         await Refresh();
         Back();
     }

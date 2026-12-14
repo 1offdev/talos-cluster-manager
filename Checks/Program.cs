@@ -14,16 +14,22 @@ try
         Environment.SetEnvironmentVariable("TALOS_MANAGER_HOME", root);
         Environment.SetEnvironmentVariable("TALOS_MANAGER_KEYS", Path.Combine(root, "keys"));
         Console.WriteLine(root);
+        if (args.Contains("--accounts")) await AccountChecks.Seed(root);
+        if (args.Contains("--machine")) await MachineChecks.Seed(root, true);
         var fixture = new Fixture { Failure = "browser", UpgradeDelay = 900 };
-        await ManagerHost.Run(["--urls", args.Contains("--oidc") ? "http://127.0.0.1:5098" : "http://127.0.0.1:5099"], services =>
+        if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture);
+        await ManagerHost.Run(["--urls", args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : "http://127.0.0.1:5099"], services =>
         {
-            if (args.Contains("--oidc")) new SsoChecks().Configure(services);
-            services.AddSingleton<ITools>(new MonitorTools());
+            if (args.Contains("--oidc") || args.Contains("--accounts")) new SsoChecks().Configure(services);
+            services.AddSingleton<ITools>(args.Contains("--machine") ? new MachineTools() : new MonitorTools());
             services.AddSingleton<ITalos>(fixture);
             services.AddSingleton<IVmware>(fixture);
         });
         return;
     }
+    if (args is ["--check-s3", var port, var ca]) { await S3Checks.Run(root, int.Parse(port), ca); return; }
+    if (args is ["--check-machine"]) { await MachineChecks.Run(root); return; }
+    if (args is ["--check-access"]) { await AccountChecks.Run(root); return; }
     if (args is ["--check-ova", var cache]) { await ImageChecks.VerifyCache(cache, false); return; }
     if (args is ["--download-ova"]) { await ImageChecks.VerifyCache(root, true); return; }
     await Toolchain.Current.Prepare(true, false, default);
@@ -31,6 +37,7 @@ try
     await ImageChecks.Run(root);
     await TalosChecks.Run();
     await ToolChecks.Run();
+    await BackupChecks.Run(root);
     await TlsChecks.Run();
     await TaskChecks.Run();
     await VipChecks.Run(root);
@@ -38,8 +45,12 @@ try
     await RecoveryChecks.Run(root);
     await NodeChecks.Run(root);
     await ObservationChecks.Run(root);
+    await IntegrationChecks.Run(root);
     await ProfileChecks.Run(root);
+    await AccountChecks.Run(root);
+    await MachineChecks.Run(root);
     await RolloutChecks.Run(root);
+    await MaintenanceChecks.Run(root);
     await TopologyChecks.Run(root);
     await TalosUpgradeChecks.Run(root);
     foreach (var failure in new[] { "", "folder", "timeout", "absent", "bootstrap", "wait", "shutdown" })

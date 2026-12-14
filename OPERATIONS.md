@@ -17,11 +17,13 @@ The service listens on port 5080 and Compose publishes it only on host loopback.
 
 A new Compose project starts with its own database and keys. Stop a native instance on port 5080 before switching. Starting Compose does not import a Mac installation or its Keychain. Keep the original installation and backups intact. Never run two managers against the same deployment records.
 
-The image contains the published .NET app and verified tools. The build needs HTTPS access to Microsoft Container Registry, NuGet, GitHub release assets and Kubernetes downloads. Runtime needs access to vCenter, ESXi upload endpoints, Image Factory, the cluster API VIP, Talos nodes and any configured identity provider. Check that the Docker network does not overlap infrastructure networks. No Docker socket, privileged mode or host tool mount is required.
+The image contains the published .NET app and verified tools. The build needs HTTPS access to Microsoft Container Registry, NuGet, GitHub release assets, get.helm.sh and Kubernetes downloads. Runtime needs access to vCenter, ESXi upload endpoints, Image Factory, the cluster API VIP, Talos nodes and any configured identity provider. Check that the Docker network does not overlap infrastructure networks. No Docker socket, privileged mode or host tool mount is required.
 
 The app runs as UID and GID 1654 with a read-only root filesystem, no extra capabilities and temporary storage at `/tmp`. Run one replica. `/healthz` reports whether the server is responding with a verified toolset. It discloses no cluster data. It does not contact vCenter. Compose restart policy handles process exits. Investigate unhealthy status with `docker compose logs --tail 60 manager` and `docker compose exec -T manager dotnet Manager.dll --check-tools`.
 
 ### Restart, updates and backups
+
+See [Litestream setup and server recovery](BACKUPS.md) for streaming to S3, encrypted kit export and bootstrap from an empty host.
 
 ```sh
 docker compose restart manager
@@ -59,6 +61,8 @@ Under **Edit vCenter → Manager tools** the administrator can see the required 
 
 | CLI | Approved version | Compatibility checks |
 |---|---|---|
+| litestream | 0.5.20 | S3 streaming, snapshot, sync, integrity and cold restore |
+| helm | 4.3.3 | Pinned chart rendering and install commands |
 | govc | 0.56.2 | Loopback vSphere simulator, certificate trust, placement, OVA import, DRS, teardown |
 | talosctl | 1.14.8 | Machine configuration generation and cloud validation, scheduling, upgrade and rollback flags |
 | kubectl | 1.37.1 | Local kubeconfig parsing, HTTPS probes, drain and readiness flags |

@@ -31,7 +31,7 @@
     {
         <div class="error" role="alert">@actionError</div>
     }
-    @if (Job.Status == "Complete")
+    @if (Job.Status == "Complete" && Job.Allows(ClusterAction.Monitor))
     {
         <section class="readiness">
             <FieldTitle Title="Kubernetes readiness">The manager checks the API at the reserved VIP and matches node roles and internal IPs to the original VMs. Ready means the kubelet reports a healthy node. Workload health and etcd quorum require separate checks.</FieldTitle>
@@ -66,28 +66,46 @@
             <p>Checks run about every 15 seconds while the dashboard is open.</p>
         </section>
     }
-    @if (Job.HasKubeconfig || Job.HasTalosconfig)
+    @if (Administrator && !Job.Plan.Imported)
+    {
+        <div><a class="button" href="@($"/template/{Job.Id}")" download>Export YAML template</a></div>
+    }
+    @if (CanGetKube || CanGetTalos)
     {
         <div class="actions">
-            @if (Job.HasKubeconfig)
+            @if (CanGetKube)
             {
                 <a class="button" href="@($"/download/{Job.Id}/kubeconfig")" download><Icon Name="arrow-down-tray" /> kubeconfig</a>
             }
-            @if (Job.HasTalosconfig)
+            @if (CanGetTalos)
             {
                 <a class="button" href="@($"/download/{Job.Id}/talosconfig")" download><Icon Name="arrow-down-tray" /> talosconfig</a>
             }
         </div>
     }
-    @if (Job.Status == "Complete")
+    @if (Job.Status == "Complete" && (CanGetKube || CanGetTalos))
     {
         <p>Use kubeconfig with kubectl and talosconfig with talosctl. Keep both files private.</p>
     }
-    @if (!Job.Plan.Imported && (Job.Status == "Complete" || Job.Plan.Upgrade != null))
+    @if (Administrator && !Job.Plan.Imported && Job.Status is "Complete" or "Config paused")
+    {
+        <MachineSettings Job="Job" @key="(Job.Id, Job.Updated, 2)" Changed="Changed" />
+    }
+    @if (Administrator && !Job.Plan.Imported && Job.Status == "Complete")
+    {
+        <Integrations Job="Job" @key="(Job.Id, nameof(Integrations))" />
+    }
+    @if (!Job.Plan.Imported && (Job.Status == "Complete" || Job.Plan.Maintenance != null) &&
+        Job.Allows(ClusterAction.Maintain | ClusterAction.Upgrade | ClusterAction.Scale | ClusterAction.Replace))
+    {
+        <Maintenance Job="Job" Administrator="Administrator" Changed="Changed" @key="(Job.Id, Job.Status, true)" />
+    }
+    @if (!Job.Plan.Imported && (Job.Status == "Complete" || Job.Plan.Upgrade != null) &&
+        (Job.Allows(ClusterAction.Upgrade | ClusterAction.Rollback) || (Job.Plan.Upgrade != null && Job.Allows(ClusterAction.Cancel))))
     {
         <UpgradeTalos @key="(Job.Id, Job.Updated)" Job="Job" Changed="Changed" />
     }
-    else if (Job.Status is "Paused" or "Cancelled")
+    else if (Job.Status is "Paused" or "Cancelled" && Job.Allows(ClusterAction.Retry))
     {
         <p>Existing VMs are retained. Resolve any reported issues before retrying. The worker checks the existing deployment first.</p>
         <div><button class="primary" type="button" disabled="@busy" @onclick="() => Change(true)">Retry deployment</button></div>
@@ -96,7 +114,7 @@
     {
         <p>Stopping further work. VMs already created will remain in vCenter.</p>
     }
-    else if (Job.Status is "Teardown queued" or "Destroying")
+    else if (Job.Status is "Teardown queued" or "Destroying" && Job.Allows(ClusterAction.Cancel))
     {
         <div><button type="button" disabled="@busy" @onclick="() => Change(false)">Stop teardown</button></div>
         <p>Stopping prevents further deletions. An in-flight task may finish.</p>
@@ -113,7 +131,7 @@
     {
         <p>Review the remaining VMs before resuming teardown.</p>
     }
-    else if (Job.Status is "Queued" or "Running" && confirm)
+    else if (Job.Status is "Queued" or "Running" && Job.Allows(ClusterAction.Cancel) && confirm)
     {
         <div class="well stack">
             <p>Stop this deployment? In-flight tasks may finish in vCenter. Created VMs will remain in place.</p>
@@ -123,7 +141,7 @@
             </div>
         </div>
     }
-    else if (Job.Status is "Queued" or "Running")
+    else if (Job.Status is "Queued" or "Running" && Job.Allows(ClusterAction.Cancel))
     {
         <div><button type="button" @onclick="() => confirm = true">Cancel deployment</button></div>
     }
@@ -132,7 +150,7 @@
         <p>@(Job.Status == "Destroyed" ? "Historical addresses only. The removed VMs no longer reserve these IPs in the manager." : "Last known DHCP addresses. Check Activity for address changes.")</p>
         <div class="scroll">
             <table>
-                <thead><tr><th>Name</th><th>Role</th><th>Node IP</th><th>MAC</th><th>@(Job.Status == "Complete" ? "Readiness" : "Last checkpoint")</th><th>VM ID</th></tr></thead>
+                <thead><tr><th>Name</th><th>Role</th><th>Node IP</th><th>MAC</th><th>@(Job.Status == "Complete" && Job.Allows(ClusterAction.Monitor) ? "Readiness" : "Last checkpoint")</th><th>VM ID</th></tr></thead>
                 <tbody>
                     @foreach (var node in Job.Nodes)
                     {
@@ -144,7 +162,7 @@
                             </td>
                             <td>@(node.Mac ?? "—")</td>
                             <td>
-                                @if (Job.Status == "Complete")
+                                @if (Job.Status == "Complete" && Job.Allows(ClusterAction.Monitor))
                                 {
                                     var status = Sample?.NodeStatus(node) ?? "Checking";
                                     <span class="badge" data-status="@status">@status</span>
@@ -167,11 +185,11 @@
             </table>
         </div>
     </section>
-    @if (Job.Status == "Complete")
+    @if (Job.Status == "Complete" && Job.Allows(ClusterAction.Monitor))
     {
         <Observability Job="Job" @key="Job.Id" />
     }
-    @if (Job.CanDestroy)
+    @if (Job.CanDestroy && Job.Allows(ClusterAction.Destroy))
     {
         <DestroyCluster @key="Job.Updated" Job="Job" Changed="Changed" />
     }
@@ -194,9 +212,12 @@
 </div>
 
 @code {
+    [Parameter] public bool Administrator { get; set; }
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;
     [Parameter] public Readiness? Sample { get; set; }
     [Parameter] public EventCallback Changed { get; set; }
+    private bool CanGetKube => Job.HasKubeconfig && Job.Allows(ClusterAction.DownloadKubeconfig);
+    private bool CanGetTalos => Job.HasTalosconfig && Job.Allows(ClusterAction.DownloadTalosconfig);
     private bool confirm, busy;
     private string? actionError;
 

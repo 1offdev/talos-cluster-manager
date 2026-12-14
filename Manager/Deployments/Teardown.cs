@@ -15,7 +15,7 @@ public sealed partial class Dispatcher
         job.Record(job.Step);
         await db.SaveChangesAsync(ct);
 
-        var connection = vault.Read(await db.Admins.SingleAsync(ct));
+        var connection = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
         var original = job.Plan;
         Vmware.VerifyParent(original.Placement);
         if (original.Folder is { } folder)

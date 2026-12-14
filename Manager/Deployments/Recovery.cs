@@ -31,10 +31,19 @@ public partial class ConsoleService
     {
         var clusters = await DiscoverClusters(scope, ct);
         await using var db = await Authorized();
-        var owners = (await VipPool.Owners(db)).Select(job => (Job: job, Nodes: job.Nodes)).ToArray();
+        var connections = vault.Connections(await db.Admins.SingleAsync(ct));
+        var primary = connections.FirstOrDefault()?.Url;
+        var active = selectedEndpoint ?? primary;
+        var all = await VipPool.Owners(db);
+        var owners = all.Where(j => (j.Plan.VCenter ?? primary) == active).Select(job => (Job: job, Nodes: job.Nodes)).ToArray();
         var results = new List<RecoveryResult>();
         foreach (var cluster in clusters)
         {
+            if (all.Any(j => j.Name == cluster.Plan.Name && (j.Plan.VCenter ?? primary) != active))
+            {
+                results.Add(new(cluster, Conflict: "Another vCenter has a deployment using this cluster name. Cluster names must be unique."));
+                continue;
+            }
             var matches = owners.Where(j => j.Job.Name == cluster.Plan.Name ||
                 j.Nodes.Any(n => n.Id != null && cluster.Nodes.Any(found => found.Id == n.Id))).ToArray();
             if (matches.Length == 0)
@@ -94,14 +103,14 @@ public partial class ConsoleService
         await using var db = await Authorized();
         VipPool.Validate(vip);
         var admin = await db.Admins.AsNoTracking().SingleAsync(ct);
-        var c = vault.Read(admin);
+        var c = vault.Read(admin, selectedEndpoint);
         if (vm is not INodeInventory source) throw new SafeError("Recovery requires vCenter inventory.");
         var candidate = (await DiscoverClusters(review.Plan.Placement, ct)).SingleOrDefault(x => x.Key == review.Key);
         if (candidate == null || candidate.Warning != null || System.Text.Json.JsonSerializer.Serialize(candidate.Plan) != System.Text.Json.JsonSerializer.Serialize(review.Plan) ||
             !candidate.Nodes.SequenceEqual(review.Nodes) || candidate.Nodes.Length != candidate.Plan.ControlCount + candidate.Plan.TotalWorkers ||
             candidate.Nodes.Count(n => n.Control) != candidate.Plan.ControlCount)
             throw new SafeError("Inventory changed or incomplete. Search again and verify all machines.");
-        var plan = candidate.Plan with { Vip = vip, Imported = true };
+        var plan = candidate.Plan with { Vip = vip, Imported = true, VCenter = c.Url };
         var nodes = await source.ReadNodes(c, plan, candidate.Nodes, ct);
         if (nodes.Any(n => n.Ip == null || n.Ip == vip || n.Id == null || n.DiskIdentity == null) ||
             nodes.Select(n => n.Ip).Distinct().Count() != nodes.Length || nodes.Select(n => n.Id).Distinct().Count() != nodes.Length)
@@ -123,7 +132,7 @@ public partial class ConsoleService
                 throw new SafeError("Connection changed. Search again.");
             var owners = await VipPool.Owners(current);
             var existing = owners.SingleOrDefault(j => j.Name == plan.Name);
-            if (owners.Where(j => j.Id != existing?.Id).SelectMany(j => j.Nodes).Any(other => nodes.Any(n => n.Id == other.Id)))
+            if (owners.Where(j => j.Id != existing?.Id && (j.Plan.VCenter ?? vault.Read(admin).Url) == c.Url).SelectMany(j => j.Nodes).Any(other => nodes.Any(n => n.Id == other.Id)))
                 throw new SafeError("One or more machines already belong to another deployment.");
             Job job;
             if (existing == null)
@@ -145,7 +154,7 @@ public partial class ConsoleService
             }
             else
             {
-                if (!replace || existing.Status != "Complete" || existing.Vip != vip ||
+                if ((existing.Plan.VCenter ?? vault.Read(admin).Url) != c.Url || !replace || existing.Status != "Complete" || existing.Vip != vip ||
                     existing.Plan.Placement.Datacenter != plan.Placement.Datacenter || !SameMachines(existing.Nodes, nodes))
                     throw new SafeError("Existing deployment must match all machines, disks and the original VIP.");
                 job = await current.Jobs.SingleAsync(j => j.Id == existing.Id, ct);

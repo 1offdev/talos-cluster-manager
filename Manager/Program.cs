@@ -63,6 +63,11 @@ public static class ManagerHost
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
         using var instance = File.Open(Path.Combine(root, "instance.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        if (args.FirstOrDefault() == "--recover")
+        {
+            await RecoveryKit.Run(root, keys, args);
+            return;
+        }
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
         KeychainRepository.Configure(builder.Services.AddDataProtection().SetApplicationName("TalosManager"),
@@ -72,25 +77,35 @@ public static class ManagerHost
         var sessions = new Sessions(Path.Combine(root, "setup-token"));
         builder.Services.AddSingleton(sessions);
         builder.Services.AddSingleton<IPasswordHasher<Admin>, PasswordHasher<Admin>>();
+        builder.Services.AddSingleton<IPasswordHasher<LocalAccount>, PasswordHasher<LocalAccount>>();
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
         {
             o.Cookie.Name = "TalosManager";
             o.Cookie.SameSite = SameSiteMode.Strict;
             o.LoginPath = "/login";
             o.SlidingExpiration = false;
-            o.Events.OnValidatePrincipal = c =>
+            o.Events.OnValidatePrincipal = async c =>
             {
-                if (!sessions.Valid(c.Principal!)) c.RejectPrincipal();
+                var user = c.Principal!;
+                if (!sessions.Authenticated(user) ||
+                    (!sessions.Valid(user) && !await c.HttpContext.RequestServices.GetRequiredService<Store>().Current(user).AnyAsync()))
+                    c.RejectPrincipal();
+            };
+            o.Events.OnRedirectToAccessDenied = c =>
+            {
+                c.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return Task.CompletedTask;
             };
         });
         builder.Services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = 429;
+            o.AddFixedWindowLimiter("account-changes", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 15; });
             o.AddFixedWindowLimiter("signin", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 8; });
         });
         builder.Services.AddManagerPasskeys();
         builder.Services.AddManagerSso();
+        builder.Services.AddManagerBackups();
         builder.Services.AddAuthorization();
         builder.Services.AddCascadingAuthenticationState();
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
@@ -102,7 +117,11 @@ public static class ManagerHost
         builder.Services.AddScoped<ConsoleService>();
         builder.Services.AddSingleton<ClusterMonitor>();
         builder.Services.AddSingleton<ObservationMonitor>();
+        if (tools.Ready) builder.Services.AddHostedService<MonitoringWorker>();
+        if (tools.Ready) builder.Services.AddHostedService<IntegrationWorker>();
         builder.Services.AddSingleton<Dispatcher>();
+        builder.Services.AddSingleton<MachineConfig>();
+        if (tools.Ready) builder.Services.AddHostedService<MachineWorker>();
         if (tools.Ready) builder.Services.AddHostedService(sp => sp.GetRequiredService<Dispatcher>());
         var work = Path.Combine(root, "scratch");
         Directory.CreateDirectory(work);
@@ -117,7 +136,11 @@ public static class ManagerHost
             await db.Database.EnsureCreatedAsync();
             await VipPool.Initialize(db);
             await ObservationMonitor.Initialize(db);
+            await IntegrationWorker.Initialize(db);
             await Profiles.Initialize(db);
+            await MachineLedger.Initialize(db);
+            await Accounts.Initialize(db);
+            await ManagerBackups.Initialize(db);
             await sessions.Initialize(db);
             await Passkeys.Initialize(db);
             await app.Services.GetRequiredService<SingleSignOn>().Initialize(db);
@@ -135,12 +158,31 @@ public static class ManagerHost
         app.UseAuthorization();
         app.UseRateLimiter();
         app.UseAntiforgery();
+        app.MapPost("/backups/etcd", EtcdRecovery.Download).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
+        app.MapPost("/backups/kit", RecoveryKit.Download).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapManagerPasskeys();
         app.MapManagerSso();
+        app.MapPost("/security/accounts", Accounts.Save).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/session", sessions.Login).RequireRateLimiting("signin");
         app.MapPost("/logout", sessions.Logout).RequireAuthorization();
-        app.MapGet("/download/{id:int}/{kind}", async Task<IResult> (int id, string kind, Store db, Vault vault) =>
+        app.MapGet("/template/{id:int}", async Task<IResult> (HttpContext ctx, int id, Store db) =>
         {
+            if (!sessions.Valid(ctx.User)) return Results.NotFound();
+            var job = await db.Jobs.FindAsync(id);
+            if (job == null || job.Plan.Imported) return Results.NotFound();
+            var template = ClusterTemplate.From(job.Plan).Export();
+            return Results.File(Encoding.UTF8.GetBytes(template), "application/yaml", job.Plan.Name + ".yaml");
+        }).RequireAuthorization();
+        app.MapGet("/download/{id:int}/{kind}", async Task<IResult> (HttpContext ctx, int id, string kind, Store db, Vault vault) =>
+        {
+            var action = kind switch
+            {
+                "kubeconfig" => ClusterAction.DownloadKubeconfig,
+                "talosconfig" => ClusterAction.DownloadTalosconfig,
+                _ => ClusterAction.None
+            };
+            if (action == ClusterAction.None || !await ClusterAccess.Allows(db, sessions, ctx.User, id, action))
+                return Results.NotFound();
             var job = await db.Jobs.FindAsync(id);
             string? data = kind switch { "kubeconfig" => job?.Kubeconfig, "talosconfig" => job?.Talosconfig, _ => null };
             if (data == null) return Results.NotFound();
@@ -149,7 +191,7 @@ public static class ManagerHost
             {
                 return Results.Conflict("Cannot decrypt this download. Restore the original protection keys or use Recovery with a talosconfig backup.");
             }
-        }).RequireAuthorization(p => p.RequireRole("Administrator"));
+        }).RequireAuthorization();
         app.MapGet("/healthz", () => Results.StatusCode(tools.Ready ? 200 : 503));
         app.MapStaticAssets();
         app.MapRazorComponents<App>().AddInteractiveServerRenderMode();

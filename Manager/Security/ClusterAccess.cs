@@ -1,0 +1,82 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+
+namespace Manager;
+
+[Flags]
+public enum ClusterAction
+{
+    None = 0,
+    View = 1,
+    Monitor = 2,
+    Logs = 4,
+    DownloadKubeconfig = 8,
+    DownloadTalosconfig = 16,
+    Retry = 32,
+    Cancel = 64,
+    Upgrade = 128,
+    Rollback = 256,
+    Maintain = 512,
+    Destroy = 1024,
+    Scale = 2048,
+    Replace = 4096
+}
+
+public static class ClusterAccess
+{
+    public static readonly (ClusterAction Action, string Label)[] Choices =
+    [
+        (ClusterAction.View, "View cluster and activity"),
+        (ClusterAction.Monitor, "Monitor health and workloads"),
+        (ClusterAction.Logs, "Read service logs"),
+        (ClusterAction.DownloadKubeconfig, "Download kubeconfig"),
+        (ClusterAction.DownloadTalosconfig, "Download talosconfig"),
+        (ClusterAction.Retry, "Retry deployment"),
+        (ClusterAction.Cancel, "Stop deployment, teardown or Talos update"),
+        (ClusterAction.Upgrade, "Upgrade Talos or Kubernetes"),
+        (ClusterAction.Rollback, "Roll back Talos"),
+        (ClusterAction.Maintain, "Maintain nodes"),
+        (ClusterAction.Scale, "Scale cluster"),
+        (ClusterAction.Replace, "Replace nodes"),
+        (ClusterAction.Destroy, "Tear down cluster")
+    ];
+
+    internal static readonly ClusterAction All = Choices.Aggregate(ClusterAction.None, (current, item) => current | item.Action);
+
+    internal static IQueryable<LocalAccount> Current(this Store db, ClaimsPrincipal principal)
+    {
+        var id = principal.FindFirstValue("local");
+        var revision = principal.FindFirstValue("revision");
+        return db.Accounts.Where(a => a.Id == id && a.Enabled && a.Revision == revision);
+    }
+
+    internal static IQueryable<ClusterGrant> Visible(this Store db, ClaimsPrincipal principal) =>
+        db.Grants.Where(g => db.Current(principal).Any(a => a.Id == g.AccountId) && (g.Actions & ClusterAction.View) != 0);
+
+    // Multiple flags allow any of the given actions, e.g. reading a shared upgrade/rollback review.
+    internal static async Task<bool> Allows(Store db, Sessions sessions, ClaimsPrincipal user, int id, ClusterAction any) =>
+        sessions.Valid(user) || sessions.Authenticated(user) &&
+        await db.Visible(user).AnyAsync(g => g.JobId == id && (g.Actions & any) != 0);
+}
+
+[Index(nameof(Name), IsUnique = true)]
+[Index(nameof(Issuer), nameof(Subject), IsUnique = true)]
+public sealed class LocalAccount
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public required string Name { get; set; }
+    public string Hash { get; set; } = "";
+    public string? Issuer { get; set; }
+    public string? Subject { get; set; }
+    public bool Enabled { get; set; } = true;
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public string Revision { get; set; } = Guid.NewGuid().ToString("N");
+}
+
+[PrimaryKey(nameof(AccountId), nameof(JobId))]
+public sealed class ClusterGrant
+{
+    public required string AccountId { get; set; }
+    public int JobId { get; set; }
+    public ClusterAction Actions { get; set; }
+}

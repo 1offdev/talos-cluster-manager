@@ -45,7 +45,51 @@ public partial class ClusterForm
     private string? error, busy;
     private bool Resolved => Available && PlacementReady;
 
-    protected override Task OnInitializedAsync() => Refresh();
+    private Job[] sources = [];
+    private int source;
+    private string? templateMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Refresh();
+        try { sources = (await Service.Jobs()).Where(j => !j.Plan.Imported && (j.Plan.VCenter == null || j.Plan.VCenter == Endpoint)).ToArray(); }
+        catch { templateMessage = "Could not load cluster list. Refresh the page to retry."; }
+    }
+
+    private async Task LoadTemplate(Microsoft.AspNetCore.Components.Forms.IBrowserFile? file)
+    {
+        if (busy != null) return;
+        busy = "Checking template…";
+        templateMessage = error = null;
+        try
+        {
+            string yaml;
+            if (file == null)
+                yaml = ClusterTemplate.From(sources.Single(j => j.Id == source).Plan).Export();
+            else
+            {
+                await using var input = file.OpenReadStream(32768);
+                using var reader = new StreamReader(input);
+                yaml = await reader.ReadToEndAsync();
+            }
+            var template = ClusterTemplate.Parse(yaml);
+            if (template.VCenter != null && template.VCenter != Endpoint)
+                throw new SafeError("This template references another vCenter. Select its original endpoint and try again.");
+            template.Profile.Validate(await Service.Discover(template.Profile.Placement));
+            Edit();
+            (talos, kubernetes, labels) = (template.TalosVersion, template.KubernetesVersion, template.Labels ?? "");
+            profile = vip = gateway = f5 = folderName = "";
+            name = $"talos-{Guid.NewGuid():N}"[..12];
+            busy = null;
+            await ApplyDefaults(template.Profile);
+            if (error == null) templateMessage = "Configuration copied. Select a new VIP and review placement.";
+        }
+        catch (Exception ex)
+        {
+            error = ex is SafeError ? ex.Message : "Template unavailable. Check the file size, format and vCenter inventory.";
+        }
+        finally { busy = null; }
+    }
 
     private static string Unique(Resource[] options) => options.Length == 1 ? options[0].Id : "";
 

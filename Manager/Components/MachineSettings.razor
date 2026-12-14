@@ -1,0 +1,124 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<details class="well" open="@Paused">
+    <summary>Machine configuration and drift</summary>
+    <fieldset class="stack" disabled="@busy">
+        <p>Inspect active and persistent Talos configuration against the last confirmed version. The comparison covers all documents. Only selected settings are displayed.</p>
+        @if (!Paused)
+        {
+            <label>Machine
+                <select @bind="vm" @bind:after="Reset">
+                    <option value="">Choose a VM</option>
+                    @foreach (var node in Job.Nodes)
+                    {
+                        <option value="@node.Id">@node.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        <div><button type="button" disabled="@(!Paused && vm == "")" @onclick="Inspect">@(busy ? "Working…" : "Inspect live configuration")</button></div>
+        @if (view is { } report)
+        {
+            <p class="@(report.Drift ? "warning" : "success")" role="status">
+                @(report.Drift ? "Configuration drift detected" : "Matches the recorded configuration") · @report.Name · @checkedAt.ToString("HH:mm:ss") UTC
+            </p>
+            <p>Changes outside the manager, upgrades and Talos formatting can affect this comparison.</p>
+            <dl>
+                <dt>Role</dt><dd>@report.Current.Role</dd>
+                <dt>Verified cluster</dt><dd>@Job.Name · https://@(Job.Vip):6443</dd>
+                <dt>Selected documents</dt><dd>@string.Join(", ", report.Current.Documents)</dd>
+                <dt>Editable labels</dt><dd>@Labels(report.Current)</dd>
+                <dt>Fingerprint</dt><dd>@report.Current.Digest[..16]</dd>
+            </dl>
+            <details>
+                <summary>Version history · @report.History.Length</summary>
+                <p>Last 40 recorded versions. Inspections alone do not change the baseline.</p>
+                <ol>
+                    @foreach (var version in report.History.Reverse())
+                    {
+                        <li>
+                            @if (version.Time != default) { <time>@version.Time.ToString("yyyy-MM-dd HH:mm:ss") UTC</time> }
+                            @version.Source · @version.Snapshot.Digest[..16] · @Labels(version.Snapshot)
+                        </li>
+                    }
+                </ol>
+            </details>
+            @if (report.Pending is { } pending)
+            {
+                <p class="warning">Requested @pending.Key=@pending.Value. Check the live value above. Acknowledging accepts the observed outcome and records a changed version as the new baseline. No patch will be sent.</p>
+            }
+            else
+            {
+                <h3>Edit a KubeNodeConfig label</h3>
+                <p>Changes affect only this VM and can affect scheduling. Replacement VMs use generated settings. The manager checks for intervening changes, runs a dry run and requests a no-reboot patch. A successful readback becomes the new baseline.</p>
+                <div class="pair">
+                    <label>Label
+                        <select @bind="key" @bind:after="Clear">
+                            @foreach (var option in MachineSnapshot.Editable) { <option>@option</option> }
+                        </select>
+                    </label>
+                    <label>New value
+                        <input maxlength="63" @bind="value" @bind:event="oninput" @bind:after="ClearConfirmation" />
+                    </label>
+                </div>
+                <p>@key · @(report.Current.Labels.GetValueOrDefault(key) ?? "Unset") → @value</p>
+            }
+            <label>Type @report.Name to confirm
+                <input autocomplete="off" @bind="confirm" @bind:event="oninput" />
+            </label>
+            <div><button type="button" disabled="@(confirm != report.Name || !Paused && value.Length == 0)" @onclick="Apply">
+                @(Paused ? "Acknowledge current version" : "Queue label change")
+            </button></div>
+        }
+        @if (error != null) { <p role="alert" class="error">@error</p> }
+    </fieldset>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private bool Paused => Job.Status == "Config paused";
+    private string vm = "", key = MachineSnapshot.Editable[0], value = "", confirm = "";
+    private bool busy;
+    private DateTime checkedAt;
+    private MachineView? view;
+    private string? error;
+
+    private static string Labels(MachineSnapshot snapshot) => snapshot.Labels.Count == 0 ? "None" :
+        string.Join(", ", snapshot.Labels.Select(l => $"{l.Key}={l.Value}"));
+    private void ClearConfirmation() => confirm = "";
+    private void Clear() => confirm = value = "";
+    private void Reset() { Clear(); view = null; error = null; }
+    private Task Inspect() => Run(false);
+    private Task Apply() => Run(true);
+    private async Task Run(bool apply)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (apply)
+            {
+                await Service.ChangeMachine(Job, view!, key, value, confirm);
+                Reset();
+                await Changed.InvokeAsync();
+            }
+            else
+            {
+                Reset();
+                view = await Service.InspectMachine(Job, vm, stop.Token);
+                checkedAt = DateTime.UtcNow;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex is SafeError ? ex.Message : "Cannot verify the configuration. Check the recorded VM, Talos API and cluster status.";
+        }
+        finally { busy = false; }
+    }
+
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

@@ -14,9 +14,15 @@ public static class TalosUpgradeChecks
             string? cwd = null, int seconds = 120, string? input = null)
         {
             ct.ThrowIfCancellationRequested();
-            Check(cwd == dir && seconds is > 0 and <= 2700 && input == null);
+            Check(cwd == dir && seconds is > 0 and <= 5400);
+            if (args.Contains("delete"))
+            {
+                using var options = JsonDocument.Parse(input!);
+                Check(options.RootElement.GetProperty("preconditions").GetProperty("uid").GetString() == "bb2995eb-271a-42e8-8207-b950a61481e8");
+            }
+            else Check(input == null);
             Check(!args.Any(a => a.StartsWith("--force") || a.StartsWith("--insecure")));
-            Check(tool == "kubectl" ? args.Any(a => a is "get" or "drain" or "wait" or "uncordon") && args.Contains("--kubeconfig") &&
+            Check(tool == "kubectl" ? args.Any(a => a is "get" or "drain" or "wait" or "uncordon" or "patch" or "delete") && args.Contains("--kubeconfig") &&
                 args.Contains("https://192.0.2.100:6443") : tool == "talosctl" && args.Contains("--talosconfig"));
             Calls.Add(args);
             return Task.FromResult(Responses.Dequeue());
@@ -157,7 +163,38 @@ public static class TalosUpgradeChecks
                 Check(commands.Calls.Last().Contains("uncordon") && commands.Responses.Count == 0);
             }
         }
-        Console.WriteLine("PASS Talos version, health, upgrade, rollback, drain, identity and scheduling gates");
+        var maintenance = (IMaintenance)engine;
+        plan = plan with { KubernetesVersion = "1.37.0" };
+        Task Patch(bool preview) => maintenance.UpgradeKubernetes(dir, plan, nodes, "1.37.1", preview, ct);
+        const string discovered = """
+            discovered controlplane nodes ["192.0.2.1" "192.0.2.3" "192.0.2.2"]
+            discovered worker nodes ["192.0.2.5" "192.0.2.4"]
+            """;
+        commands.Responses.Enqueue(ok with { Output = discovered.Replace("192.0.2.4", "192.0.2.6") });
+        await Reject(() => Patch(true));
+        commands.Responses.Enqueue(ok with { Output = discovered });
+        await Patch(true);
+        Check(commands.Calls.Last().Contains("--pre-pull-images=false") && commands.Calls.Last().Contains("--dry-run"));
+        commands.Responses.Enqueue(ok);
+        await Patch(false);
+        var apply = commands.Calls.Last();
+        Check(apply[0] == "upgrade-k8s" && Flag(apply, "-n") == "192.0.2.1" && Flag(apply, "-e") == controls &&
+            Flag(apply, "--from") == "1.37.0" && Flag(apply, "--to") == "1.37.1" &&
+            !apply.Contains("--dry-run") && apply.Contains("--manifests-no-prune"));
+        var worker = new KubernetesIdentity("worker", uid.ToString());
+        commands.Responses.Enqueue(ok);
+        await maintenance.Schedule(dir, plan, worker, false, ct);
+        using var patch = JsonDocument.Parse(Flag(commands.Calls.Last(), "-p"));
+        Check(patch.RootElement[0].GetProperty("op").GetString() == "test" &&
+            patch.RootElement[0].GetProperty("value").GetString() == worker.Uid &&
+            patch.RootElement[1].GetProperty("value").GetBoolean());
+        commands.Responses.Enqueue(ok);
+        await maintenance.DeleteNode(dir, plan, worker, ct);
+        Check(Flag(commands.Calls.Last(), "--raw") == "/api/v1/nodes/worker");
+        commands.Responses.Enqueue(ok);
+        await maintenance.Reboot(dir, nodes[4], nodes, ct);
+        Check(commands.Calls.Last()[0] == "reboot" && Flag(commands.Calls.Last(), "-n") == "192.0.2.5");
+        Console.WriteLine("PASS Talos health, upgrade, rollback, drain, scheduling, Kubernetes patch, discovery and UID preconditions");
     }
 
     static string Flag(string[] args, string name) => args[Array.IndexOf(args, name) + 1];

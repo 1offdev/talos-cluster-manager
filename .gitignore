@@ -93,3 +93,8 @@ etcd.snapshot
 /data/
 /backups/
 /private/
+
+# Encrypted disaster recovery kits and Litestream replicas
+*.tcm
+*.ltx
+*.litestream/

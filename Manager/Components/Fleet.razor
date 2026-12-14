@@ -12,8 +12,9 @@
         <dl><dt>Clusters on record</dt><dd>@current.Length</dd></dl>
         <dl><dt>VMs on record</dt><dd>@machines.Length</dd></dl>
         <dl><dt>Nodes ready</dt><dd>@(measured.Length == 0 ? "—" : $"{measured.Count(m => State(m.Job, m.Node) == "Ready")} / {measured.Length}")</dd></dl>
-        <dl><dt>Paused jobs</dt><dd>@current.Count(j => j.Status is "Paused" or "Teardown paused" or "Upgrade paused" or "Rollback paused")</dd></dl>
+        <dl><dt>Paused jobs</dt><dd>@current.Count(j => j.Status is "Paused" or "Teardown paused" or "Upgrade paused" or "Rollback paused" or "Maintenance paused")</dd></dl>
     </div>
+    @if (!Machines) { <CompareClusters Jobs="Jobs" /> }
     <div class="fleet-filter">
         <input type="search" id="fleet-search" aria-label="Search inventory" placeholder="@(Machines ? "Search name, IP, MAC, VM ID, role or readiness" : "Search name, profile, label, folder or VIP")" @bind="search" @bind:event="oninput" />
         @if (!Machines)

@@ -1,0 +1,218 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<details class="well" open="@(Pending != null)">
+    <summary>Cluster maintenance · Kubernetes @Job.Plan.KubernetesVersion</summary>
+    <div class="stack">
+        @if (Job.Status == "Complete" && Job.History.Any(line => line.EndsWith(Job.Step)) && Job.Step != "Cluster ready")
+        {
+            <p>@Job.Step</p>
+        }
+        @if (Pending != null)
+        {
+            <p>@Pending.Description · @Pending.Phase</p>
+        }
+        @if (Job.Status is "Maintaining" or "Maintenance queued")
+        {
+            <p>Stopping prevents further commands. An ongoing change can finish and a node may stay cordoned.</p>
+            @if (Allowed(action))
+            {
+                <div><button disabled="@busy" @onclick="() => Change(() => Service.StopMaintenance(Job))">Stop maintenance</button></div>
+            }
+        }
+        else if (Job.Status is "Complete" or "Maintenance paused" && Allowed(action))
+        {
+            @if (Pending == null)
+            {
+                <label>Operation
+                    <select @bind="action" @bind:after="Reset" disabled="@busy">
+                        @foreach (var choice in Enum.GetValues<MaintenanceAction>().Where(Allowed))
+                        {
+                            <option value="@choice">@(Label(choice))</option>
+                        }
+                    </select>
+                </label>
+                @if (!Upgrade && !Adding && !Rotation)
+                {
+                    <label>Virtual machine
+                        <select @bind="vm" @bind:after="Reset" disabled="@busy">
+                            <option value="">Select a node</option>
+                            @foreach (var node in Job.Nodes.Where(n => !Retiring || !n.Control && Job.Plan.Group(n)?.SeparateHosts != true))
+                            {
+                                <option value="@node.Name">@node.Name · @(node.Control ? "control plane" : "worker")</option>
+                            }
+                        </select>
+                    </label>
+                }
+            }
+            @if (Rotation)
+            {
+                <p>Generate and verify a new talosconfig and kubeconfig using the saved cluster secrets. Download both again after completion. Previous certificates remain valid until expiry.</p>
+            }
+            else if (Adding)
+            {
+                <p>Add one default worker with @Job.Plan.WorkerCpu vCPU, @Job.Plan.WorkerRam GiB memory and @Job.Plan.Disk GiB disk. DHCP and sufficient capacity are required.</p>
+            }
+            else if (Retiring)
+            {
+                <p class="warning">Permanently deletes the selected worker VM, its disk and its Kubernetes node. Migrate local data first. Control planes and groups with host separation are excluded.</p>
+                @if (action == MaintenanceAction.ReplaceWorker)
+                {
+                    <p>A new VM of the same size and group must join before removal. Node-specific changes are lost. Failed workers must be powered off in vCenter with regular workloads cleared.</p>
+                }
+            }
+            else if (Upgrade)
+            {
+                <p>Talos upgrades control-plane components and kubelets in sequence and updates proxy and manifests. Expect workload restarts. Recovery can continue a partial upgrade.</p>
+            }
+            else
+            {
+                <p>@(action switch
+                {
+                    MaintenanceAction.Cordon => "Blocks new scheduling. Running pods stay on the node.",
+                    MaintenanceAction.Uncordon => "Allows new workloads. Check the node is safe to use.",
+                    MaintenanceAction.Drain => "Evicts eligible workloads and leaves the node cordoned. Check spare capacity and disruption budgets.",
+                    _ => "Drains, reboots and restores the previous scheduling state. Single replicas may go offline."
+                })</p>
+            }
+            @if (Job.Plan.ControlCount == 1)
+            {
+                <p class="warning">Restarting the only control plane interrupts API access.</p>
+            }
+            <div>
+                @if (!Adding && !Retiring && !Rotation)
+                {
+                    <button disabled="@(busy || string.IsNullOrEmpty(Name))" @onclick="Review">Check maintenance readiness</button>
+                }
+                @if (Pending?.Phase == MaintenancePhase.Review)
+                {
+                    <button disabled="@busy" @onclick="() => Change(() => Service.DiscardMaintenance(Job))">Cancel unstarted maintenance</button>
+                }
+            </div>
+            @if (report != null)
+            {
+                <p>API server @report.Server · further checks run before changes.</p>
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>VM</th><th>Kubelet</th><th>Scheduling</th></tr></thead>
+                        <tbody>
+                            @foreach (var node in report.Nodes)
+                            {
+                                <tr><td>@node.Vm</td><td>@node.Kubelet</td><td>@(node.Cordoned ? "Cordoned" : "Enabled")</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            @if (report != null || Rotation || Adding || Retiring && Job.Nodes.Any(n => !n.Control && n.Name == vm))
+            {
+                @if (Adding || Retiring)
+                {
+                    <p>Checks run when the job starts. Verify backups, storage, disruption budgets and available capacity.</p>
+                }
+                <WindowPicker @ref="window" />
+                <label><input type="checkbox" @bind="accepted" /> I have current backups and accept the disruption risk.</label>
+                <label>Type @Name to confirm
+                    <input autocomplete="off" @bind="confirmation" @bind:event="oninput" />
+                </label>
+                <div><button class="primary" disabled="@(busy || !accepted || confirmation != Name)" @onclick="Start">
+                    @(Pending != null ? "Resume maintenance" : Upgrade || Rotation || Adding || Retiring ? Label(action) : $"{action} node")
+                </button></div>
+            }
+        }
+        else if (Pending == null)
+        {
+            <p>No newer verified Kubernetes patch in this release.</p>
+        }
+        @if (busy) { <p role="status">Checking operation…</p> }
+        @if (error != null) { <p role="alert" class="warning">@error</p> }
+    </div>
+</details>
+
+@code {
+    private WindowPicker? window;
+    [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    [Parameter] public bool Administrator { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private string? vm, error;
+    private string confirmation = "";
+    private bool busy, accepted;
+    private MaintenanceAction action;
+    private MaintenanceReport? report;
+    private MaintenanceIntent? Pending => Job.Plan.Maintenance;
+    private string? Target => MaintenanceIntent.NextKubernetes(Job.Plan.KubernetesVersion);
+    private bool Upgrade => action == MaintenanceAction.UpgradeKubernetes;
+    private bool Rotation => action == MaintenanceAction.RotateClients;
+    private bool Adding => action == MaintenanceAction.AddWorker;
+    private bool Retiring => action is MaintenanceAction.RemoveWorker or MaintenanceAction.ReplaceWorker;
+    private string? Name => Upgrade || Adding || Rotation ? Job.Name : Retiring ? $"DELETE {vm}" : vm;
+    private string Label(MaintenanceAction choice) => choice switch
+    {
+        MaintenanceAction.UpgradeKubernetes => $"Upgrade Kubernetes to {Target}",
+        MaintenanceAction.RotateClients => "Rotate client credentials",
+        MaintenanceAction.AddWorker => "Add worker",
+        MaintenanceAction.RemoveWorker => "Remove worker",
+        MaintenanceAction.ReplaceWorker => "Replace worker",
+        _ => choice.ToString()
+    };
+    private bool Allowed(MaintenanceAction choice) => choice switch
+    {
+        MaintenanceAction.RotateClients => Administrator,
+        MaintenanceAction.UpgradeKubernetes => Target != null && Job.Allows(ClusterAction.Upgrade),
+        MaintenanceAction.AddWorker or MaintenanceAction.RemoveWorker => Job.Allows(ClusterAction.Scale),
+        MaintenanceAction.ReplaceWorker => Job.Allows(ClusterAction.Replace),
+        _ => Job.Allows(ClusterAction.Maintain)
+    };
+
+    protected override void OnInitialized()
+    {
+        action = Pending?.Action ?? Enum.GetValues<MaintenanceAction>().FirstOrDefault(Allowed);
+        vm = Pending?.Vm;
+    }
+
+    private DateTime? reviewedAt;
+
+    protected override void OnParametersSet()
+    {
+        if (reviewedAt != null && reviewedAt != Job.Updated)
+        {
+            Reset();
+            error = "Inventory changed. Review the current operation again.";
+        }
+        reviewedAt = Job.Updated;
+    }
+
+    private void Reset()
+    {
+        if (Upgrade || Adding || Rotation || Retiring && Job.Nodes.Any(n => n.Name == vm && n.Control)) vm = null;
+        report = null;
+        error = null;
+        confirmation = "";
+        accepted = false;
+    }
+
+    private Task Review() => Change(async () =>
+    {
+        Reset();
+        report = await Service.ReviewMaintenance(Job, action, stop.Token);
+    }, false);
+
+    private Task Start() => Change(() => Service.QueueMaintenance(Job, action, vm, confirmation, accepted, window?.Selection));
+
+    private async Task Change(Func<Task> operation, bool refresh = true)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            await operation();
+            if (refresh) await Changed.InvokeAsync();
+        }
+        catch (Exception ex) { error = ex is SafeError ? ex.Message : "Cannot confirm maintenance. Refresh and check access and cluster health."; }
+        finally { busy = false; }
+    }
+
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

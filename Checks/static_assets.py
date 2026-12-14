@@ -107,7 +107,7 @@ def verify_browser(base, work):
         panel = browser.find_element("xpath", "//summary[contains(., 'Manager tools')]")
         panel.click()
         assert "Verified" in panel.text
-        assert len(panel.find_elements("xpath", "../div/span[@data-status='Ready']")) == 3
+        assert len(panel.find_elements("xpath", "../div/span[@data-status='Ready']")) == 5
         assert urlopen(base+"/healthz", timeout=3).status == 200
         panel.click()
         print("PASS admin CLI versions and health endpoint")

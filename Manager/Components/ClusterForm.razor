@@ -20,6 +20,29 @@
                 </div>
                 <p>Save reusable defaults below Advanced settings.</p>
             </div>
+            <details>
+                <summary>Clone configuration or import a YAML template</summary>
+                <div class="stack">
+                    <p>Copies versions, labels, sizing, topology and parent placement. Generates a new name and clears VIPs, folder and child pool requests. Review all settings before deployment.</p>
+                    @if (sources.Length > 0)
+                    {
+                        <label>Copy settings from
+                            <select @bind="source">
+                                <option value="0">Choose a cluster</option>
+                                @foreach (var item in sources)
+                                {
+                                    <option value="@item.Id">@item.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <div><button type="button" disabled="@(source == 0)" @onclick="() => LoadTemplate(null)">Clone configuration</button></div>
+                    }
+                    <label>Import YAML (32 KiB maximum)
+                        <InputFile accept=".yaml,.yml" OnChange="e => LoadTemplate(e.File)" />
+                    </label>
+                    @if (templateMessage != null) { <p role="status">@templateMessage</p> }
+                </div>
+            </details>
             <div class="pair">
                 <div>
                     <FieldTitle For="name" Title="Cluster name">Used in VM names and Talos configuration. Choose a unique, short DNS-style name. Changing it later requires creating a new cluster.</FieldTitle>

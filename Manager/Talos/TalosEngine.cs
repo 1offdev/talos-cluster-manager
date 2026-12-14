@@ -124,7 +124,7 @@ public sealed partial class TalosEngine(ITools tools, IHttpClientFactory clients
         await Require(dir, ["kubeconfig", "kubeconfig", "--merge=false", "--force", .. Target(first)],
             "Could not retrieve kubeconfig. Check control-plane API connectivity.", ct);
 
-        if (plan.Imported) await RecoveredConfig.Restrict(tools, dir, plan, ct);
+        if (plan.Imported || plan.Maintenance?.Action == MaintenanceAction.RotateClients) await RecoveredConfig.Restrict(tools, dir, plan, ct);
         await CheckKubernetes(dir, plan, nodes, ct);
     }
 

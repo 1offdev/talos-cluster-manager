@@ -8,7 +8,7 @@ public partial class ConsoleService
     {
         await using var db = await Authorized();
         if (vm is not INodeInventory source) throw new SafeError("vCenter discovery is unavailable.");
-        var c = vault.Read(await db.Admins.SingleAsync(ct));
+        var c = vault.Read(await db.Admins.SingleAsync(ct), selectedEndpoint);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromMinutes(2));
         try { return await source.DiscoverClusters(c, scope, limit.Token); }
@@ -26,7 +26,7 @@ public partial class ConsoleService
         if (vm is not INodeInventory source) return false;
         var job = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id && j.Status == "Complete", ct);
         if (job == null) return false;
-        var c = vault.Read(await db.Admins.SingleAsync(ct));
+        var c = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(45));
         await InventorySlots.WaitAsync(limit.Token);

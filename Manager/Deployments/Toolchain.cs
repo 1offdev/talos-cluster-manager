@@ -10,10 +10,12 @@ namespace Manager;
 // Only reviewed artifacts from the embedded release manifest can be executed.
 internal record ToolPin(string Name, string Version, string Digest, string Url, string? Archive = null)
 {
-    internal string[] Probe => Name == "govc" ? ["version"] : ["version", "--client"];
+    internal string[] Probe => Name == "helm" ? ["version", "--template", "{{.Version}}"] : Name is "govc" or "litestream" ? ["version"] : ["version", "--client"];
 
     internal string? Parse(string output)
     {
+        if (Name == "helm") return output.Trim() == "v" + Version ? Version : null;
+        if (Name == "litestream") return Regex.IsMatch(output.Trim(), @"^\d+\.\d+\.\d+$") ? output.Trim() : null;
         var prefix = Name switch { "talosctl" => "Tag:", "kubectl" => "Client Version:", _ => "govc" };
         var match = Regex.Match(output, $@"(?m)^[ \t]*{prefix}[ \t]+v?([0-9]+\.[0-9]+\.[0-9]+)[ \t]*\r?$");
         return match.Success ? match.Groups[1].Value : null;
@@ -22,8 +24,8 @@ internal record ToolPin(string Name, string Version, string Digest, string Url, 
 
 internal sealed class Toolchain
 {
-    private record Digests(string Govc, string GovcArchive, string Talosctl, string Kubectl);
-    private record Manifest(string Govc, string Talosctl, string Kubectl, Dictionary<string, Digests> Platforms);
+    private record Digests(string Govc, string GovcArchive, string Talosctl, string Kubectl, string Litestream, string LitestreamArchive, string Helm, string HelmArchive);
+    private record Manifest(string Govc, string Talosctl, string Kubectl, string Litestream, string Helm, Dictionary<string, Digests> Platforms);
     private readonly Dictionary<string, (long Length, DateTime Modified)> stamps = new();
     private readonly Lock gate = new();
     internal static readonly Toolchain Current = new();
@@ -50,7 +52,9 @@ internal sealed class Toolchain
         Pins = [
             new("govc", m.Govc, hashes.Govc, $"https://github.com/vmware/govmomi/releases/download/v{m.Govc}/govc_{system}_{cpu}.tar.gz", hashes.GovcArchive),
             new("talosctl", m.Talosctl, hashes.Talosctl, $"https://github.com/siderolabs/talos/releases/download/v{m.Talosctl}/talosctl-{Platform}"),
-            new("kubectl", m.Kubectl, hashes.Kubectl, $"https://dl.k8s.io/release/v{m.Kubectl}/bin/{os}/{arch}/kubectl")
+            new("kubectl", m.Kubectl, hashes.Kubectl, $"https://dl.k8s.io/release/v{m.Kubectl}/bin/{os}/{arch}/kubectl"),
+            new("litestream", m.Litestream, hashes.Litestream, $"https://github.com/benbjohnson/litestream/releases/download/v{m.Litestream}/litestream-{m.Litestream}-{os}-{cpu}.tar.gz", hashes.LitestreamArchive),
+            new("helm", m.Helm, hashes.Helm, $"https://get.helm.sh/helm-v{m.Helm}-{Platform}.tar.gz", hashes.HelmArchive)
         ];
         Bundled = Environment.GetEnvironmentVariable("TALOS_MANAGER_BUNDLED") == "1";
         var parent = directory ?? Environment.GetEnvironmentVariable("TALOS_MANAGER_TOOLS") ??
@@ -97,7 +101,7 @@ internal sealed class Toolchain
                 await using var tar = new TarReader(gzip);
                 while (await tar.GetNextEntryAsync(cancellationToken: ct) is { } entry)
                 {
-                    if (entry.Name != pin.Name || entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)) continue;
+                    if (entry.Name != (pin.Name == "helm" ? Platform + "/helm" : pin.Name) || entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)) continue;
                     await using var output = new FileStream(binary, FileMode.CreateNew, FileAccess.Write);
                     await entry.DataStream!.CopyToAsync(output, ct);
                     break;

@@ -50,15 +50,16 @@ public partial class ConsoleService
 {
     public async Task QueueRollback(Job reviewed, string confirmation, bool backup, bool risk)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(reviewed.Id, ClusterAction.Rollback);
         await using var tx = await db.Database.BeginTransactionAsync();
+        await IntegrationWorker.RequireIdle(db, reviewed.Id);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
-        PrepareRollback(job, reviewed, confirmation, backup, risk);
+        PrepareRollback(job, reviewed, confirmation, backup, risk, (await Principal()).Identity?.Name ?? "operator");
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
 
-    internal static void PrepareRollback(Job job, Job reviewed, string confirmation, bool backup, bool risk)
+    internal static void PrepareRollback(Job job, Job reviewed, string confirmation, bool backup, bool risk, string actor = "operator")
     {
         if (job.Status is not ("Complete" or "Upgrade paused" or "Rollback paused") || job.Status != reviewed.Status ||
             job.Intent != reviewed.Intent || job.Resources != reviewed.Resources || job.Updated != reviewed.Updated)
@@ -75,12 +76,12 @@ public partial class ConsoleService
         job.Status = "Rollback queued";
         job.Error = null;
         job.Step = "Waiting for rollback checks";
-        job.Record($"Administrator confirmed backups and rollback risk · {request.Source.To} → {request.Source.From}");
+        job.Record($"{actor} confirmed backups and rollback risk · {request.Source.To} → {request.Source.From}");
     }
 
     public async Task DiscardRollback(Job reviewed)
     {
-        await using var db = await Authorized();
+        await using var db = await Authorized(reviewed.Id, ClusterAction.Rollback);
         var job = await db.Jobs.SingleAsync(j => j.Id == reviewed.Id);
         if (job.Status != "Rollback paused" || job.Updated != reviewed.Updated ||
             job.Plan.Upgrade is not { Verified: 0, Pending: null, Rollback: { Drained: null } request })
@@ -129,7 +130,7 @@ public sealed partial class Dispatcher
     private async Task RollBackCluster(Store db, Job job, CancellationToken ct)
     {
         if (job.Status != "Rollback queued")
-            throw new SafeError(job.Status == "Stopping rollback" ? "Administrator stopped rollback." : "Worker restarted during rollback.");
+            throw new SafeError(job.Status == "Stopping rollback" ? "Operator stopped rollback." : "Worker restarted during rollback.");
         UpgradeIntent.Validate(job);
         var plan = job.Plan;
         var state = plan.Upgrade!;
@@ -148,7 +149,7 @@ public sealed partial class Dispatcher
         }
 
         await Save("Checking rollback history, current boot IDs and health");
-        var c = vault.Read(await db.Admins.SingleAsync(ct));
+        var c = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
         var dir = Directory.CreateDirectory(Path.Combine(scratch.Root, "talos-job-rollback-" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {

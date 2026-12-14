@@ -17,7 +17,7 @@ For TLS termination at a proxy, use the [reverse proxy settings](REVERSE-PROXY.m
 
 Open **Security**, expand **Remove** beside the chosen credential, enter the administrator password and select **Remove passkey**. This blocks future sign-ins with that credential. Delete it separately from your passkey provider. Existing sessions remain active until sign-out, expiration or application restart. Restart the manager to revoke all existing sessions after a suspected compromise.
 
-The manager keeps up to eight credential records for the local administrator. SQLite stores ASP.NET Core Data Protection ciphertext for credential metadata and public keys. Private keys remain with your authenticator or passkey provider. Preserve the database and protection keys in separate protected backups. After restoring an old database, review the list for previously revoked credentials.
+The manager keeps up to eight credential records for the local administrator. SQLite stores ASP.NET Core Data Protection ciphertext for credential metadata and public keys. Private keys remain with your authenticator or passkey provider. Preserve the database and protection keys in separate protected backups. A manual database restore can reinstate revoked credentials. Review the list before allowing access. The [recovery command](BACKUPS.md) clears passkey registrations. Sign in with the backed-up administrator password and register your devices again.
 
 ASP.NET Core Identity verifies WebAuthn challenges, origins, signatures, user verification and authenticator counters. Challenges expire after two minutes, are bound to the browser and current session and are consumed on verification. Restarting invalidates outstanding challenges. Retry an interrupted prompt from the beginning.
 

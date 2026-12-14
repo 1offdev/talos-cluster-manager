@@ -10,7 +10,9 @@ public partial class ClusterForm
     private bool PlacementReady => inventory != null && pool != "" && store != "" && network != "" && folder != "";
     private EnvironmentProfile? ActiveProfile => profiles.FirstOrDefault(p => p.Name == profile);
 
-    private async Task ApplyProfile()
+    private Task ApplyProfile() => ApplyDefaults(ActiveProfile);
+
+    private async Task ApplyDefaults(EnvironmentProfile? selected)
     {
         profileMessage = null;
         childPool = "";
@@ -19,7 +21,7 @@ public partial class ClusterForm
         preset = "Standard";
         Preset();
         acceptOverrides = false;
-        if (ActiveProfile?.Layout is { } t)
+        if (selected?.Layout is { } t)
         {
             (controlCount, workerCount, schedule, separate) = (t.Controls, t.Workers, t.Schedule, t.Separate);
             preset = (controlCount, workerCount, schedule) switch
@@ -46,7 +48,7 @@ public partial class ClusterForm
                 Folder = g.Folder ?? ""
             }));
         }
-        if (ActiveProfile is { } saved)
+        if (selected is { } saved)
         {
             (dc, compute, pool, store, network, folder) = saved.Placement;
             (cpCpu, cpRam, workerCpu, workerRam, disk) = (saved.ControlCpu, saved.ControlRam, saved.WorkerCpu, saved.WorkerRam, saved.Disk);

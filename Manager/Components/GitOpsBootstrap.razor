@@ -1,0 +1,83 @@
+@inject ConsoleService Service
+@if (available.Length > 0)
+{
+    <details class="well">
+        <summary>Bootstrap GitOps</summary>
+        <fieldset class="stack" disabled="@busy">
+            @if (review == null)
+            {
+                <label>Installed controller
+                    <select @bind="controller">
+                        @foreach (var id in available) { <option value="@id">@(id == "flux" ? "Flux" : "Argo CD")</option> }
+                    </select>
+                </label>
+                <label>HTTPS clone URL<input placeholder="https://git.example.org/team/platform.git" @bind="url" /></label>
+                <div class="pair">
+                    <label>Branch<input @bind="branch" /></label>
+                    <label>Repository directory<input placeholder="clusters/example" @bind="directory" /></label>
+                </div>
+                <label>Existing destination namespace<input @bind="target" /></label>
+                <details>
+                    <summary>Private repository</summary>
+                    <label>Git username<input @bind="username" autocomplete="off" /></label>
+                    <label>Read-only token<input @bind="token" type="password" autocomplete="new-password" /></label>
+                    <p>The controller uses a Kubernetes Secret in its namespace. Use a dedicated repository token and enable encryption at rest.</p>
+                </details>
+                <div><button @onclick="Review">Review first sync</button></div>
+            }
+            else
+            {
+                <p>@(controller == "flux" ? "Flux" : "Argo CD") · @review.Url · @review.Branch · @review.Directory → @Job.Name / @review.Namespace</p>
+                <p class="warning">This starts automatic sync, including future commits. Trusted Git authors can make cluster-wide changes. The destination namespace is a default, not a security boundary. Automatic pruning stays off.</p>
+                <label>Type @Job.Name to authorize sync<input @bind="confirmation" @bind:event="oninput" /></label>
+                <div class="actions">
+                    <button @onclick="() => review = null">Back</button>
+                    <button class="primary" disabled="@(confirmation != Job.Name)" @onclick="Start">Start GitOps sync</button>
+                </div>
+            }
+            @if (message != null) { <p role="status">@message</p> }
+        </fieldset>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    private string[] available = [];
+    private GitSource? review;
+    private string controller = "", url = "", branch = "main", directory = ".", target = "default", username = "", token = "", confirmation = "";
+    private string? message;
+    private bool busy;
+    protected override async Task OnInitializedAsync()
+    {
+        var history = await Service.IntegrationHistory(Job.Id);
+        available = history.Where(r => r.App is "argo" or "flux" && r.Status == "Installed" &&
+            !history.Any(s => s.App == r.App + "-sync" && s.Status == "Installed")).Select(r => r.App).ToArray();
+        controller = available.FirstOrDefault() ?? "";
+    }
+    private void Review()
+    {
+        try
+        {
+            var proposed = new GitSource(url, branch, directory, target, username, token);
+            GitOps.Validate(Job, AddOn.Get(controller + "-sync"), proposed);
+            review = proposed;
+            confirmation = "";
+            message = null;
+        }
+        catch (SafeError e) { message = e.Message; }
+    }
+    private async Task Start()
+    {
+        if (busy || review == null) return;
+        busy = true;
+        try
+        {
+            await Service.Install(Job.Id, controller + "-sync", new(Git: review), confirmation);
+            token = username = confirmation = "";
+            review = null;
+            message = "Queued. Follow the controller status in Cluster integrations.";
+        }
+        catch (Exception e) { message = e is SafeError ? e.Message : "Unable to confirm submission. Refresh the installation history."; }
+        finally { busy = false; }
+    }
+}

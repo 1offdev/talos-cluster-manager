@@ -1,0 +1,62 @@
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<Store> Factory
+@inject Vault Vault
+
+<details class="well">
+    <summary>Recover Kubernetes from an etcd snapshot</summary>
+    <div class="stack">
+        <p class="warning">A snapshot contains Kubernetes secrets. Save it to encrypted storage. Restoring it discards newer cluster state and does not recover persistent volumes.</p>
+        @if (error)
+        {
+            <p role="alert">Could not read the snapshot inventory. Verify database access and backup settings.</p>
+        }
+        else if (items.Length == 0)
+        {
+            <p>No checksum-backed snapshots for the saved destination. Check the snapshot schedule and refresh after a verified upload.</p>
+        }
+        else
+        {
+            <p>Up to 50 recent snapshots at the saved destination, including earlier backup streams. Refresh this page for new copies. The server checks size and SHA-256 again before sending the file.</p>
+            @foreach (var item in items)
+            {
+                <details>
+                    <summary>@item.ClusterName · @DateTimeOffset.FromUnixTimeSeconds(item.Stamp).ToString("u") · @item.Bytes.ToString("N0") bytes</summary>
+                    <form method="post" action="/backups/etcd" class="stack">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="snapshot" value="@item.ObjectKey" />
+                        <p>Deployment @item.JobId · VIP @item.Vip · Talos @item.TalosVersion · Kubernetes @item.KubernetesVersion</p>
+                        <p>SHA-256 <code style="overflow-wrap:anywhere">@item.Digest</code></p>
+                        <label>Local administrator password<input type="password" name="password" required autocomplete="current-password" /></label>
+                        <div><button type="submit">Verify and download snapshot</button></div>
+                    </form>
+                </details>
+            }
+        }
+        <h3>Recovery checklist</h3>
+        <ol>
+            <li>Check each reachable control plane with <code>talosctl -n IP etcd members</code> and <code>talosctl -n IP service etcd</code>. Restore quorum if possible. Stop if membership or VM ownership is uncertain.</li>
+            <li>Verify the snapshot checksum, cluster identity, original machine secrets and workload backups. Fence failed machines and suspend automation.</li>
+            <li>Follow the <a href="https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery">Talos 1.14 recovery procedure</a> and the repository guide ETCD-RECOVERY.md. Only proceed once every intended control plane reports etcd Preparing.</li>
+            <li>Recover on one control plane using the verified snapshot. Never repeat an uncertain bootstrap. Check etcd membership, the API VIP and all nodes before resuming automation.</li>
+        </ol>
+        <p>The manager only retrieves the file. Recovery requires independent operator verification and execution.</p>
+    </div>
+</details>
+
+@code {
+    private EtcdRecovery.Snapshot[] items = [];
+    private bool error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await using var db = await Factory.CreateDbContextAsync();
+            var settings = await ManagerBackups.Read(db, Vault);
+            if (settings.Stream == "") return;
+            var recent = await EtcdRecovery.Verified(db, settings).OrderByDescending(s => s.Stamp).Take(50).ToArrayAsync();
+            items = recent.Where(item => EtcdRecovery.Matches(settings, item)).ToArray();
+        }
+        catch (Exception) { error = true; }
+    }
+}

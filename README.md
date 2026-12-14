@@ -6,7 +6,7 @@ Create and manage Talos Kubernetes clusters on VMware vCenter from a self-hosted
 
 ## Quick install with Docker Compose
 
-Use Docker with Compose v2.24.4 or newer on Linux AMD64, Linux ARM64 or Docker Desktop. The [published image](https://github.com/1offdev/talos-cluster-manager/pkgs/container/talos-cluster-manager) includes all three CLI tools. No repository clone or local build is needed.
+Use Docker with Compose v2.24.4 or newer on Linux AMD64, Linux ARM64 or Docker Desktop. The [published image](https://github.com/1offdev/talos-cluster-manager/pkgs/container/talos-cluster-manager) includes the pinned command-line tools. No repository clone or local build is needed.
 
 **[Download compose.yaml](https://raw.githubusercontent.com/1offdev/talos-cluster-manager/main/compose.yaml)** · **[Download .env](https://raw.githubusercontent.com/1offdev/talos-cluster-manager/main/.env.example)**
 
@@ -46,12 +46,21 @@ Create an administrator, then open **Set up a limited vCenter account** in vCent
 
 Keep the dashboard on loopback. The data directory and encryption keys must stay private and outside the repository. See [operation and verification](FINAL-REPORT.md) for backups, teardown risks and limitations.
 
+## Manage your installation
+
+- **Backups** configures [Litestream to S3 and full server recovery](BACKUPS.md). Export the encrypted recovery kit before an incident.
+- **Users** assigns [per-cluster actions and optional OIDC identities](ACCESS-AND-CONFIGURATION.md). This guide also covers YAML templates, cloning and machine configuration.
+- **Add vCenter** saves another encrypted connection. Choose the destination from **Clusters** before creating or recovering a cluster. All endpoints share the VIP pool and cluster names. Existing jobs keep their original connection.
+- **Deployment details** offers [maintenance and worker changes](MAINTENANCE.md), [background monitoring and alerts](MONITORING.md) and [optional integrations and GitOps bootstrap](INTEGRATIONS.md). Flux and Argo CD reconcile directly from Git even when the manager is offline.
+
+These features require `v0.1.0-preview.2` or later.
+
 ## Administrator security
 
 Open **Security** after signing in. The current local administrator password confirms changes and remains available for recovery. Both additional sign-in methods are optional.
 
 - [Register a passkey](PASSKEYS.md) using localhost or the configured HTTPS origin. Return to the same hostname for sign-in.
-- For single sign-on, register a confidential OpenID Connect client with the redirect URI shown in the app. Enable OAuth 2.0 authorization code flow with PKCE and the `openid` scope. Enter the exact HTTPS issuer, client ID, client secret and **one administrator’s subject** from the provider’s `sub` claim for that client. Verify the subject with your identity administrator. Anyone matching this identity has full administrator rights.
+- For single sign-on, register a confidential OpenID Connect client with the redirect URI shown in the app. Enable OAuth 2.0 authorization code flow with PKCE and the `openid` scope. Enter the exact HTTPS issuer, client ID, client secret and optionally **one administrator’s subject** from the provider’s `sub` claim for that client. Verify the subject with your identity administrator. Anyone matching this identity has full administrator rights.
 - Test in a private window. Updating or disabling SSO invalidates existing SSO sessions. The secret is encrypted at rest and must be supplied again on update. For a SAML-only directory, use an identity broker that exposes OpenID Connect. Direct SAML is unsupported.
 
 ## Cluster layout
@@ -90,22 +99,24 @@ Use **Clusters** and **Machines** to search deployments, inspect readiness and c
 
 **Deployment details** shows CPU and memory use when the Kubernetes Metrics API reports all expected nodes. The manager checks vCenter about once per minute while the dashboard is open. Machines shows the last known IP and MAC. Activity records changes observed during polling.
 
-Open [Cluster health](MONITORING.md) for live etcd and service checks, machine details, ESXi placement, workloads, events, client certificate expiry and vCenter resource trends. History accumulates while viewed.
+Open [Cluster health](MONITORING.md) for live etcd and service checks, machine details, ESXi placement, workloads, events, client certificate expiry and vCenter resource trends. Background monitoring keeps sampling completed clusters while the manager runs.
 
 ## Backups and recovery
 
-Back up the database and key directory while stopped. Fresh macOS installations also need their Keychain entries. Existing installations keep file keys until you [opt into migration](Manager/Security/KEYCHAIN.md). Save each downloaded talosconfig separately in secure storage.
+Enable [streaming and export a recovery kit](BACKUPS.md). Also back up the database and key directory while stopped. Fresh macOS installations also need their Keychain entries. Existing installations keep file keys until you [opt into migration](Manager/Security/KEYCHAIN.md). Save each downloaded talosconfig separately in secure storage.
 
 Use **Recovery** to search a VM folder and its direct children with vCenter access alone. Discovery recognizes manager-marked VMs. All groups must be visible within this search scope for import. To restore monitoring from scratch, approve the original API VIP, select the matching group and upload the original single-cluster talosconfig. The manager verifies all expected VMs, etcd membership, Talos health and Kubernetes readiness before saving downloads. Imported clusters have no teardown action. For a cluster already in the manager, select **Open deployment**. **Repair downloads** appears only when a completed deployment matches the VM and disk identities and a download is missing or unreadable. It cannot reconstruct the original machine secrets or lost history.
+
+See [cluster maintenance](MAINTENANCE.md) for scheduling, Kubernetes patches, client credential rotation, node actions and worker changes. See [etcd disaster recovery](ETCD-RECOVERY.md) for protected snapshot downloads and operator recovery steps.
 
 ## Rolling Talos upgrades
 
 **Up to date** compares the recorded version with the newest verified patch bundled here. Check running versions before maintenance. [Rolling rollback](ROLLBACK.md) requires evidence from a managed upgrade and matching live boot identities. Talos can only confirm availability of the previous boot entry at execution time.
 
-Open **Deployment details → Talos OS → Check Talos versions**. The first supported path is v1.14.7 → v1.14.8 for manager-created clusters. The manager verifies running versions and retains the VMware guest agent through the same Image Factory schematic. Kubernetes stays at its current version.
+Open **Deployment details → Talos OS → Check Talos versions**. Manager-created clusters support v1.14.6 → v1.14.7 → v1.14.8, one reviewed patch at a time. The manager verifies running versions and retains the VMware guest agent through the same Image Factory schematic. Kubernetes stays at its current version.
 
 1. Schedule maintenance. Check spare capacity, PodDisruptionBudgets, storage quorum and access from the nodes to Image Factory. Single-replica services can experience outages.
-2. Make and verify an etcd snapshot and separate workload backups. The checkbox records your confirmation. The manager does not create backups.
+2. Make and verify an etcd snapshot and separate workload backups. The checkbox records your confirmation. Upgrade submission does not automatically take a backup.
 3. Review the node order, confirm backups, type the cluster name and choose **Start rolling upgrade**. The background worker handles one control plane at a time, then one worker at a time. It checks VM identity, versions, Talos health, etcd, the API VIP and all expected nodes before advancing.
 4. **Stop upgrade** prevents further commands. An in-flight operation can still finish. An interrupted worker pauses for review. If no command was issued, you can cancel the unstarted upgrade.
 5. For a pending node, inspect its running version, staged image, reboot and cordon state. Resolve disruption budgets or failed drains. If it still reports the old version, establish the outcome and finish that node manually using the [Talos upgrade guide](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/lifecycle-management/upgrading-talos). The manager requires the pending node at the target version and will never replay its upgrade. Check versions again, confirm and select **Resume rolling upgrade**.

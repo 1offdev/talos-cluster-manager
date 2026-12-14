@@ -1,0 +1,126 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+@if (Eligible.Length >= 2)
+{
+    <details>
+        <summary>Compare clusters</summary>
+        <div class="stack">
+            <div class="pair">
+                <label>First cluster
+                    <span class="select">
+                        <select @bind="left" @bind:after="Reset">
+                            <option value="0">Choose a cluster</option>
+                            @foreach (var job in Eligible.Where(j => j.Id != right))
+                            {
+                                <option value="@job.Id">@job.Name</option>
+                            }
+                        </select>
+                        <Icon Name="chevron-down" />
+                    </span>
+                </label>
+                <label>Second cluster
+                    <span class="select">
+                        <select @bind="right" @bind:after="Reset">
+                            <option value="0">Choose a cluster</option>
+                            @foreach (var job in Eligible.Where(j => j.Id != left))
+                            {
+                                <option value="@job.Id">@job.Name</option>
+                            }
+                        </select>
+                        <Icon Name="chevron-down" />
+                    </span>
+                </label>
+            </div>
+            @if (Left is { } a && Right is { } b)
+            {
+                <div class="row">
+                    <label><input type="checkbox" @bind="differences" /> Differences only</label>
+                    <button type="button" disabled="@pending" @onclick="Refresh">@(pending ? "Checking…" : "Refresh comparison")</button>
+                </div>
+                <p>Current saved capacity and last health samples. Health refreshes every 30 seconds. Timestamps are UTC.</p>
+                @if (error != null) { <p class="warning">@error</p> }
+                <div class="scroll">
+                    <table>
+                        <thead><tr><th>Attribute</th><th>@a.Name</th><th>@b.Name</th></tr></thead>
+                        <tbody>
+                            @foreach (var row in ClusterComparison.Rows(a, first, b, second).Where(r => !differences || r.Left != r.Right))
+                            {
+                                <tr><th scope="row">@row.Label</th><td>@row.Left</td><td>@row.Right</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public Job[] Jobs { get; set; } = [];
+    private Job[] Eligible => Jobs.Where(j => j.Status == "Complete" && j.Allows(ClusterAction.Monitor)).ToArray();
+    private Job? Left => Eligible.FirstOrDefault(j => j.Id == left);
+    private Job? Right => Eligible.FirstOrDefault(j => j.Id == right);
+    private int left, right;
+    private bool differences, pending;
+    private string? error;
+    private ClusterObservation? first, second;
+    private readonly CancellationTokenSource stop = new();
+    private CancellationTokenSource? probe;
+
+    private Task Reset()
+    {
+        probe?.Cancel();
+        first = second = null;
+        return Refresh();
+    }
+
+    private async Task Refresh()
+    {
+        if (Left == null || Right == null || left == right) return;
+        using var current = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        probe = current;
+        pending = true;
+        try
+        {
+            var pair = await Task.WhenAll(Service.ObserveCluster(left, current.Token), Service.ObserveCluster(right, current.Token));
+            if (current.IsCancellationRequested) return;
+            first = pair[0];
+            second = pair[1];
+            error = null;
+        }
+        catch (Exception)
+        {
+            if (current.IsCancellationRequested) return;
+            first = second = null;
+            error = "One or both observations are unavailable. Check cluster access.";
+        }
+        finally
+        {
+            if (probe == current) { pending = false; probe = null; }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var ct = stop.Token;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (Left == null || Right == null || pending) continue;
+                await Refresh();
+                if (!ct.IsCancellationRequested) StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

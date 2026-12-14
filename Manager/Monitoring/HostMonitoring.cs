@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Manager;
 
 public record VmSample(string Machine, string HostId, string Host, string Power,
-    long? CpuMhz, long? ActiveMemoryMb, long? CommittedBytes, long? UptimeSeconds);
+    long? CpuMhz, long? ActiveMemoryMb, long? CommittedBytes, long? UptimeSeconds, Node? Identity = null);
 public record HostReport(VmSample[] Machines, PerformancePoint[] Counters);
 
 public sealed partial class Vmware
@@ -22,7 +22,7 @@ public sealed partial class Vmware
             {
                 var vm = await vc.Read(node.Id!, [.. ObservationFields, "runtime.host", "summary.quickStats.overallCpuUsage",
                     "summary.quickStats.guestMemoryUsage", "summary.storage.committed", "summary.quickStats.uptimeSeconds"]);
-                Observe(vm, node, plan.Target().ForNode(node), plan.Vip);
+                var identity = Observe(vm, node, plan.Target().ForNode(node), plan.Vip);
                 var host = vm.Ref("runtime.host");
                 if (host.StartsWith("HostSystem:") && !hosts.ContainsKey(host))
                 {
@@ -32,7 +32,7 @@ public sealed partial class Vmware
                 long? Number(string key) => long.TryParse(vm.Text(key), out var value) && value >= 0 ? value : null;
                 machines.Add(new(node.Name, host, hosts.GetValueOrDefault(host, ""), vm.Text("runtime.powerState"),
                     Number("summary.quickStats.overallCpuUsage"), Number("summary.quickStats.guestMemoryUsage"),
-                    Number("summary.storage.committed"), Number("summary.quickStats.uptimeSeconds")));
+                    Number("summary.storage.committed"), Number("summary.quickStats.uptimeSeconds"), identity));
                 ids.Add(vm.Id, node.Name);
             }
             catch (SafeError) { /* A missing or different VM must not be attributed to this node. */ }

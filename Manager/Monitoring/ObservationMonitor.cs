@@ -14,14 +14,18 @@ public partial class ConsoleService
 {
     public async Task<ClusterObservation> ObserveCluster(int id, CancellationToken ct)
     {
-        await using var db = await Authorized();
-        return await observations.Read(id, ct);
+        await using var db = await Authorized(id, ClusterAction.Monitor);
+        var value = await observations.Read(id, ct);
+        await using var check = await Authorized(id, ClusterAction.Monitor);
+        return value;
     }
 
     public async Task<ServiceLine[]> ObserveLog(int id, string machine, string service, CancellationToken ct)
     {
-        await using var db = await Authorized();
-        return await observations.Log(id, machine, service, ct);
+        await using var db = await Authorized(id, ClusterAction.Logs);
+        var lines = await observations.Log(id, machine, service, ct);
+        await using var check = await Authorized(id, ClusterAction.Logs);
+        return lines;
     }
 }
 
@@ -101,7 +105,7 @@ public sealed partial class ObservationMonitor(IDbContextFactory<Store> factory,
             var token = limit.Token;
             var api = TryRead(async () => await readiness.Read(job.Id, token)
                 ?? throw new SafeError("Kubernetes readiness unavailable."), ct);
-            var hosts = TryRead(() => new Vmware(tools).MonitorHosts(vault.Read(admin), job.Plan, nodes, token), ct);
+            var hosts = TryRead(() => new Vmware(tools).MonitorHosts(vault.Read(admin, job.Plan.VCenter), job.Plan, nodes, token), ct);
             var services = TryRead(() => LoadTalos(dir, nodes, talos, token), ct);
             var workloads = TryRead(() => LoadKube(dir, job.Vip, nodes, kube, token), ct);
             var expiry = TryRead(() => Certificates(dir, talos, kube, token), ct);

@@ -86,7 +86,11 @@ def latest(approved):
                                  Litestream=ls_binary, LitestreamArchive=ls_archive,
                                  Talosctl=digest(ctl["talosctl-" + target].removeprefix("sha256:")),
                                  Kubectl=digest(fetch(url).decode().strip()))
-    candidate = dict(Govc=govc, Talosctl=talos, Kubectl=kube, Litestream=litestream, Helm=helm, Platforms=platforms)
+    # Optional terminal clients follow the reviewed controller compatibility pins.
+    for target, pins in approved["Platforms"].items():
+        for key in ("ArgoCd", "Flux", "FluxArchive"):
+            platforms[target][key] = pins[key]
+    candidate = dict(Flux=approved["Flux"], ArgoCd=approved["ArgoCd"], Govc=govc, Talosctl=talos, Kubectl=kube, Litestream=litestream, Helm=helm, Platforms=platforms)
     for name in ("Govc", "Talosctl", "Kubectl", "Helm", "Litestream"):
         if candidate[name] == approved[name]:
             for target in platforms:

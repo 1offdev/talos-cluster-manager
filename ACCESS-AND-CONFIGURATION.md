@@ -4,6 +4,14 @@
 
 Sign in as the original administrator and open **Users**. Search by username or filter by account status. The directory shows local group memberships. Provider group mappings apply at sign-in. Select **Add user** to create a member or **Edit** to disable an account or change its cluster permissions. Confirm changes with the administrator password. Any permission includes viewing the cluster and activity. Log access also grants monitoring. New clusters start with no member grants.
 
+### Cluster administrators
+
+Only the original manager administrator can assign **Users → Add user or Edit → Cluster administrator**. Confirm with the original administrator password. Existing members keep their current permissions on upgrade. The role works with local and SSO-only accounts.
+
+A cluster administrator has every cluster permission on all current and future clusters, including teardown, downloads of administrative credentials and the [browser terminal](OPERATIONS.md#browser-terminal) with queries across saved vCenters. The original administrator retains manager settings, account management, provisioning and recovery. Individual or group grants cannot grant the terminal. Clearing the role ends the user's sessions. Review remaining direct and group grants separately.
+
+### Member permissions
+
 For temporary access, expand the cluster in **Users** or **Groups**, select permissions and set **Access expires (UTC)** to a future UTC date and time. The deadline covers all permissions in that grant. Blank means no deadline, including for grants carried over from an earlier release. At expiration the manager stops honoring that grant immediately. If no other grant provides access to the cluster, it disappears on the next dashboard refresh. Streaming logs recheck authorization before delivery. Other clusters remain available. To renew access, enter a new future time. To remove the grant, clear every permission including View and save.
 
 Only an administrator can add a user. A valid provider login or group claim alone never creates an account or grants access.

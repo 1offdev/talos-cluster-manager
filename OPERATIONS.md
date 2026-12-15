@@ -72,6 +72,25 @@ docker compose up -d --no-build --pull always --wait
 
 Use the same image reference for later Compose commands. Unset `TALOS_MANAGER_IMAGE` before returning to a source build. The service uses the same volumes when the project name is unchanged. Back up data and keys before switching releases.
 
+## Browser terminal
+
+The original administrator and [cluster administrators](ACCESS-AND-CONFIGURATION.md#cluster-administrators) can open **Terminal**. Select a target per tab. Use **Help** for the supported commands on that target. CLI help may describe additional operations that the terminal blocks.
+
+- **Local tools** provides help and version checks, including Litestream. Backup actions stay in Backups.
+- **Cluster** uses its own temporary kubeconfig for kubectl and Helm, talosconfig for Talos and the saved vCenter connection for govc. Talos commands target active nodes with known addresses. etcd queries target control planes.
+- **vCenter** uses saved credentials with certificate verification for inventory queries. Choose a saved endpoint directly even before deploying.
+- **GitOps** commands require the manager's installation record for that cluster. The first matching command downloads Flux 2.10.2 or Argo CD 3.6.6 from GitHub Releases. The executable is checked against its SHA-256 pin before use. Allow HTTPS to GitHub release assets and execution from the manager account's cache directory. Argo CD uses core mode and the argocd namespace. External controller installations are not automatically detected.
+
+Try a live query on a selected cluster. Press Ctrl+C to stop.
+
+```sh
+kubectl get pods -A -w
+```
+
+Use **+** for up to eight tabs, or choose side-by-side, stacked or four panes. Layout changes keep commands running. Alt+1 through Alt+8 switches tabs. Use arrow keys for history and Tab for completion. Copy selected text normally or use Copy for a pane. Paste a single line and press Enter to run. Clipboard buttons may require HTTPS or localhost. Keep commands free of credentials.
+
+Only approved read operations run. Shell scripts, plugins, arbitrary flags and full-screen interactive programs are unavailable. Each command has a five-minute and four-million-character limit. The manager allows eight concurrent commands in total. Leave response streaming enabled at the reverse proxy. A browser disconnect stops the command when detected. History and bounded scrollback live in page memory and disappear on reload. The audit log records the actor, approved operation and applicable cluster ID without raw input or output.
+
 ## Managed CLI versions
 
 Under **Edit vCenter → Manager tools** the administrator can see the required versions and startup checks. The private toolset is independent of Homebrew and shell PATH. The app does not install anything on the managed cluster for tool management.

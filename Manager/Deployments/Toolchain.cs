@@ -24,11 +24,13 @@ internal record ToolPin(string Name, string Version, string Digest, string Url, 
 
 internal sealed class Toolchain
 {
-    private record Digests(string Govc, string GovcArchive, string Talosctl, string Kubectl, string Litestream, string LitestreamArchive, string Helm, string HelmArchive);
-    private record Manifest(string Govc, string Talosctl, string Kubectl, string Litestream, string Helm, Dictionary<string, Digests> Platforms);
+    private record Digests(string Govc, string GovcArchive, string Talosctl, string Kubectl, string Litestream, string LitestreamArchive, string Helm, string HelmArchive, string Flux, string FluxArchive, string ArgoCd);
+    private record Manifest(string Govc, string Talosctl, string Kubectl, string Litestream, string Helm, string Flux, string ArgoCd, Dictionary<string, Digests> Platforms);
     private readonly Dictionary<string, (long Length, DateTime Modified)> stamps = new();
     private readonly Lock gate = new();
     internal static readonly Toolchain Current = new();
+    private readonly ToolPin[] optional;
+    private readonly SemaphoreSlim optionalGate = new(1, 1);
     internal ToolPin[] Pins { get; }
     internal string Root { get; }
     internal string LegacyRoot { get; }
@@ -57,6 +59,10 @@ internal sealed class Toolchain
             new("litestream", m.Litestream, hashes.Litestream, $"https://github.com/benbjohnson/litestream/releases/download/v{m.Litestream}/litestream-{m.Litestream}-{os}-{cpu}.tar.gz", hashes.LitestreamArchive),
             new("helm", m.Helm, hashes.Helm, $"https://get.helm.sh/helm-v{m.Helm}-{Platform}.tar.gz", hashes.HelmArchive)
         ];
+        optional = [
+            new("flux", m.Flux, hashes.Flux, $"https://github.com/fluxcd/flux2/releases/download/v{m.Flux}/flux_{m.Flux}_{os}_{arch}.tar.gz", hashes.FluxArchive),
+            new("argocd", m.ArgoCd, hashes.ArgoCd, $"https://github.com/argoproj/argo-cd/releases/download/v{m.ArgoCd}/argocd-{Platform}")
+        ];
         Bundled = Environment.GetEnvironmentVariable("TALOS_MANAGER_BUNDLED") == "1";
         var parent = directory ?? Environment.GetEnvironmentVariable("TALOS_MANAGER_TOOLS") ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "talos-manager-tools");
@@ -75,8 +81,9 @@ internal sealed class Toolchain
     private async Task Install(ToolPin pin, string path, HttpClient client, bool repair, CancellationToken ct)
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        Directory.CreateDirectory(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var staging = Directory.CreateDirectory(Path.Combine(Root, ".install-" + Guid.NewGuid().ToString("N")), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+        var destination = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(destination, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var staging = Directory.CreateDirectory(Path.Combine(destination, ".install-" + Guid.NewGuid().ToString("N")), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
         try
         {
             var legacy = Path.Combine(LegacyRoot, pin.Name);
@@ -170,6 +177,27 @@ internal sealed class Toolchain
                 return;
             }
         }
+    }
+
+    // Optional clients are isolated from deployment readiness and the read-only bundled tools.
+    internal async Task<string> GitOpsClient(string name, CancellationToken ct, string? cache = null)
+    {
+        var pin = optional.Single(p => p.Name == name);
+        cache ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
+        var path = Path.Combine(cache, "talos-manager", Platform, pin.Version, name);
+        await optionalGate.WaitAsync(ct);
+        try
+        {
+            if (!File.Exists(path))
+            {
+                using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+                await Install(pin, path, client, true, ct);
+            }
+            if (Stamp(path) == default) throw new SafeError("Expected a regular managed GitOps client.");
+            await Verify(path, pin.Digest, name, ct);
+            return path;
+        }
+        finally { optionalGate.Release(); }
     }
 
     internal string Resolve(string name)

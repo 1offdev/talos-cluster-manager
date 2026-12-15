@@ -14,7 +14,7 @@ try
         Environment.SetEnvironmentVariable("TALOS_MANAGER_HOME", root);
         Environment.SetEnvironmentVariable("TALOS_MANAGER_KEYS", Path.Combine(root, "keys"));
         Console.WriteLine(root);
-        if (args.Contains("--accounts") || args.Contains("--access")) await AccountChecks.Seed(root);
+        if (args.Contains("--accounts") || args.Contains("--access")) await AccountChecks.Seed(root, args.Contains("--terminal"));
         if (args.Contains("--machine")) await MachineChecks.Seed(root, true);
         var fixture = new Fixture { Failure = "browser", UpgradeDelay = 900 };
         if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture);
@@ -28,6 +28,7 @@ try
         return;
     }
     if (args is ["--check-s3", var port, var ca]) { await S3Checks.Run(root, int.Parse(port), ca); return; }
+    if (args is ["--check-terminal-clients"]) { await TerminalChecks.Clients(root); return; }
     if (args is ["--check-machine"]) { await MachineChecks.Run(root); return; }
     if (args is ["--check-access"]) { await AccountChecks.Run(root); return; }
     if (args is ["--check-ova", var cache]) { await ImageChecks.VerifyCache(cache, false); return; }
@@ -37,6 +38,7 @@ try
     await ImageChecks.Run(root);
     await TalosChecks.Run();
     await ToolChecks.Run();
+    TerminalChecks.Run();
     OperationLogChecks.Run(root);
     await OperationsChecks.Run(root);
     await BackupChecks.Run(root);

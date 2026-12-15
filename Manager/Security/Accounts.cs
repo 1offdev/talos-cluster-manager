@@ -27,6 +27,9 @@ internal static class Accounts
         if (!await db.Database.SqlQueryRaw<int>(
             "SELECT 1 AS Value FROM pragma_table_info('Grants') WHERE name = 'ExpiresUtc'").AnyAsync())
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE Grants ADD COLUMN ExpiresUtc TEXT");
+        if (!await db.Database.SqlQueryRaw<int>(
+            "SELECT 1 AS Value FROM pragma_table_info('Accounts') WHERE name = 'ClusterAdmin'").AnyAsync())
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE Accounts ADD COLUMN ClusterAdmin INTEGER NOT NULL DEFAULT 0");
         await AccessGroups.Initialize(db);
         if (!await db.Admins.AnyAsync())
         {
@@ -87,6 +90,8 @@ internal static class Accounts
                     return Return(id, "invalid");
                 account.Hash = hasher.HashPassword(account, password);
             }
+            var previousRole = account.ClusterAdmin;
+            account.ClusterAdmin = form.ContainsKey("cluster-admin");
             account.Enabled = form.ContainsKey("enabled");
             account.Revision = Guid.NewGuid().ToString("N");
             var oldLink = (account.Issuer, account.Subject);
@@ -114,6 +119,7 @@ internal static class Accounts
             if (reset)
                 await db.Database.ExecuteSqlAsync($"DELETE FROM MemberPasskeys WHERE AccountId = {account.Id}");
             List<string> changes = [account.Name, id == "" ? "created" : "updated", account.Enabled ? "enabled" : "disabled"];
+            if (previousRole != account.ClusterAdmin) changes.Add(account.ClusterAdmin ? "cluster administrator granted" : "cluster administrator revoked");
             if (ssoOnly && !wasSsoOnly) changes.Add("SSO only");
             if (!ssoOnly && wasSsoOnly) changes.Add("local sign-in enabled");
             if (id != "" && password != "") changes.Add("password reset");

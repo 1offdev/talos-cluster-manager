@@ -66,7 +66,7 @@ public static class ClusterAccess
 
     // Multiple flags allow any of the given actions, e.g. reading a shared upgrade/rollback review.
     internal static async Task<bool> Allows(Store db, Sessions sessions, ClaimsPrincipal user, int id, ClusterAction any) =>
-        sessions.Valid(user) || sessions.Authenticated(user) &&
+        sessions.Valid(user) || sessions.ClusterAdmin(user) && await db.Current(user).AnyAsync(a => a.ClusterAdmin) || sessions.Authenticated(user) &&
         await db.Visible(user, sessions).AnyAsync(g => g.JobId == id && (g.Actions & any) != 0);
 }
 
@@ -82,6 +82,7 @@ public sealed class LocalAccount
     public bool SsoOnly => Hash.Length == 0;
     public string? Issuer { get; set; }
     public string? Subject { get; set; }
+    public bool ClusterAdmin { get; set; }
     public bool Enabled { get; set; } = true;
     [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
     public string Revision { get; set; } = Guid.NewGuid().ToString("N");

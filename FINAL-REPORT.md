@@ -1,5 +1,11 @@
 # Talos Cluster Manager · 15 December 2026
 
+## Preview 10 · Administrator terminal
+
+Added a read-only, streaming terminal with tabs and split views. The original administrator can explicitly assign cluster administrators. Existing users default to no elevation. The SQLite upgrade adds a role flag. See [terminal limits](OPERATIONS.md#browser-terminal).
+
+Release build and 48 isolated checks passed. Chromium exercised four concurrent real CLI commands, both split orientations, history, completion, clipboard, a live kubectl watch against a loopback API, switching tabs, Ctrl+C, scratch cleanup, role changes, access denial and antiforgery. Inspected desktop light and mobile dark layouts. Optional Linux ARM64 Flux and Argo CD downloads, version output and tamper rejection passed. Live vCenter, Talos, Kubernetes and GitOps controllers were not contacted. No production performance benchmark was performed.
+
 ## Preview 9 · Account access
 
 **My security** holds personal credentials and sessions. Administrators manage the provider in **Single sign-on**, preapprove SSO-only members in **Users** and review sessions under **Users → Active sessions**.

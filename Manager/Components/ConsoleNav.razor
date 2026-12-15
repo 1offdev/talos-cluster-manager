@@ -41,6 +41,9 @@
     {
         <section aria-labelledby="account-title">
             <h2 id="account-title">My workspace</h2>
+            <AuthorizeView Roles="ClusterAdministrator">
+                <a href="/terminal" aria-current="@(Current == "/terminal" ? "page" : null)"><Icon Name="terminal" />Terminal</a>
+            </AuthorizeView>
             <a href="/" aria-current="@(Current == "/" ? "page" : null)"><Icon Name="squares2-x2" />Assigned clusters</a>
             <a href="/my-security" aria-current="@(Current == "/my-security" ? "page" : null)"><Icon Name="shield-check" />My security</a>
         </section>
@@ -66,6 +69,7 @@
     private static readonly Item[] Management = [
         new("/audit", "Audit log", "clipboard-document-list"),
         new("/logs", "Logs", "queue-list"),
+        new("/terminal", "Terminal", "terminal"),
         new("/backups", "Backups", "circle-stack"),
         new("/users", "Users", "users"),
         new("/groups", "Groups", "user-group"),

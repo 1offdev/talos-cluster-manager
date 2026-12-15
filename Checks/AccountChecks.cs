@@ -10,7 +10,7 @@ using System.Security.Claims;
 
 internal static class AccountChecks
 {
-    internal static async Task Seed(string root)
+    internal static async Task Seed(string root, bool terminal = false)
     {
         var vault = new Vault(DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(root, "keys")),
             options => options.SetApplicationName("TalosManager")));
@@ -26,8 +26,8 @@ internal static class AccountChecks
                 Name = plan.Name,
                 Vip = plan.Vip,
                 Plan = plan,
-                Status = "Paused",
-                Kubeconfig = vault.Seal($"kubeconfig-{id}", $"kube-{id}"),
+                Status = terminal && id == 1 ? "Complete" : "Paused",
+                Kubeconfig = vault.Seal($"kubeconfig-{id}", terminal ? TerminalChecks.Config : $"kube-{id}"),
                 Talosconfig = vault.Seal($"talosconfig-{id}", $"talos-{id}")
             });
         }

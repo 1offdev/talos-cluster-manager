@@ -92,7 +92,7 @@
 
 @code {
     private const int Size = 50;
-    private static readonly string[] Categories = ["Access", "Approval", "Backup", "Download", "Integration", "Inventory", "Lifecycle", "Monitoring", "Session"];
+    private static readonly string[] Categories = ["Access", "Approval", "Backup", "Download", "Integration", "Inventory", "Lifecycle", "Monitoring", "Session", "Terminal"];
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Actor { get; set; }
     [SupplyParameterFromQuery] private string? Term { get; set; }

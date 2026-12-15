@@ -56,7 +56,7 @@ else
                 {
                     var url = $"/users?id={user.Id}";
                     <tr>
-                        <td><a href="@url" data-enhance-nav="false">@user.Name</a></td>
+                        <td><a href="@url" data-enhance-nav="false">@user.Name</a>@if (user.ClusterAdmin) { <small> · Cluster administrator</small> }</td>
                         <td><span class="user-state @(user.Enabled ? "enabled" : "")">@(user.Enabled ? "Enabled" : "Disabled")</span></td>
                         <td data-label="Sign-in">@user.SignIn</td>
                         <td data-label="Local groups">@(groups.Contains(user.Id) ? string.Join(", ", groups[user.Id]) : "None")</td>
@@ -71,7 +71,7 @@ else
     [Parameter] public string? Query { get; set; }
     [Parameter] public string? State { get; set; }
     private bool Filtered => !string.IsNullOrWhiteSpace(Query) || State is "enabled" or "disabled";
-    private record Row(string Id, string Name, bool Enabled, string SignIn);
+    private record Row(string Id, string Name, bool Enabled, bool ClusterAdmin, string SignIn);
     private Row[] rows = [];
     private ILookup<string, string> groups = default!;
     private int total;
@@ -89,7 +89,7 @@ else
             accounts = accounts.Where(a => a.Enabled == (State == "enabled"));
 
         var issuer = Sso.Current?.Issuer;
-        rows = await accounts.OrderBy(a => a.Name).Select(a => new Row(a.Id, a.Name, a.Enabled,
+        rows = await accounts.OrderBy(a => a.Name).Select(a => new Row(a.Id, a.Name, a.Enabled, a.ClusterAdmin,
             a.Hash == "" ? (issuer != null && a.Issuer == issuer ? "SSO only" : "SSO only (inactive)") :
             a.Subject == null ? "Local" : issuer != null && a.Issuer == issuer ? "Local + SSO" : "Local (SSO inactive)")).ToArrayAsync();
         groups = (await (from member in Db.GroupMembers

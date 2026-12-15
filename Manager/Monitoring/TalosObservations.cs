@@ -57,7 +57,7 @@ public sealed partial class ObservationMonitor
     private static bool HasAddress(Node node) => IPAddress.TryParse(node.Ip, out var address) &&
         address.ToString() == node.Ip && address.GetAddressBytes().Length == 4;
 
-    private static string[] Targets(Node[] nodes, IEnumerable<Node> requested)
+    internal static string[] Targets(Node[] nodes, IEnumerable<Node> requested)
     {
         var controls = nodes.Where(n => n.Control && HasAddress(n)).Select(n => n.Ip).ToArray();
         var addresses = requested.Where(HasAddress).Select(n => n.Ip).ToArray();

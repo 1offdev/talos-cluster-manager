@@ -12,10 +12,12 @@ namespace Manager;
 public sealed partial class Sessions(string tokenPath)
 {
     private sealed record Session(string? AccountId, string? Revision, string? Provider, DateTimeOffset Expires,
-        string Name, string Method, Guid Reference, string[] GroupRevisions);
+        string Name, string Method, bool ClusterAdmin, Guid Reference, string[] GroupRevisions);
     private readonly ConcurrentDictionary<string, Session> active = new();
     readonly SemaphoreSlim provision = new(1);
     public volatile string? Provider;
+    internal bool ClusterAdmin(ClaimsPrincipal user) => Authenticated(user) && user.IsInRole("ClusterAdministrator");
+    internal bool CanUseTerminal(ClaimsPrincipal user) => Valid(user) || ClusterAdmin(user);
     public bool Valid(ClaimsPrincipal user) => Authenticated(user) && user.IsInRole("Administrator");
 
     public bool Authenticated(ClaimsPrincipal user)
@@ -23,6 +25,7 @@ public sealed partial class Sessions(string tokenPath)
         if (user.Identity?.IsAuthenticated != true ||
             !active.TryGetValue(user.FindFirstValue("session") ?? "", out var session) ||
             session.Expires <= DateTimeOffset.UtcNow ||
+            session.ClusterAdmin != user.IsInRole("ClusterAdministrator") ||
             session.AccountId != user.FindFirstValue("local") ||
             session.Revision != user.FindFirstValue("revision") ||
             session.Provider != user.FindFirstValue("sso") ||
@@ -132,7 +135,7 @@ public sealed partial class Sessions(string tokenPath)
             expires = validTo < now.AddHours(1) ? validTo : now.AddHours(1);
         }
         var method = provider != null ? "OpenID Connect" : context.Request.Path.StartsWithSegments("/passkeys") ? "passkey" : "password";
-        var session = new Session(account?.Id, account?.Revision, provider, expires, account?.Name ?? "admin", method, Guid.NewGuid(), groupRevisions);
+        var session = new Session(account?.Id, account?.Revision, provider, expires, account?.Name ?? "admin", method, account?.ClusterAdmin == true, Guid.NewGuid(), groupRevisions);
         var identity = new ClaimsIdentity([
             new(ClaimTypes.Name, account?.Name ?? "admin"),
             new(ClaimTypes.Role, account == null ? "Administrator" : "Member"),
@@ -140,6 +143,7 @@ public sealed partial class Sessions(string tokenPath)
         ], CookieAuthenticationDefaults.AuthenticationScheme);
         if (account != null)
         {
+            if (account.ClusterAdmin) identity.AddClaim(new(ClaimTypes.Role, "ClusterAdministrator"));
             identity.AddClaim(new("local", account.Id));
             if (account.SsoOnly) identity.AddClaim(new("sso-only", "true"));
             identity.AddClaim(new("revision", account.Revision));

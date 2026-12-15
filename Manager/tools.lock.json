@@ -11,7 +11,10 @@
       "LitestreamArchive": "3d6161620c67fbaa040e17a3cc829216199ecb6b0e0773d77ea93b0c75230328",
       "Litestream": "0a3bc2dcac2943b50c61c6512ac832e53f6347a821dac6d7bc788ef15d9dc32d",
       "HelmArchive": "4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637",
-      "Helm": "a75b5d2deddfc9219d80b2e56c224216843d8137ba4e005862072d2c51ba12bb"
+      "Helm": "a75b5d2deddfc9219d80b2e56c224216843d8137ba4e005862072d2c51ba12bb",
+      "FluxArchive": "08465ab8689552fa14cf595e83ce643f2a8576eb8b01251d7d7e5604302a82c6",
+      "Flux": "0e95ceb59379f3ffa254c4a6d575015a62f05eb25c7a418a27f09cf2f79ba19a",
+      "ArgoCd": "00f13d0d5d84b8c9652613573027a19f9034dc6a8fc98c8113df3d4919de7027"
     },
     "linux-amd64": {
       "GovcArchive": "12889f30e42e868487041f6628e9789606c80e13a194fb37c099abffc92d5a59",
@@ -21,7 +24,10 @@
       "LitestreamArchive": "4e1688865b0b3e064de9ca3c6b4145389c4835b05c416e584f034b9c3bf424f6",
       "Litestream": "0ca229bea9eded73f715375a2785041e4a5d588860a12c44dd5a0901bcfe5e8c",
       "HelmArchive": "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
-      "Helm": "aa3a2a5e06dce2711845f61255956373a7360ab3ce4f961e164d15d4e5485d5a"
+      "Helm": "aa3a2a5e06dce2711845f61255956373a7360ab3ce4f961e164d15d4e5485d5a",
+      "FluxArchive": "bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544",
+      "Flux": "6f34483d0ccdcee2e8dbc41711bbf4797f9dc9bc010ed71b57753fb9c0a58a2a",
+      "ArgoCd": "7d501846c7fadf6e2cd3d077fb522f5464f9000b795c0530a154ed080dba8a51"
     },
     "darwin-arm64": {
       "GovcArchive": "d5b85abf6e2d8ef602aedb35110567d58016edf5bc4ce13f25fb1a4af31957c3",
@@ -31,7 +37,10 @@
       "LitestreamArchive": "9427b9027d4e6bd144685d94e739445f5899000e333dc3c894c9f30edf0d16ce",
       "Litestream": "3d111528122ae8292eec343601427b1c3c371dcc2f89946e9a3c0ec764c9bba8",
       "HelmArchive": "f9159afca8952e25e7fd4f9b74b07cb402b11a6c38c5366f930cfd2ef27f5462",
-      "Helm": "d8bc86d729fd64376d03108d6af581beae2b77d579fa5d849b3043ac5f149405"
+      "Helm": "d8bc86d729fd64376d03108d6af581beae2b77d579fa5d849b3043ac5f149405",
+      "FluxArchive": "2528aa7412f54b4db95526ced887439d4900487b65ffecd772d08d6cf9016ca1",
+      "Flux": "df79e54c60f1042b3b9fe3bbda548cd38645475d225260b61ea18dab8b91d5e7",
+      "ArgoCd": "b13b5c39a353e522c5d4390cbba6808b4b383c3043b411d7143fe100a2840817"
     },
     "darwin-amd64": {
       "GovcArchive": "665233e84940a659596c84e3ce8bb79ec7e1e142f55cb696974b37db45b2a188",
@@ -41,9 +50,14 @@
       "LitestreamArchive": "6c52979a1eed0c3273f6ebecb1a61a69c4d5d334b2ad17f750e5b00d1f927b9c",
       "Litestream": "9924855b4821204946a92dd2c6120a632132077237822cca5bea7031e6fe81b7",
       "HelmArchive": "5507653dc84c6df03802241446486777b421737ea15cf16f5bc59db8b31244fe",
-      "Helm": "1528dd1377a5302f20d7c300dce1124887ef0a4986e53f263191211c25f0cbe4"
+      "Helm": "1528dd1377a5302f20d7c300dce1124887ef0a4986e53f263191211c25f0cbe4",
+      "FluxArchive": "f3b20a5e38f493e392ecf470614ec14a5b75612e00eaafe5cadf6fe8310e8926",
+      "Flux": "bd7089bb25a073f9103dd2df8a35df5c5808e9c479d18b621c91895b82c8565c",
+      "ArgoCd": "3d9a97c2ffba4b9064b83811295eee35aa4a2fc80249eb7bf36f61e69dc4c500"
     }
   },
   "Litestream": "0.5.20",
-  "Helm": "4.3.3"
+  "Helm": "4.3.3",
+  "Flux": "2.10.2",
+  "ArgoCd": "3.6.6"
 }

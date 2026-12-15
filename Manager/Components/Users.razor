@@ -46,6 +46,10 @@
                             <p>Use letters, numbers, dots, underscores and hyphens. Names are stored in lowercase.</p>
                         }
                     </div>
+                    <div>
+                        <label><input type="checkbox" name="cluster-admin" checked="@(account?.ClusterAdmin == true)" /> Cluster administrator</label>
+                        <p>Grants every action on all current and future clusters, including teardown, configuration downloads and the terminal with vCenter queries. Direct and group grants still apply after demotion.</p>
+                    </div>
                     <label><input type="checkbox" name="enabled" checked="@(account?.Enabled ?? true)" /> Account enabled</label>
                 </section>
                 <section id="sso-link" class="stack">
@@ -134,13 +138,13 @@
         "new" => "Add user",
         _ => account == null ? "User unavailable" : $"Edit {account.Name}"
     };
-    private record Editor(string Id, string Name, bool Enabled, string Revision, string? Issuer, string? Subject, bool SsoOnly);
+    private record Editor(string Id, string Name, bool Enabled, string Revision, string? Issuer, string? Subject, bool SsoOnly, bool ClusterAdmin);
     private Editor? account;
 
     protected override async Task OnParametersSetAsync()
     {
         account = Id is null or "new" ? null : await Db.Accounts.AsNoTracking().Where(a => a.Id == Id)
-            .Select(a => new Editor(a.Id, a.Name, a.Enabled, a.Revision, a.Issuer, a.Subject, a.Hash == ""))
+            .Select(a => new Editor(a.Id, a.Name, a.Enabled, a.Revision, a.Issuer, a.Subject, a.Hash == "", a.ClusterAdmin))
             .SingleOrDefaultAsync();
     }
 

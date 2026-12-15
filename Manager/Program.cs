@@ -109,6 +109,7 @@ public static class ManagerHost
         builder.Services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = 429;
+            o.AddFixedWindowLimiter("terminal", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 90; });
             o.AddFixedWindowLimiter("account-changes", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 15; });
             o.AddPolicy("password-change", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.User.Identity?.Name ?? "anonymous:login",
@@ -186,6 +187,7 @@ public static class ManagerHost
         app.UseAntiforgery();
         app.MapPost("/backups/etcd", EtcdRecovery.Download).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/backups/kit", RecoveryKit.Download).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
+        app.MapPost("/terminal/run", TerminalEndpoint.Run).RequireAuthorization(p => p.RequireRole("Administrator", "ClusterAdministrator")).RequireRateLimiting("terminal");
         app.MapManagerPasskeys();
         app.MapManagerSso();
         app.MapPost("/security/groups", AccessGroups.Save).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");

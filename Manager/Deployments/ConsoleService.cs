@@ -259,7 +259,7 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         var user = await Principal();
         if (!sessions.Authenticated(user)) throw new SafeError("Session expired. Sign in again.");
         await using var db = await factory.CreateDbContextAsync();
-        var admin = sessions.Valid(user);
+        var admin = sessions.Valid(user) || sessions.ClusterAdmin(user) && await db.Current(user).AnyAsync(a => a.ClusterAdmin);
         var visible = db.Visible(user, sessions);
         if (!admin && !await db.Current(user).AnyAsync()) throw new SafeError("Account changed. Sign in again.");
         // Keep sealed credentials and machine configs out of long-lived circuit state.

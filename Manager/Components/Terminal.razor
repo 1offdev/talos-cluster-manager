@@ -1,0 +1,88 @@
+@page "/terminal"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator,ClusterAdministrator")]
+@inject ConsoleService Service
+
+<PageTitle>Terminal · Talos Cluster Manager</PageTitle>
+<HeadContent><link rel="stylesheet" href="@Assets["terminal.css"]" /></HeadContent>
+<main id="workspace" tabindex="-1" class="workspace terminal">
+    <div class="term-heading">
+        <h1>Terminal</h1>
+        <span>Read only</span>
+        <div role="group" aria-label="Terminal layout" class="term-layout">
+            @foreach (var (name, label, path) in Layouts)
+            {
+                <button type="button" data-mode="@name" aria-label="@label" title="@label" aria-pressed="false">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                        <rect x="1.5" y="2.5" width="13" height="11" rx="1" /><path d="@path" />
+                    </svg>
+                </button>
+            }
+        </div>
+        <button type="button" id="expand-terminal" aria-pressed="false">Expand</button>
+    </div>
+    <div class="term-tabs" role="group" aria-label="Terminal sessions">
+        <button type="button" id="add-terminal" title="New terminal" aria-label="New terminal"><Icon Name="plus" /></button>
+    </div>
+    <div class="term-grid"></div>
+    <div class="term-hints">
+        <span>↑ ↓ History</span><span>Tab complete</span><span>Ctrl+C Stop</span><span>Ctrl+L Clear</span>
+        <span>Alt+1–8 Switch</span><span>5 min per command</span>
+    </div>
+    <form hidden id="term-token"><AntiforgeryToken /></form>
+    <datalist id="term-examples">
+        @foreach (var line in TerminalCommand.Examples)
+        {
+            <option value="@line"></option>
+        }
+    </datalist>
+    <template id="term-pane">
+        <section class="term-pane">
+            <div class="term-tools">
+                <select aria-label="Target">
+                    <option value="0">Local tools</option>
+                    @foreach (var cluster in clusters)
+                    {
+                        <option value="@cluster.Id" data-flux="@(cluster.Flux ? "yes" : "no")" data-argo="@(cluster.Argo ? "yes" : "no")">@cluster.Name</option>
+                    }
+                    @foreach (var url in centers)
+                    {
+                        <option value="@url">vCenter · @(new Uri(url).Authority)</option>
+                    }
+                </select>
+                <button type="button" data-action="help" title="Supported commands">Help</button>
+                <button type="button" data-action="copy" title="Copy selection or output" aria-label="Copy selection or output"><Icon Name="document-duplicate" /></button>
+                <button type="button" data-action="paste" title="Paste command" aria-label="Paste command">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 3H3v11h10V3h-2M5 2h6v3H5zM5 8h6M5 11h4" /></svg>
+                </button>
+                <button type="button" data-action="clear">Clear</button>
+                <button type="button" data-action="close" title="Close terminal" aria-label="Close terminal">×</button>
+            </div>
+            <div class="term-output" tabindex="0" role="region" aria-label="Command output"></div>
+            <div class="term-line">
+                <span aria-hidden="true">&gt;</span>
+                <input type="text" aria-label="Command" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a command or help" />
+                <button type="button" data-action="run">Run</button>
+            </div>
+            <div class="term-status" role="status">Ready</div>
+        </section>
+    </template>
+    <script type="module" src="@Assets["terminal.js"]"></script>
+</main>
+
+@code {
+    private (int Id, string Name, bool Flux, bool Argo)[] clusters = [];
+    private string[] centers = [];
+    private static readonly (string Mode, string Label, string Path)[] Layouts = [
+        ("tabs", "Tabs", "M2 6h12M7 3v3"),
+        ("columns", "Side by side", "M8 3v10"),
+        ("rows", "Stacked", "M2 8h12"),
+        ("quad", "Four panes", "M8 3v10M2 8h12")
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        clusters = await Service.TerminalClusters();
+        centers = await Service.TerminalCenters();
+    }
+}

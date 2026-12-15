@@ -6,6 +6,8 @@ The [0BSD license](LICENSE) covers original Talos Cluster Manager code. Upstream
 |---|---|
 | talosctl v1.14.8 | [Mozilla Public License 2.0](notices/MPL-2.0.txt). Obtain the corresponding unmodified source from [the exact Talos release](https://github.com/siderolabs/talos/archive/refs/tags/v1.14.8.tar.gz). |
 | Litestream v0.5.20 | [Apache 2.0](notices/Apache-2.0.txt). [Source](https://github.com/benbjohnson/litestream/tree/v0.5.20) |
+| Optional Flux CLI v2.10.2 | [Apache 2.0](notices/Apache-2.0.txt). [Source](https://github.com/fluxcd/flux2/tree/v2.10.2) |
+| Optional Argo CD CLI v3.6.6 | [Apache 2.0](notices/Apache-2.0.txt). [Source](https://github.com/argoproj/argo-cd/tree/v3.6.6) |
 | Helm v4.3.3 | [Apache 2.0](notices/Apache-2.0.txt). [Source](https://github.com/helm/helm/tree/v4.3.3) |
 | AWS SDK for .NET | [Apache 2.0](notices/Apache-2.0.txt). [Source](https://github.com/aws/aws-sdk-net) and [package versions](Manager/packages.lock.json) |
 | govc v0.56.2 | [Apache 2.0](notices/Apache-2.0.txt). [VMware govmomi](https://github.com/vmware/govmomi/tree/v0.56.2/govc) |

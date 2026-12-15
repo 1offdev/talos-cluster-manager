@@ -1,5 +1,6 @@
 """Run against a fresh Checks --browser --maintenance instance only."""
 import sys
+import sqlite3
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -118,20 +119,46 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
                 "return document.activeElement === document.querySelector('.check-report h3') && !document.body.innerText.includes('Return to latest')"))
             click("//button[normalize-space()='machine-test']")
             wait("Kubernetes readiness")
+        with sqlite3.connect((root / "manager.db").as_uri() + "?mode=rw", uri=True) as db:
+            db.executemany("""INSERT INTO Integrations(JobId, App, Version, Status, Message, Changed)
+                              VALUES(1, ?, ?, ?, 'Synthetic fixture', unixepoch())""",
+                           [("flux", "2.9.0", "Installed"), ("argo", "10.20.9", "Paused")])
+        browser.set_window_size(1440, 1400)
         browser.get(base + "/updates")
         wait("Check GitHub releases")
         wait("Unchecked")
+        wait("Installed tools")
+        wait("Integration catalog")
+        wait("1 cluster")
+        assert len(browser.find_elements("css selector", ".releases .badge[data-status=Ready]")) >= 5
+        argo_path = "//tr[th/a[normalize-space()='Argo CD']]"
+        assert "0 clusters" in element(argo_path).text
+        click("//tr[th/a[normalize-space()='Flux CD']]//summary")
+        wait("machine-test · 2.9.0")
+        browser.execute_script("document.documentElement.style.colorScheme='light'")
+        browser.save_screenshot(str(root / "updates.png"))
+        browser.set_window_size(375, 840)
+        browser.execute_script("document.documentElement.style.colorScheme='dark'")
+        assert browser.execute_script("return document.body.scrollWidth <= innerWidth")
+        assert element("//section[@aria-labelledby='manager-version']//td[last()]").size["width"] > 240
+        browser.save_screenshot(str(root / "updates-mobile.png"))
+        browser.set_window_size(1440, 1400)
         if "--upstream" in sys.argv:
             click("//button[normalize-space()='Check GitHub releases']")
             WebDriverWait(browser, 60).until(lambda b: "Cached for 15 minutes" in b.find_element("tag name", "body").text)
-            argo = element("//tr[td/a[normalize-space()='Argo CD']]")
+            argo = element(argo_path)
             version = argo.find_elements("tag name", "td")[2].text
             assert version != "—"
             assert argo.find_element("tag name", "a").get_attribute("href") == (
                 "https://github.com/argoproj/argo-helm/releases/tag/argo-cd-" + version)
             print("PASS direct Argo CD release link", version)
             print(browser.find_element("tag name", "table").text)
-            assert "Same version" in browser.find_element("tag name", "table").text
+            assert "Matches approved" in element("//*[@class='stack releases']").text
+            for name in ["kubectl", "helm", "litestream", "govc", "talosctl"]:
+                row = element(f"//tr[th/a[normalize-space()='{name}']]")
+                assert row.find_elements("tag name", "td")[2].text != "—", row.text
+                print(row.text)
+            browser.save_screenshot(str(root / "updates-checked.png"))
         browser.get(base + "/audit?jobId=1")
         wait("Issued support bundle")
         print("PASS support ZIP, recorded patch paths, responsive fleet history and audit link")

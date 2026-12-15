@@ -1,5 +1,11 @@
 # Talos Cluster Manager · 15 December 2026
 
+## Preview 11 · Software updates and teardown review
+
+Software updates separates the running manager, verified CLI versions and the integration catalog. Counts reflect successful manager records on clusters that have not been destroyed. External changes require independent verification. The teardown review lists only the cluster's reserved VIPs.
+
+The release build, 48 isolated checks, formatting and privacy scan passed. Chromium verified the catalog against an isolated database, checked the five required CLI feeds and the Argo CD chart link against GitHub, and exercised the teardown review with simulated infrastructure. Desktop light and dark views and mobile dark layout were inspected. No approved versions or live infrastructure changed.
+
 ## Preview 10 · Administrator terminal
 
 Added a read-only, streaming terminal with tabs and split views. The original administrator can explicitly assign cluster administrators. Existing users default to no elevation. The SQLite upgrade adds a role flag. See [terminal limits](OPERATIONS.md#browser-terminal).

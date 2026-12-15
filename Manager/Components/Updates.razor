@@ -6,5 +6,5 @@
 <main id="workspace" tabindex="-1" class="workspace stack">
     <h1>Software updates</h1>
     <ReleaseCheck @rendermode="new InteractiveServerRenderMode(prerender: false)" />
-    <ToolStatus />
+    @if (!Toolchain.Current.Ready) { <ToolStatus WarningOnly="true" /> }
 </main>

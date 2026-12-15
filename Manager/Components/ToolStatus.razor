@@ -17,6 +17,7 @@
         }
     </div>
 }
+@if (WarningOnly) { return; }
 <details>
     <summary>Manager tools · @(tools.Ready ? "Verified" : "Check required")</summary>
     <p>@(tools.Bundled ? "Included in the image" : "Private installation") · @tools.Platform. Startup checks each required version and SHA-256 digest.</p>
@@ -29,3 +30,7 @@
         </div>
     }
 </details>
+
+@code {
+    [Parameter] public bool WarningOnly { get; set; }
+}

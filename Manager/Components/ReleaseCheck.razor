@@ -2,51 +2,151 @@
 @inject ReleaseCatalog Catalog
 @implements IAsyncDisposable
 
-<div class="stack">
-    <p>Compare this build and its pinned integration catalog with public GitHub releases. The check includes previews for the manager and stable releases for integrations. No cluster or account information is sent.</p>
+<div class="stack releases">
     <div class="row">
+        <p>Check public releases without sending cluster or account data. This won’t install or update anything.</p>
         <button class="primary" disabled="@busy" @onclick="Check">@(busy ? "Checking…" : "Check GitHub releases")</button>
+    </div>
+    <div role="status" class="release-status">
         @if (Catalog.Latest is { } last)
         {
             <span>Checked @last.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC · Cached for 15 minutes</span>
         }
+        @if (error) { <p class="error">Unable to check releases. Verify your session and try again.</p> }
+        @if (Catalog.Latest is { } snapshot && Displayed.Any(s => snapshot.Releases.GetValueOrDefault(s.Id) == null))
+        {
+            <p class="warning">Some releases are unavailable. Check GitHub connectivity and rate limits. A project may have no matching recent release.</p>
+        }
     </div>
-    @if (error) { <p role="alert" class="error">Unable to check releases. Verify your session and try again.</p> }
-    @if (Catalog.Latest is { } snapshot && ReleaseSource.Sources.Any(s => snapshot.Releases.GetValueOrDefault(s.Id) == null))
-    {
-        <p class="warning">Some versions could not be determined. Check api.github.com access and rate limits. A project may have no matching recent release.</p>
-    }
-    <div class="scroll" tabindex="0" role="region" aria-label="Release comparisons">
+
+    <section aria-labelledby="manager-version">
+        <h2 id="manager-version">Manager</h2>
         <table>
-            <thead><tr><th>Product or chart</th><th>Manager build or pin</th><th>Upstream</th><th>Comparison</th></tr></thead>
+            <thead><tr><th>Application</th><th>Running build</th><th>Latest including previews</th><th>Comparison</th></tr></thead>
             <tbody>
-                @foreach (var source in ReleaseSource.Sources)
+                <tr>
+                    <th scope="row">@ReleaseLink(ReleaseSource.Manager)</th>
+                    <td data-label="Running build">@ReleaseSource.ManagerBuild</td>
+                    @Comparison(ReleaseSource.Manager, ReleaseSource.Manager.Current)
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section aria-labelledby="installed-tools">
+        <h2 id="installed-tools">Installed tools</h2>
+        <p>@(tools.Bundled ? "Container image" : "Native installation") · @tools.Platform. Verified tools match the approved version and SHA-256 digest. Newer releases require compatibility testing before approval.</p>
+        <table>
+            <thead><tr><th>CLI</th><th>Installed</th><th>Approved</th><th>Latest stable</th><th>Comparison</th></tr></thead>
+            <tbody>
+                @foreach (var (pin, verified) in installed)
                 {
-                    var release = Catalog.Latest?.Releases.GetValueOrDefault(source.Id);
-                    var version = release?.Version;
-                    <tr @key="source.Id">
-                        <td><a href="@(release?.Page ?? source.Page)" target="_blank" rel="noopener noreferrer">@source.Label</a></td>
-                        <td>@(source.Id == "manager" ? ReleaseSource.ManagerBuild : source.Current)</td>
-                        <td>@(version ?? "—")</td>
-                        <td>@(Catalog.Latest == null ? "Unchecked" : ReleaseSource.Compare(source.Current, version))</td>
+                    var source = ReleaseSource.Sources.Single(s => s.Id == pin.Name);
+                    <tr @key="pin.Name">
+                        <th scope="row">@ReleaseLink(source, pin.Name)</th>
+                        <td data-label="Installed">
+                            @if (verified)
+                            {
+                                <span class="installed-version">@pin.Version <span class="badge" data-status="Ready">Verified</span></span>
+                            }
+                            else
+                            {
+                                <span class="badge" data-status="Unavailable">Unverified</span>
+                            }
+                        </td>
+                        <td data-label="Approved">@pin.Version</td>
+                        @Comparison(source, pin.Version)
                     </tr>
                 }
             </tbody>
         </table>
-    </div>
-    <p>Select a product to review its matched release. F5 links to the chart directory. Upstream releases may require compatibility testing. This comparison leaves the manager, installed controllers and approved versions unchanged. Check cluster deployment details for installed versions.</p>
+    </section>
+
+    <section aria-labelledby="catalog-heading">
+        <h2 id="catalog-heading">Integration catalog</h2>
+        <p>This compares approved versions with upstream releases. Expand a count to see which versions the manager installed on each cluster. External installations and destroyed clusters are excluded.</p>
+        @if (inventoryError) { <p role="alert" class="warning">Installation records are unavailable. Reload the page to retry.</p> }
+        <table>
+            <thead><tr><th>Product or chart</th><th>Recorded installs</th><th>Approved</th><th>Latest stable</th><th>Comparison</th></tr></thead>
+            <tbody>
+                @foreach (var source in ReleaseSource.Integrations)
+                {
+                    var records = installations?[source.Id].ToArray();
+                    <tr @key="source.Id">
+                        <th scope="row">@ReleaseLink(source)</th>
+                        <td data-label="Recorded installs">
+                            @if (records == null) { @(inventoryError ? "Unavailable" : "Loading…") }
+                            else if (records.Length == 0) { <span>0 clusters</span> }
+                            else
+                            {
+                                <details>
+                                    <summary>@records.Length @(records.Length == 1 ? "cluster" : "clusters")<span class="sr-only"> with @source.Label</span></summary>
+                                    @foreach (var item in records)
+                                    {
+                                        <div>@item.Cluster · @item.Version</div>
+                                    }
+                                </details>
+                            }
+                        </td>
+                        <td data-label="Approved">@source.Current</td>
+                        @Comparison(source, source.Current)
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
 </div>
 
 @code {
     private readonly CancellationTokenSource closing = new();
-    private bool busy, error;
+    private readonly Toolchain tools = Toolchain.Current;
+    private List<(ToolPin Pin, bool Verified)> installed = [];
+    private ILookup<string, RecordedInstallation>? installations;
+    private bool busy, error, inventoryError;
+    private IEnumerable<ReleaseSource> Displayed => ReleaseSource.Sources.Where(s =>
+        !ReleaseSource.Tools.Contains(s) || installed.Any(t => t.Pin.Name == s.Id));
+
+    private RenderFragment ReleaseLink(ReleaseSource source, string? name = null) => @<a
+        href="@(Catalog.Latest?.Releases.GetValueOrDefault(source.Id)?.Page ?? source.Page)"
+        target="_blank" rel="noopener noreferrer">@(name ?? source.Label)</a>;
+
+    private RenderFragment Comparison(ReleaseSource source, string? current) => @<text>
+        @{
+            var version = Catalog.Latest?.Releases.GetValueOrDefault(source.Id)?.Version;
+            var status = Catalog.Latest == null ? "Unchecked" : ReleaseSource.Compare(current, version);
+        }
+        <td data-label="@(source.Id == "manager" ? "Latest including previews" : "Latest stable")">@(version ?? "—")</td>
+        <td data-label="Comparison">
+            @if (status == "Newer release") { <span class="badge" data-status="Assigned">Newer version available</span> }
+            else if (status == "Same version" && source.Id != "manager") { <span>Matches approved</span> }
+            else { @status }
+        </td>
+    </text>;
+
+    protected override async Task OnInitializedAsync() => await LoadInventory();
+
+    private async Task LoadInventory()
+    {
+        try
+        {
+            installed = await tools.InstalledTools(closing.Token);
+            installations = (await Service.InstalledIntegrations(closing.Token)).ToLookup(i => i.App);
+            inventoryError = false;
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        catch (Exception) { installations = null; inventoryError = true; }
+    }
 
     private async Task Check()
     {
         if (busy) return;
         busy = true;
         error = false;
-        try { await Service.CheckReleases(Catalog, closing.Token); }
+        try
+        {
+            await LoadInventory();
+            await Service.CheckReleases(Catalog, closing.Token);
+        }
         catch (Exception) { error = true; }
         finally { busy = false; }
     }

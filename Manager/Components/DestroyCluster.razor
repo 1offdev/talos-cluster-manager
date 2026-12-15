@@ -19,7 +19,19 @@ else
         {
             <p class="warning">This record lacks an original disk identifier for one or more VMs. Verify their attached disks in vCenter before confirming.</p>
         }
-        <p>Folders, resource pools, unrelated VMs and external volumes stay in place. Teardown removes cluster credentials and releases all manager VIP reservations. Check external Gateway and F5 assignments before reusing addresses.</p>
+        <p>Folders, resource pools, unrelated VMs and external volumes stay in place. When teardown finishes, the manager removes the stored cluster credentials and releases these VIP reservations.</p>
+        <ul aria-label="VIP reservations to release">
+            <li>Kubernetes API · @Job.Vip</li>
+            @if (Job.Plan.GatewayVip is { } gateway)
+            {
+                <li>Gateway · @gateway</li>
+            }
+            @if (Job.Plan.F5Vip is { } loadBalancer)
+            {
+                <li>F5 BIG-IP virtual server · @loadBalancer</li>
+            }
+        </ul>
+        <p>Before reusing an address, check that no external service still uses it.</p>
         <div>
             <label for="confirm-name">Type @Job.Name to confirm</label>
             <input id="confirm-name" autocomplete="off" disabled="@busy" @bind="confirmation" @bind:event="oninput" />

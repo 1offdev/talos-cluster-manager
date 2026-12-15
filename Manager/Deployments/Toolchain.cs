@@ -179,12 +179,44 @@ internal sealed class Toolchain
         }
     }
 
+    internal ToolPin Pin(string name) => Pins.Concat(optional).Single(p => p.Name == name);
+
+    private string OptionalPath(ToolPin pin, string? cache = null) =>
+        Path.Combine(cache ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache"),
+            "talos-manager", Platform, pin.Version, pin.Name);
+
+    // Inspect existing files only. Opening Software updates must never install a client.
+    internal async Task<List<(ToolPin Pin, bool Verified)>> InstalledTools(CancellationToken ct)
+    {
+        var result = new List<(ToolPin Pin, bool Verified)>();
+        foreach (var pin in Pins)
+        {
+            var path = Path.Combine(Root, pin.Name);
+            result.Add((pin, stamps.TryGetValue(pin.Name, out var expected) && expected == Stamp(path)));
+        }
+        foreach (var pin in optional)
+        {
+            var path = OptionalPath(pin);
+            if (!File.Exists(path)) continue;
+            try
+            {
+                var stamp = Stamp(path);
+                await Verify(path, pin.Digest, pin.Name, ct);
+                result.Add((pin, stamp != default && stamp == Stamp(path)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SafeError)
+            {
+                result.Add((pin, false));
+            }
+        }
+        return result;
+    }
+
     // Optional clients are isolated from deployment readiness and the read-only bundled tools.
     internal async Task<string> GitOpsClient(string name, CancellationToken ct, string? cache = null)
     {
         var pin = optional.Single(p => p.Name == name);
-        cache ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
-        var path = Path.Combine(cache, "talos-manager", Platform, pin.Version, name);
+        var path = OptionalPath(pin, cache);
         await optionalGate.WaitAsync(ct);
         try
         {

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -8,9 +9,18 @@ namespace Manager;
 // installed version or other user configuration. An upstream tag is advisory.
 internal sealed record ReleaseSource(string Id, string Project, string Prefix)
 {
-    internal static readonly ReleaseSource[] Sources =
+    internal static readonly ReleaseSource Manager = new("manager", "1offdev/talos-cluster-manager", "v");
+    internal static readonly ReleaseSource[] Tools =
     [
-        new("manager", "1offdev/talos-cluster-manager", "v"),
+        new("govc", "vmware/govmomi", "v"),
+        new("talosctl", "siderolabs/talos", "v"),
+        new("kubectl", "kubernetes/kubernetes", "v"),
+        new("litestream", "benbjohnson/litestream", "v"),
+        new("helm", "helm/helm", "v"),
+        new("argocd", "argoproj/argo-cd", "v")
+    ];
+    internal static readonly ReleaseSource[] Integrations =
+    [
         new("cpi", "kubernetes/cloud-provider-vsphere", "vsphere-cpi-chart-"),
         new("csi", "kubernetes-sigs/vsphere-csi-driver", "v"),
         new("gateway", "envoyproxy/gateway", "v"),
@@ -21,6 +31,9 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
         new("argo", "argoproj/argo-helm", "argo-cd-"),
         new("flux", "fluxcd/flux2", "v")
     ];
+
+    // The optional Flux CLI and the Flux controller share a release feed.
+    internal static readonly ReleaseSource[] Sources = [Manager, .. Tools, .. Integrations];
 
     private static string? ManagerTag { get; } = typeof(ReleaseSource).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .FirstOrDefault(a => a.Key == "ManagerRelease")?.Value;
@@ -34,10 +47,12 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
             ? $"Source build · {revision[..8]}" : "Source build";
     }
 
-    internal string Label => Id == "manager" ? "Talos Cluster Manager" : AddOn.Get(Id).Label;
-    internal string? Current => Id == "manager" ? ManagerTag?.TrimStart('v') : AddOn.Get(Id).Version;
+    internal string Label => Id == "manager" ? "Talos Cluster Manager" : Tools.Contains(this) ? Id : AddOn.Get(Id).Label;
+    internal string? Current => Id == "manager" ? ManagerTag?.TrimStart('v') :
+        Tools.Contains(this) ? Toolchain.Current.Pin(Id).Version : AddOn.Get(Id).Version;
     internal string Page => $"https://github.com/{Project}/" + (Id == "f5" ? "tree/gh-pages/stable" : "releases");
-    internal string Path => $"repos/{Project}/" + (Id == "f5" ? "contents/stable?ref=gh-pages" : "releases?per_page=100");
+    internal string Path => $"repos/{Project}/" + (Id == "f5" ? "contents/stable?ref=gh-pages" :
+        Tools.Contains(this) ? "releases/latest" : "releases?per_page=100");
 
     private static (Version Core, int Preview)? Order(string? version)
     {
@@ -57,6 +72,14 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
 
     internal UpstreamRelease? Select(JsonElement entries)
     {
+        if (Tools.Contains(this))
+        {
+            var tag = entries.GetProperty("tag_name").GetString();
+            if (tag == null || !tag.StartsWith(Prefix, StringComparison.Ordinal) ||
+                entries.GetProperty("draft").GetBoolean() || entries.GetProperty("prerelease").GetBoolean()) return null;
+            var version = tag[Prefix.Length..];
+            return !version.Contains('-') && Order(version) != null ? new(version, ReleasePage(entries, tag)) : null;
+        }
         UpstreamRelease? best = null;
         foreach (var entry in entries.EnumerateArray())
         {
@@ -134,8 +157,25 @@ internal sealed class ReleaseCatalog(IHttpClientFactory factory)
     }
 }
 
+internal sealed record RecordedInstallation(string App, string Cluster, string Version);
+
 public partial class ConsoleService
 {
+    internal async Task<RecordedInstallation[]> InstalledIntegrations(CancellationToken ct)
+    {
+        await using var db = await Authorized();
+        return await ReadInstallations(db, ct);
+    }
+
+    internal static Task<RecordedInstallation[]> ReadInstallations(Store db, CancellationToken ct) =>
+        db.Database.SqlQueryRaw<RecordedInstallation>("""
+            SELECT i.App, j.Name AS Cluster, i.Version
+            FROM Integrations i JOIN Jobs j ON j.Id = i.JobId
+            WHERE i.Status = 'Installed' AND j.Status <> 'Destroyed'
+            ORDER BY j.Name
+            """).ToArrayAsync(ct);
+
+
     internal async Task CheckReleases(ReleaseCatalog catalog, CancellationToken ct)
     {
         await using var db = await Authorized();

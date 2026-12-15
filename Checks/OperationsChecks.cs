@@ -21,6 +21,15 @@ internal static class OperationsChecks
             ReleaseSource.Compare("0.2.0-preview.10", "0.2.0") != "Newer release" ||
             ReleaseSource.Compare(null, "0.1.0") != "Source build" || ReleaseSource.Compare("0.1.0", null) != "Unavailable")
             throw new Exception("Incorrect upstream release selection");
+        using var stable = JsonDocument.Parse("""{"tag_name":"v1.37.4","draft":false,"prerelease":false}""");
+        using var preview = JsonDocument.Parse("""{"tag_name":"v1.38.0","draft":false,"prerelease":true}""");
+        foreach (var pin in Toolchain.Current.Pins)
+        {
+            var source = ReleaseSource.Tools.Single(s => s.Id == pin.Name);
+            if (source.Current != pin.Version || source.Select(stable.RootElement)?.Version != "1.37.4" ||
+                source.Select(preview.RootElement) != null || !source.Path.EndsWith("/releases/latest"))
+                throw new Exception("CLI comparison must use the approved pin and a stable release.");
+        }
         using var charts = JsonDocument.Parse("""
             [
               {"tag_name":"argo-workflows-99.0.0","prerelease":false,"draft":false},
@@ -61,6 +70,16 @@ internal static class OperationsChecks
         await db.SaveChangesAsync();
         await using (var tx = await db.Database.BeginTransactionAsync())
         {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO Integrations(JobId,App,Version,Status,Message,Changed) VALUES
+                    ({job.Id},'flux','2.9.0','Installed','',0), ({job.Id},'argo','1.0.0','Paused','',0)
+                """);
+            if (await ConsoleService.ReadInstallations(db, default) is not
+                [{ App: "flux", Cluster: "private-name", Version: "2.9.0" }])
+                throw new Exception("Installation count must include only successful recorded installations.");
+            await db.Database.ExecuteSqlAsync($"UPDATE Jobs SET Status='Destroyed' WHERE Id={job.Id}");
+            if ((await ConsoleService.ReadInstallations(db, default)).Length != 0)
+                throw new Exception("Destroyed clusters must be excluded from software inventory.");
             await Audit.Write(db, "operator", "Approval", "Destroy", job.Id);
             await tx.RollbackAsync();
         }

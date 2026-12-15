@@ -384,3 +384,25 @@ a.identity:hover { text-decoration: underline; }
 .sso-editor .danger { order: -1; margin-right: auto; }
 #sso-link { scroll-margin-top: 1rem; }
 #local-credentials[hidden] { display: none; }
+
+/* Software updates */
+.releases .release-status:empty { display: none; }
+.releases section > p { margin-top: .5rem; }
+.releases table { margin-top: .5rem; table-layout: fixed; white-space: normal; overflow-wrap: anywhere; }
+.releases table tr > :first-child { width: 27%; }
+.releases table tr > :last-child { width: 21%; padding-right: 0; }
+.releases th, .releases td { padding-block: .6rem; vertical-align: top; }
+.releases th[scope=row] { font-weight: 450; }
+.releases .installed-version { display: inline-flex; flex-wrap: wrap; gap: .25rem .6rem; }
+.releases details, .releases summary { padding: 0; border: 0; }
+.releases summary { color: var(--link); }
+.releases details div { margin-top: .375rem; }
+@container workspace (max-width: 54rem) {
+    .releases table, .releases tbody, .releases tr { display: block; }
+    .releases thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .releases tr { padding-block: .625rem; border-bottom: 1px solid var(--divider); }
+    .workspace .releases table tr > :is(th, td) { width: 100%; border: 0; padding: .25rem 0; }
+    .releases th[scope=row] { display: block; font-weight: 600; }
+    .releases td { display: grid; grid-template-columns: 38% minmax(0,1fr); gap: .25rem; }
+    .releases td::before { content: attr(data-label); color: var(--text); }
+}

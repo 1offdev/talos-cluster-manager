@@ -127,8 +127,14 @@ The second command obtains stable release metadata and runs the contracts with t
 
 ## Release comparison
 
-Open **Administration → Software updates** and choose **Check GitHub releases**. After a match, the product name opens the exact upstream release. Unmatched products link to the release list. F5 links to its chart directory. The administrator can request a read-only comparison against fixed public GitHub endpoints. No check runs automatically. Results are cached in memory for 15 minutes. The check searches up to 100 recent releases per repository, including manager previews, and the F5 chart directory. Missing matches, timeouts and rate limits can leave versions unavailable. A source build has no published version tag. The release workflow embeds the release tag in the packaged application.
+Open **Administration → Software updates** to review three distinct inventories.
 
-The integration comparison uses the catalog shipped with the manager. Check each cluster for its actual installation history. A newer upstream release is advisory. Review compatibility and verify a non-production installation before updating. The comparison cannot update an image, tool, controller or cluster.
+- **Manager** shows the running build. Packaged releases compare against the latest release including previews. Source builds display their Git revision when available and have no comparable release tag.
+- **Installed tools** shows the required CLIs and any cached optional clients for this build. Required tools undergo startup version and digest checks. The page checks file metadata against that verification and hashes cached GitOps clients without downloading or executing them. An unverified file has no trusted installed version. The approved column shows the version pinned by this build.
+- **Integration catalog** lists supported products and charts. Expand a count to see the cluster names and versions recorded at installation. Only successful installations on clusters that have not been destroyed count. Changes made outside the manager can differ from those records. The comparison uses the approved catalog version.
+
+Choose **Check GitHub releases** for a read-only comparison. No account, cluster or installed version data is sent. The manager fetches fixed public endpoints and caches release metadata in memory for 15 minutes. It checks stable CLI releases, searches up to 100 recent releases per integration repository and reads the F5 chart directory. Missing matches, timeouts and rate limits can leave versions unavailable. Product links open the matched release when possible.
+
+**Newer version available** is advisory. Compatibility testing and explicit approval are separate steps. Checking releases never updates software or changes approved versions.
 
 The CLI candidate check includes govc, talosctl, kubectl, Helm and Litestream. It verifies archive and executable digests and exercises command interfaces on an isolated runner. Helm and Litestream checks include the flags used for installation, replication, retention and recovery. Run the separate [backup exercise](BACKUPS.md) before promoting a Litestream change. All five versions now participate in the tool directory name. Existing verified native binaries are copied from the older directory when possible. Preserve the prior directory for rollback.

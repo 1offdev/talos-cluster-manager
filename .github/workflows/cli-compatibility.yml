@@ -24,8 +24,39 @@ jobs:
       - name: Test approved tools
         run: python3 Checks/cli_compatibility.py
       - name: Test stable candidates without promotion
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && matrix.runner != 'ubuntu-24.04'
+        env:
+          COMPATIBILITY_GITHUB_TOKEN: ${{ github.token }}
         run: python3 Checks/cli_compatibility.py --latest
+      - name: Prepare isolated S3 and browser fixtures
+        if: github.event_name != 'pull_request' && matrix.runner == 'ubuntu-24.04'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/compat"
+          "$RUNNER_TEMP/compat/bin/python" -m pip install 'selenium==4.55.0' 'moto[server]==5.2.7'
+      - name: Test stable candidates with S3 recovery
+        if: github.event_name != 'pull_request' && matrix.runner == 'ubuntu-24.04'
+        env:
+          COMPATIBILITY_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          export PATH="$RUNNER_TEMP/compat/bin:$PATH"
+          python Checks/cli_compatibility.py --latest --s3
+  integrations:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore --locked-mode
+      - run: dotnet build Checks -c Release --no-restore
+      - name: Verify release assets and render controller workloads offline
+        env:
+          COMPATIBILITY_GITHUB_TOKEN: ${{ github.token }}
+        run: dotnet .artifacts/linux-x64/bin/Checks/release/Checks.dll --check-integrations
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

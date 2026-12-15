@@ -116,14 +116,29 @@ The first command downloads missing binaries. The second checks the existing fil
 
 ### Testing upstream changes
 
-Run the following from a development machine with the pinned SDK, Python 3, curl and OpenSSL. Linux also exercises the loopback VMware simulator.
+Open **GitHub → Actions → Manager compatibility → Run workflow** to check upstream versions on demand. The [workflow](.github/workflows/cli-compatibility.yml) also runs Mondays at 06:17 UTC. Pull requests test the approved tools and Compose startup. Scheduled and manual runs add the following checks.
+
+- Linux AMD64, Linux ARM64 and macOS exercise the five required CLIs with temporary candidate pins. Litestream must restore a snapshot and a later write with SQLite integrity intact. Linux includes the vSphere simulator. Linux AMD64 also runs browser-based backup and cold recovery against an isolated HTTPS S3 service.
+- A separate job checks the nine integration feeds used by Software updates. It verifies downloads and renders the installer configuration using approved Helm or reads the supplied manifests directly. It checks the resources used by health probes and flags unexpected NodePort or LoadBalancer services for Argo CD and monitoring. No manifests are applied.
+
+Read the job summaries for versions and results. A missing digest, changed download location or unavailable feed can block testing. Review those failures before concluding that an update is incompatible. The optional Flux and Argo CD terminal clients retain their reviewed pins.
+
+For local checks, use a disposable environment without production credentials, the pinned SDK, Python 3.11+, curl and OpenSSL. The commands below test approved tools, candidate tools and integration releases respectively.
 
 ```sh
 python3 Checks/cli_compatibility.py
 python3 Checks/cli_compatibility.py --latest
+dotnet run --project Checks -c Release -- --check-integrations
 ```
 
-The second command obtains stable release metadata and runs the contracts with temporary candidate pins and tools. Use an isolated development or CI runner for unapproved upstream versions. Neither command promotes a version or updates a running manager. The [GitHub Actions workflow](.github/workflows/cli-compatibility.yml) tests approved versions on pull requests. Weekly and manual runs also test stable candidates. The Compose smoke job uses an ephemeral GitHub-hosted runner. Review upstream changes and digests for all four targets, test against a non-production cluster, then update the manifest and this matrix in a reviewed release. CLI pins and cluster OS or Kubernetes versions are separate decisions.
+For the additional Linux recovery test, install Chrome or Chromium with its matching ChromeDriver on PATH and run the following from a temporary Python virtual environment.
+
+```sh
+python -m pip install 'selenium==4.55.0' 'moto[server]==5.2.7'
+python Checks/cli_compatibility.py --latest --s3
+```
+
+**Approval is a release decision.** Passing checks leave all pins unchanged. Review release notes and digests, verify the change on a non-production cluster, and update the relevant pins and documentation in a reviewed manager release. CLI updates and cluster OS or Kubernetes upgrades are separate decisions.
 
 ## Release comparison
 

@@ -83,7 +83,7 @@ def run(directory, endpoint):
                ASPNETCORE_URLS=base, TALOS_MANAGER_KEYCHAIN="off")
     command = ["dotnet", str(dll)]
     options = webdriver.ChromeOptions()
-    options.binary_location = shutil.which("chromium")
+    options.binary_location = shutil.which("google-chrome") or shutil.which("chromium")
     options.add_experimental_option("prefs", {"download.default_directory": str(directory)})
     for flag in ["--headless", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1440,1600"]:
         options.add_argument(flag)

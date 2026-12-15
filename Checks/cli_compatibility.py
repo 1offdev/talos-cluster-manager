@@ -1,5 +1,6 @@
 """Exercise approved or upstream candidate CLI contracts in a disposable repository copy."""
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -15,9 +17,17 @@ import tempfile
 repo = Path(__file__).resolve().parents[1]
 
 
+# Only metadata requests to the GitHub API receive the workflow token. Never
+# pass it to redirect targets, unapproved executables or build processes.
+api_token = os.environ.pop("COMPATIBILITY_GITHUB_TOKEN", "")
+
+
 def fetch(url):
+    authenticated = url.startswith("https://api.github.com/") and api_token
+    options = ["--header", "@-"] if authenticated else ["--location"]
+    header = f"Authorization: Bearer {api_token}\n".encode() if authenticated else None
     result = subprocess.run(["curl", "--proto", "=https", "--proto-redir", "=https", "--fail-with-body",
-                             "--retry", "2", "-sSL", "--max-time", "180", url], stdout=subprocess.PIPE)
+                             "--retry", "2", "-sS", "--max-time", "180", *options, url], input=header, stdout=subprocess.PIPE)
     if result.returncode:
         raise RuntimeError(f"Download failed for {url} {result.stdout[:512]!r}")
     return result.stdout
@@ -120,9 +130,38 @@ def verify_commands(tool_dir, env, work):
     print("PASS Helm and Litestream command contracts")
 
 
+def verify_replication(binary, env, work):
+    directory = work / "roundtrip"
+    directory.mkdir()
+    source, restored = directory / "source.db", directory / "restored.db"
+    config = json.dumps({"dbs": [{"path": str(source), "replica": {
+        "type": "file", "path": str(directory / "replica")}}]})
+
+    def run(*args):
+        subprocess.run([binary, args[0], "-no-expand-env", "-config", "-", *args[1:]],
+                       cwd=directory, env=env, input=config, text=True, check=True, timeout=45)
+
+    with contextlib.closing(sqlite3.connect(source)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("CREATE TABLE probe (id INTEGER PRIMARY KEY, value TEXT)")
+        db.execute("INSERT INTO probe VALUES (1, 'before')")
+        db.commit()
+        run("replicate", "-once", "-force-snapshot")
+        db.execute("INSERT INTO probe VALUES (2, 'after')")
+        db.commit()
+        run("replicate", "-once")
+    run("restore", "-o", str(restored), str(source))
+    with contextlib.closing(sqlite3.connect(restored.as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute(
+                "SELECT * FROM probe ORDER BY id").fetchall() != [(1, "before"), (2, "after")]:
+            raise ValueError("Litestream restore integrity or committed data mismatch")
+    print("PASS Litestream snapshot, second replication, restore and SQLite integrity")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--latest", action="store_true", help="Test stable candidates without changing approved pins")
+    parser.add_argument("--s3", action="store_true", help="Also run the browser and loopback S3 recovery exercise")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="manager-cli-") as tmp:
         work = Path(tmp)
@@ -132,9 +171,16 @@ def main():
             shutil.copy2(repo/name, work/name)
         lock = work/"Manager/tools.lock.json"
         pins = json.loads(lock.read_text())
+        approved = pins
         if args.latest:
             pins = latest(pins)
             lock.write_text(json.dumps(pins, indent=2) + "\n")
+        if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as report:
+                report.write("### " + ("Candidate" if args.latest else "Approved") + " toolset\n\n")
+                report.write("| CLI | Approved | Selected |\n|---|---|---|\n")
+                for tool in ("Govc", "Talosctl", "Kubectl", "Helm", "Litestream"):
+                    report.write(f"| {tool} | {approved[tool]} | {pins[tool]} |\n")
         print("Testing", {k: v for k, v in pins.items() if k != "Platforms"}, flush=True)
         env = dict(os.environ, TALOS_MANAGER_TOOLS=str(work/"tools"), TALOS_MANAGER_BUNDLED="0",
                    TALOS_MANAGER_HOME=str(work/"data"), TALOS_MANAGER_KEYS=str(work/"keys"),
@@ -146,10 +192,18 @@ def main():
         tool_dir, = (work/"tools").glob("*/*")
         env["PATH"] = str(tool_dir) + os.pathsep + env["PATH"]
         verify_commands(tool_dir, env, work)
+        verify_replication(tool_dir / "litestream", env, work)
         run(sys.executable, "Checks/kubectl_probe.py")
+        if args.s3:
+            run("dotnet", "publish", "Manager", "-c", "Release", "--no-restore", "-o", str(work / "publish"))
+            checks, = (work / ".artifacts").glob("*/bin/Checks/release/Checks.dll")
+            run(sys.executable, "Checks/backups.py", str(work / "publish/Manager.dll"), str(checks))
         if sys.platform == "linux":
             run("sh", "VmwareChecks/run.sh")
         print("PASS isolated CLI checks. No pins promoted.")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as report:
+                report.write("\nAll tool checks passed. No versions promoted.\n")
 
 
 if __name__ == "__main__":

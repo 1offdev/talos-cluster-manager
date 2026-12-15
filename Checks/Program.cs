@@ -35,6 +35,7 @@ try
     if (args is ["--download-ova"]) { await ImageChecks.VerifyCache(root, true); return; }
     await Toolchain.Current.Prepare(true, false, default);
     if (!Toolchain.Current.Ready) throw new Exception(Toolchain.Current.Problem);
+    if (args is ["--check-integrations"]) { await IntegrationCandidateChecks.Run(root); return; }
     await ImageChecks.Run(root);
     await TalosChecks.Run();
     await ToolChecks.Run();
@@ -49,6 +50,7 @@ try
     await RecoveryChecks.Run(root);
     await NodeChecks.Run(root);
     await ObservationChecks.Run(root);
+    IntegrationCandidateChecks.Regression();
     await IntegrationChecks.Run(root);
     await ProfileChecks.Run(root);
     await AccountChecks.Run(root);

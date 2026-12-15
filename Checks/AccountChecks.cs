@@ -53,6 +53,7 @@ internal static class AccountChecks
         await using var db = factory.CreateDbContext();
         await Accounts.Initialize(db);
         var member = new LocalAccount { Name = "reviewer" };
+        member.Hash = new Microsoft.AspNetCore.Identity.PasswordHasher<LocalAccount>().HashPassword(member, Guid.NewGuid().ToString());
         db.Accounts.Add(member);
         db.Grants.Add(new ClusterGrant { AccountId = member.Id, JobId = 1, Actions = ClusterAction.View | ClusterAction.Retry });
         await db.SaveChangesAsync();

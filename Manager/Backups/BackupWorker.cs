@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Manager;
 
-internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vault vault, Scratch scratch) : BackgroundService
+internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vault vault, Scratch scratch, OperationLog? log = null) : BackgroundService
 {
     internal volatile string Status = "Checking backup configuration";
     internal volatile string? LastCheck;
@@ -27,6 +27,8 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
                 var settings = await ManagerBackups.Read(db, vault, stop);
                 if (!settings.Enabled)
                 {
+                    if (Status != "Checking backup configuration" && Status != "Database streaming off")
+                        log?.Write(LogLevel.Information, "Backups", "Database streaming disabled.");
                     Status = "Database streaming off";
                     await changed.WaitAsync(stop);
                     continue;
@@ -43,7 +45,12 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
                 if (Status == "Applying settings") continue;
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
-            catch (Exception) { Status = "Could not start replication. Check protection keys, tool verification and database access."; }
+            catch (Exception ex)
+            {
+                const string warning = "Could not start replication. Check protection keys, tool verification and database access.";
+                if (Status != warning) log?.Write(LogLevel.Error, "Backups", $"{warning} {OperationLog.Reason(ex)}");
+                Status = warning;
+            }
             await changed.WaitAsync(TimeSpan.FromSeconds(30), stop);
         }
     }
@@ -64,11 +71,18 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
 
         var control = Path.Combine(Path.GetDirectoryName(database)!, "litestream.sock");
         using var child = Process.Start(start) ?? throw new IOException();
+        var reported = 0;
         async Task Drain(StreamReader reader)
         {
             while (await reader.ReadLineAsync() is { } line)
-                if (line.Contains("error", StringComparison.OrdinalIgnoreCase))
-                    Status = "Replication reported an error. Check S3 permissions, region and TLS, then verify a restore.";
+            {
+                if (!line.Contains("error", StringComparison.OrdinalIgnoreCase)) continue;
+                // Litestream may include S3 URLs and credentials. Never copy its output, even for debug.
+                const string warning = "Replication reported an error. Check S3 permissions, region and TLS, then verify a restore.";
+                if (Interlocked.Exchange(ref reported, 1) == 0)
+                    log?.Write(LogLevel.Error, "Backups", warning);
+                Status = warning;
+            }
         }
         Status = "Litestream running · restore unverified";
         var output = Drain(child.StandardOutput);
@@ -77,6 +91,7 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
         {
             await child.StandardInput.WriteAsync(settings.Config(database, control).AsMemory(), stop);
             child.StandardInput.Close();
+            log?.Write(LogLevel.Information, "Backups", "Litestream started. Verify a restore to confirm replication.");
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(stop);
             var exit = child.WaitForExitAsync(wait.Token);
             var apply = changed.WaitAsync(wait.Token);
@@ -85,6 +100,7 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
             if (done == exit) await exit;
             else await apply;
             Status = done == exit ? "Litestream stopped. Retrying in 30 seconds." : "Applying settings";
+            if (done == exit) log?.Write(LogLevel.Error, "Backups", "Litestream stopped unexpectedly. Retrying in 30 seconds.");
         }
         finally
         {

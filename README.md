@@ -50,6 +50,7 @@ Keep the dashboard on loopback. The data directory and encryption keys must stay
 
 ## Manage your installation
 
+- **Logs** streams manager events and provides a sanitized support bundle. See [troubleshooting and log access without signing in](LOGS.md).
 - **Backups** configures [Litestream to S3 and full server recovery](BACKUPS.md). Export the encrypted recovery kit before an incident.
 - **Users** assigns [per-cluster actions and optional OIDC identities](ACCESS-AND-CONFIGURATION.md). This guide also covers YAML templates, cloning and machine configuration.
 - **Add vCenter** saves another encrypted connection. Choose the destination from **Clusters** before creating or recovering a cluster. All endpoints share the VIP pool and cluster names. Existing jobs keep their original connection.
@@ -60,11 +61,12 @@ The quick install uses [`v0.1.0-preview.8`](https://github.com/1offdev/talos-clu
 
 ## Administrator security
 
-Open **Security** after signing in. The current local administrator password confirms changes and remains available for recovery. Both additional sign-in methods are optional.
+Open **My security** for your own credentials and sessions. Configure the provider under **Administration → Single sign-on**. The current local administrator password confirms changes and remains available for recovery. Both additional sign-in methods are optional.
 
 - [Register a passkey](PASSKEYS.md) using localhost or the configured HTTPS origin. Return to the same hostname for sign-in.
 - For single sign-on, register a confidential OpenID Connect client with the redirect URI shown in the app. Enable OAuth 2.0 authorization code flow with PKCE and the `openid` scope. Enter the exact HTTPS issuer, client ID, client secret and optionally **one administrator’s subject** from the provider’s `sub` claim for that client. Verify the subject with your identity administrator. Anyone matching this identity has full administrator rights.
-- Test in a private window. Updating or disabling SSO invalidates existing SSO sessions. The secret is encrypted at rest and must be supplied again on update. For a SAML-only directory, use an identity broker that exposes OpenID Connect. Direct SAML is unsupported.
+- Preapprove each member under [Users](ACCESS-AND-CONFIGURATION.md#accounts). Choose **SSO only** to keep passwords at the provider. A group claim alone never admits a new user.
+- Use **Test SSO connection** to verify discovery and signing keys with system trust or a private CA. See the [Keycloak checklist](LOGS.md#keycloak-and-openid-connect). Test the full login in a private window. Updating or disabling SSO invalidates existing SSO sessions. The secret is encrypted at rest and must be supplied again on update. For a SAML-only directory, use an identity broker that exposes OpenID Connect. Direct SAML is unsupported.
 
 ## Cluster layout
 

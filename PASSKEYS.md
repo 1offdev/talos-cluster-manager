@@ -1,7 +1,7 @@
 # Passkeys for administrators and members
 
 1. Open [http://localhost:5080/](http://localhost:5080/) through the local port mapping. Use the same browser hostname and port each time. IP addresses such as `127.0.0.1` still support password sign-in but cannot serve as this app's passkey domain.
-2. Complete the protected administrator setup or sign in with your local account. Administrators open **Security**. Members open **My security**.
+2. Complete the protected administrator setup or sign in with your local account. Open **My security**. SSO-only accounts manage authentication at the identity provider.
 3. Enter a recognizable name such as “Work laptop” and your current local password. Select **Add passkey** and follow the browser prompt. A supported device must verify you with a PIN, biometric or equivalent.
 4. Check that the key appears in the list, then sign out and select **Sign in with a passkey** to verify it. Register a second device for recovery if available. Keep your local password.
 
@@ -15,7 +15,7 @@ For TLS termination at a proxy, use the [reverse proxy settings](REVERSE-PROXY.m
 
 ## Revocation and recovery
 
-Open **Security** or **My security**, expand **Remove** beside the chosen credential, enter your local password and select **Remove passkey**. This blocks future sign-ins with that credential and signs out your other sessions. Delete the credential separately from your passkey provider. To invalidate other sessions without removing a passkey, select **Sign out other sessions**. Restarting the manager invalidates every session and pending challenge.
+Open **My security**, expand **Remove** beside the chosen credential, enter your local password and select **Remove passkey**. This blocks future sign-ins with that credential and signs out your other sessions. Delete the credential separately from your passkey provider. To invalidate other sessions without removing a passkey, select **Sign out other sessions**. Restarting the manager invalidates every session and pending challenge.
 
 An administrator can remove all passkeys belonging to a member under **Users**. Disabling that account or resetting its local password also removes the registrations. After recovery, sign in with the new password and enroll again. A member passkey authenticates only its owner. It grants no additional access to clusters or settings.
 

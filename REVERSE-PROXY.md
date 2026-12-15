@@ -42,7 +42,7 @@ Protect the admin endpoint with your network access controls. Keep authenticatio
 ## Authentication and troubleshooting
 
 - Proxy mode requires both settings. The origin is the exact external HTTPS URL without a path. It also sets the passkey domain and takes precedence over `TALOS_MANAGER_PASSKEY_ORIGIN`. The trust list accepts comma-separated IPs or dedicated CIDRs. Only the last hop's forwarded scheme is used. Leave `ASPNETCORE_FORWARDEDHEADERS_ENABLED` unset.
-- After switching hostnames, sign in with the administrator password and register passkeys on the new domain. Existing localhost passkeys remain scoped to localhost. For SSO register the new `/signin-oidc` callback at the provider and save the configuration again from **Security** on the new origin.
+- After switching hostnames, sign in with the administrator password and register passkeys on the new domain. Existing localhost passkeys remain scoped to localhost. For SSO register the new `/signin-oidc` callback at the provider and save the configuration again from **Single sign-on** on the new origin.
 - **HTTP 400** usually means the immediate peer, forwarding scheme, Host or port does not match. Use the external HTTPS address. The internal `/healthz` probe continues to work over HTTP.
 - **HTTP 502** usually means the proxy cannot reach the manager. Check the shared network, hostname and HTTP port. If the page loads but loses interactivity, verify `/_blazor` upgrades to WebSocket with status 101.
 - To return to direct localhost access, remove the proxy variables and `COMPOSE_FILE` and recreate the service with the base Compose file. Retain the same project and volumes.

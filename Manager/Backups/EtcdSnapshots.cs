@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Manager;
 
-internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vault, Scratch scratch, ITools tools) : BackgroundService
+internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vault, Scratch scratch, ITools tools,
+    OperationLog? log = null) : BackgroundService
 {
     internal sealed record Copy(string Stream, int JobId, long Stamp, string ObjectKey, string Result);
 
@@ -53,8 +54,9 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
                     limit.CancelAfter(TimeSpan.FromMinutes(15));
                     if ((await ManagerBackups.Read(db, vault, stop)).Revision != settings.Revision) break;
                     try { await Capture(db, settings, id, limit.Token); }
-                    catch (Exception) when (!stop.IsCancellationRequested)
+                    catch (Exception ex) when (!stop.IsCancellationRequested)
                     {
+                        log?.Write(LogLevel.Error, "Backups", $"Job {id} · etcd snapshot or retention failed. Check the Talos endpoint, disk space and bucket permissions. {OperationLog.Reason(ex)}");
                         await db.Database.ExecuteSqlAsync($"""
                             UPDATE EtcdCopies SET Result='Failed or interrupted. Check the Talos endpoint, disk space and bucket permissions.'
                             WHERE JobId={id} AND Stream={settings.Stream} AND Result='Running'
@@ -62,7 +64,10 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
                     }
                 }
             }
-            catch (Exception) when (!stop.IsCancellationRequested) { /* Retry the encrypted settings and store on the next tick. */ }
+            catch (Exception ex) when (!stop.IsCancellationRequested)
+            {
+                log?.Write(LogLevel.Error, "Backups", $"Snapshot scheduler failed. Retrying in one minute. {OperationLog.Reason(ex)}");
+            }
             await wake.WaitAsync(TimeSpan.FromMinutes(1), stop);
         }
     }
@@ -84,6 +89,7 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
             .OrderByDescending(c => c.Stamp).FirstOrDefaultAsync(ct);
         var requested = await db.Database.ExecuteSqlAsync($"DELETE FROM EtcdRequests WHERE Stream={settings.Stream} AND JobId={id}", ct);
         if (requested == 0 && last != null && now - last.Stamp < (last.Result == "Verified" ? settings.EtcdHours * 3600 : 900)) return;
+        log?.Write(LogLevel.Debug, "Backups", $"Job {id} · Starting etcd snapshot.");
         var key = $"{settings.Root}/etcd/{id}/{now}-{Guid.NewGuid():N}.snapshot";
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO EtcdCopies(Stream,JobId,Stamp,ObjectKey,Result) VALUES({settings.Stream},{id},{now},{key},'Running')
@@ -114,6 +120,7 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
             var downloaded = Convert.FromHexString(await EtcdRecovery.Checksum(restored.ResponseStream, bytes, null, ct));
             if (!hash.SequenceEqual(downloaded)) throw new SafeError("Snapshot checksum mismatch.");
             await EtcdRecovery.Record(db, settings, job, key, bytes, hash, ct, Revision(result.Output));
+            log?.Write(LogLevel.Information, "Backups", $"Job {id} · etcd snapshot uploaded and checksum verified.");
             // Only retire this installation's recorded copies following a verified replacement.
             if (!settings.Retention || (await ManagerBackups.Read(db, vault, ct)).Revision != settings.Revision) return;
             var cutoff = now - settings.KeepDays * 86400L;

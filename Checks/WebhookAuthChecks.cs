@@ -43,6 +43,32 @@ internal static class WebhookAuthChecks
                 throw new Exception("Test delivery failed.");
             if (await Alerts.Settings(db, default) != saved) throw new Exception("Test persisted settings.");
         }
+        var scratch = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var output = new StringWriter();
+            var log = new OperationLog(scratch.FullName, writer: output);
+            log.Configure(new(), debug: true);
+            handler.Expected = "Bearer";
+            handler.FailTls = true;
+            try
+            {
+                await AlertWebhook.Test(client, new(url, options[0]), "JSON", default, log);
+                throw new Exception("TLS failure was ignored.");
+            }
+            catch (SafeError error)
+            {
+                var failure = log.Snapshot().Entries.First();
+                if (failure.Area != "Notifications" || !failure.Message.Contains("TLS") || !error.Message.Contains(failure.Reference) ||
+                    output.ToString().Contains(secret) || output.ToString().Contains("secret-route") ||
+                    error.Message.Contains(secret) || error.Message.Contains("secret-route"))
+                    throw new Exception("Webhook test failure diagnostics exposed credentials or lost correlation.");
+            }
+            handler.Expected = "None";
+            handler.FailTls = false;
+        }
+        finally { scratch.Delete(true); }
+
         foreach (var status in new[] { HttpStatusCode.Redirect, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.BadGateway })
         {
             handler.Status = status;
@@ -76,6 +102,7 @@ internal static class WebhookAuthChecks
     private sealed class Receiver(string secret) : HttpMessageHandler
     {
         internal string Expected = "";
+        internal bool FailTls;
         internal HttpStatusCode Status = HttpStatusCode.Accepted;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -98,6 +125,7 @@ internal static class WebhookAuthChecks
                 _ => false
             };
             if (!authorized) throw new Exception("Unexpected webhook authentication.");
+            if (FailTls) throw new HttpRequestException(HttpRequestError.SecureConnectionError, $"{request.RequestUri} {secret}");
             return new(Status) { Content = new StringContent(secret) };
         }
     }

@@ -1,4 +1,21 @@
-# Talos Cluster Manager · 14 December 2026
+# Talos Cluster Manager · 15 December 2026
+
+## Preview 9 · Account access
+
+**My security** holds personal credentials and sessions. Administrators manage the provider in **Single sign-on**, preapprove SSO-only members in **Users** and review sessions under **Users → Active sessions**.
+
+Browser tests with an isolated OIDC provider verified rejection of unapproved identities with group claims and case-only subject mismatches, scoped access, blocked local credentials, session revocation and conversion between sign-in methods. Workplace Keycloak remains untested.
+
+## Preview 9 · Operational diagnostics
+
+**Administration → Logs** streams sanitized manager events, with live pause and resume, filters, references, a support ZIP and 15-minute debug logging. Up to 500 recent events from the current process appear in the UI. The data volume retains four 5 MiB files by default. Compose separately rotates the container console. Existing Compose projects need the logging block and container recreation to change Docker retention. See [access without signing in](LOGS.md).
+
+**Single sign-on → Test SSO connection** verifies discovery and signing keys from the manager. Custom PEM trust is scoped to the provider. Password, passkey and OpenID Connect failures include references where available. **Users** now opens a searchable directory with separate account editing.
+
+- Release build, 47 isolated checks, privacy scan and both Compose configuration checks passed. Rotation tests covered concurrent writes, shrinking retention, debug expiry, restart and recovery from a failed file write.
+- Browser tests verified live event delivery between sessions, pause and catch-up, reference search, access denial for members, session revocation, redacted ZIP and file output, Chromium passkeys, WebKit creation options and accessible desktop and mobile layouts. Native source and Linux publish tests checked fingerprinted assets, SSO script loading, WebSocket upgrade and the live viewer.
+- A local HTTPS provider reproduced a pre-redirect certificate chain failure. Adding the test CA enabled discovery and signing key retrieval. Tests covered hostname and issuer mismatch, redirect rejection, timeout, PKCE, mapping and secret redaction. A simulated deployment and HTTPS S3 backup and recovery checks also passed.
+- The workplace Keycloak environment, a live Kubernetes host, container log rotation under a running Docker engine and live cluster deployment were not tested. No live infrastructure was changed.
 
 ## v0.1.0-preview.6
 

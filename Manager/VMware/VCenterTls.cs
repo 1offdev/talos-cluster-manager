@@ -47,6 +47,26 @@ internal static class VCenterTls
         env["NO_PROXY"] = env["no_proxy"] = string.IsNullOrEmpty(current) ? target : $"{current},{target}";
     }
 
+    // SafeError may include inventory details. Retain only recognized failure categories.
+    internal static string Advice(Exception error)
+    {
+        if (error is not SafeError) return OperationLog.Reason(error);
+        bool Starts(string text) => error.Message.StartsWith(text, StringComparison.Ordinal);
+        if (Starts("vCenter rejected")) return "Check the service account credentials and SSO domain.";
+        if (Starts("vCenter denied")) return "Check effective privileges and inheritance on the selected inventory.";
+        if (Starts("Invalid trusted CA")) return "Paste complete public CA certificate blocks in PEM format.";
+        if (Starts("TLS hostname")) return "TLS name mismatch. Check the certificate subject alternative names.";
+        if (Starts("TLS certificate expired")) return "Check certificate validity dates and the manager clock.";
+        if (Starts("TLS certificate chain")) return "Check CA trust, intermediate certificates and TLS interception.";
+        if (Starts("TLS")) return "Check server TLS support and CA trust.";
+        if (Starts("vCenter DNS")) return "DNS lookup failed. Check name resolution from the manager.";
+        if (Starts("Proxy") || Starts("The proxy") || Starts("The sandbox proxy") || Starts("Sandbox proxy"))
+            return "Check HTTPS proxy access, network policy and upstream connectivity.";
+        if (Starts("vCenter connection") || Starts("No network route") || Starts("vCenter refused") || Starts("vCenter is unreachable"))
+            return "Check the vCenter service, HTTPS port, network routing and firewall.";
+        return "Check vCenter tasks, inventory visibility, permissions and available capacity.";
+    }
+
     // Never return raw stderr. govc can include request data in errors.
     public static string? Explain(string error)
     {

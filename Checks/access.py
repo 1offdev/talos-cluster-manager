@@ -68,6 +68,7 @@ with browser() as owner, browser() as user:
         submit(owner, "/session")
         for days in [-1, 2]:
             owner.get(base + "/users")
+            element(owner, 'a[href="/users?id=new"]').click()
             element(owner, "#username").send_keys("reviewer")
             element(owner, "#member-password").send_keys(password)
             element(owner, "#member-confirm").send_keys(password)
@@ -91,7 +92,7 @@ with browser() as owner, browser() as user:
         assert status(user, "/users") == 403
         if element(user, "#menu-toggle").is_displayed():
             element(user, "#menu-toggle").click()
-        element(user, 'a[href="/my-security"]').click()
+        element(user, '#navigation a[href="/my-security"]').click()
         wait(user, "No passkeys registered")
         element(user, "#passkey-name").send_keys(label)
         element(user, "#passkey-password").send_keys(admin)

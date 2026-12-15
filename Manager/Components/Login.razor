@@ -14,6 +14,10 @@
             {
                 <div class="error" role="alert">
                     @(Error == "sso" ? "SSO failed. Check the provider, callback and linked identity." : setup ? "Setup failed. Check the token and make sure the passwords match." : "Sign-in failed. Check your username and password and try again.")
+                    @if (OperationLog.IsReference(Reference))
+                    {
+                        <div>Administrator log reference <code>@Reference</code></div>
+                    }
                 </div>
             }
             @if (setup)
@@ -68,6 +72,7 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "ref")] public string? Reference { get; set; }
     [SupplyParameterFromQuery(Name = "changed")] public bool Changed { get; set; }
     private bool setup;
     private static string NativeCommand => Environment.GetEnvironmentVariable("TALOS_MANAGER_HOME") is null

@@ -98,11 +98,11 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         element("#token").send_keys((root / "setup-token").read_text().strip())
         element("#password").send_keys(password)
         element("#confirm").send_keys(password)
-        element('form[action="/session"] button').click()
+        element('form[action="/session"] button[type=submit]').click()
         wait("Connect to vCenter")
         if element("#menu-toggle").is_displayed():
             element("#menu-toggle").click()
-        element('a[href="/security"]').click()
+        element('#navigation a[href="/my-security"]').click()
         wait("No passkeys registered")
         assert driver.execute_async_script("""
             const done = arguments[0];
@@ -176,7 +176,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         wait("Connect to vCenter")
         if element("#menu-toggle").is_displayed():
             element("#menu-toggle").click()
-        element('a[href="/security"]').click()
+        element('#navigation a[href="/my-security"]').click()
         wait("Remove " + label)
         assert driver.execute_script("return document.documentElement.scrollWidth <= innerWidth")
         assert devices()[0]["signCount"] >= 3
@@ -197,7 +197,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         assert not driver.find_elements("id", "passkey-login")
         assert rejected_assertion("removed"), "Removed credential must not grant a session"
         element("#password").send_keys(password)
-        element('form[action="/session"] button').click()
+        element('form[action="/session"] button[type=submit]').click()
         wait("Connect to vCenter")
         print("PASS removal, rejection of removed credential and password fallback", flush=True)
     except Exception:

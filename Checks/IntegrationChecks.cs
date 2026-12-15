@@ -54,12 +54,20 @@ internal static class IntegrationChecks
         await IntegrationWorker.RequireIdle(db, job.Id);
         await Queue("f5", options);
         var tools = new Commands();
-        var worker = new IntegrationWorker(factory, vault, tools, new Scratch(root), new Clients(), NullLogger<IntegrationWorker>.Instance);
+        using var output = new StringWriter();
+        var log = new OperationLog(Path.Combine(root, "integration-log"), writer: output);
+        log.Configure(new(), debug: true);
+        var worker = new IntegrationWorker(factory, vault, tools, new Scratch(root), new Clients(), NullLogger<IntegrationWorker>.Instance, log);
         await worker.RunOne(default);
         var state = await db.Database.SqlQueryRaw<IntegrationState>("SELECT App,Version,Status,Message,Changed FROM Integrations").SingleAsync();
         if (state.Status != "Paused" || !state.Message.Contains("digest mismatch") || tools.Mutations != 0 ||
             await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM Integrations WHERE Settings IS NOT NULL").SingleAsync() != 0)
             throw new Exception("An unverified release could mutate infrastructure or left credentials behind.");
+
+        var warning = log.Snapshot().Entries.Single(e => e.Area == "Integrations" && e.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        if (!state.Message.Contains(warning.Reference) || !warning.Message.Contains("digest") ||
+            output.ToString().Contains(Sensitive) || output.ToString().Contains("example.invalid") || output.ToString().Contains(options.Thumbprint))
+            throw new Exception("Installation diagnostics leaked configuration or lost their correlation reference.");
 
         using var client = new Clients().CreateClient("");
         foreach (var name in new[] { "cpi", "csi", "gateway", "flux", "metallb", "f5", "metrics", "argo" })

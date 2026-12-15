@@ -11,6 +11,11 @@ services:
     ports:
       - "127.0.0.1:5080:5080"
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "4"
     stop_grace_period: 60s
     init: true
     read_only: true

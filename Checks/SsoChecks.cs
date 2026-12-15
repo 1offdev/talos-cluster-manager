@@ -18,6 +18,8 @@ internal sealed class SsoChecks : HttpMessageHandler
     {
         services.PostConfigure<OpenIdConnectOptions>("oidc", o =>
         {
+            // The loopback TLS fixture exercises the real discovery and challenge transport.
+            if (Uri.TryCreate(o.Authority, UriKind.Absolute, out var uri) && uri.IsLoopback) return;
             o.Backchannel = new HttpClient(this, false);
             var config = new OpenIdConnectConfiguration
             {

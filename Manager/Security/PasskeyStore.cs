@@ -35,7 +35,7 @@ public sealed class PasskeyStore(Store db, Vault vault, Sessions sessions) : IUs
     internal async Task<PasskeyAccount> Current(ClaimsPrincipal principal, CancellationToken ct)
     {
         if (sessions.Valid(principal)) return new((await ReadAdmin(ct)).Handle, null);
-        if (sessions.Authenticated(principal) && await db.Current(principal).SingleOrDefaultAsync(ct) is { } member)
+        if (sessions.Authenticated(principal) && await db.Current(principal).SingleOrDefaultAsync(ct) is { SsoOnly: false } member)
             return new(member.Id, member);
         throw new SafeError("Sign in again to manage passkeys.");
     }
@@ -71,7 +71,7 @@ public sealed class PasskeyStore(Store db, Vault vault, Sessions sessions) : IUs
     {
         if ((await ReadAdmin(ct)).Handle == userId)
             return await db.Admins.AnyAsync(ct) ? new(userId, null) : null;
-        var member = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == userId && a.Enabled, ct);
+        var member = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == userId && a.Enabled && a.Hash != "", ct);
         return member == null ? null : new(member.Id, member);
     }
 
@@ -105,7 +105,7 @@ public sealed class PasskeyStore(Store db, Vault vault, Sessions sessions) : IUs
             var inserted = await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO MemberPasskeys (Digest, AccountId, Payload)
                 SELECT {digest}, Id, {data} FROM Accounts
-                WHERE Id = {member.Id} AND Revision = {member.Revision} AND Enabled = 1
+                WHERE Id = {member.Id} AND Revision = {member.Revision} AND Enabled = 1 AND Hash <> ''
                 ON CONFLICT DO NOTHING
                 """, ct);
             if (inserted != 1) throw Changed();
@@ -129,7 +129,7 @@ public sealed class PasskeyStore(Store db, Vault vault, Sessions sessions) : IUs
             int written = await db.Database.ExecuteSqlAsync($"""
                 UPDATE MemberPasskeys SET Payload = {data}
                 WHERE Digest = {digest} AND AccountId = {member.Id} AND Payload = {prior}
-                AND EXISTS (SELECT 1 FROM Accounts WHERE Id = {member.Id} AND Revision = {member.Revision} AND Enabled = 1)
+                AND EXISTS (SELECT 1 FROM Accounts WHERE Id = {member.Id} AND Revision = {member.Revision} AND Enabled = 1 AND Hash <> '')
                 """, ct);
             if (written != 1) throw Changed();
             return;

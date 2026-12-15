@@ -49,7 +49,7 @@ public partial class ConsoleService
 }
 
 internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory, Vault vault, ITools tools, Scratch scratch,
-    IHttpClientFactory http, ILogger<IntegrationWorker> logger) : BackgroundService
+    IHttpClientFactory http, ILogger<IntegrationWorker> logger, OperationLog? log = null) : BackgroundService
 {
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     private const string Interrupted = "Interrupted. Inspect namespaces, CRDs, secrets and release state before any new installation. No changes were undone.";
@@ -97,17 +97,32 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await using (var db = await factory.CreateDbContextAsync(stoppingToken))
-            await db.Database.ExecuteSqlAsync($"""
+        {
+            var interrupted = await db.Database.ExecuteSqlAsync($"""
                 UPDATE Integrations SET Status='Paused', Message={Interrupted}, Settings=NULL, Changed={Now}
                 WHERE Status='Running'
                 """, stoppingToken);
+            if (interrupted != 0) log?.Write(LogLevel.Warning, "Integrations", Interrupted);
+        }
+        var unavailable = false;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         do
         {
-            try { await RunOne(stoppingToken); }
-            catch (Exception) when (!stoppingToken.IsCancellationRequested)
+            try
             {
-                logger.LogWarning("Integration queue unavailable. Inspect database access. Restart to pause interrupted installations.");
+                await RunOne(stoppingToken);
+                if (unavailable) log?.Write(LogLevel.Information, "Integrations", "Integration queue recovered.");
+                unavailable = false;
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                if (!unavailable)
+                {
+                    const string warning = "Integration queue unavailable. Inspect database access. Restart to pause interrupted installations.";
+                    if (log == null) logger.LogWarning(warning);
+                    else log.Write(LogLevel.Error, "Integrations", warning + " " + OperationLog.Reason(ex));
+                    unavailable = true;
+                }
             }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
@@ -128,6 +143,9 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
             WHERE JobId={id} AND App={app} AND Status='Queued'
             """, ct) != 1) return;
         string status = "Paused", message = Interrupted;
+        var area = app is "argo" or "argo-sync" or "flux" or "flux-sync" ? "GitOps" : "Integrations";
+        var label = AddOn.Catalog.FirstOrDefault(a => a.Id == app)?.Label ?? "Unknown integration";
+        var reference = log?.Write(LogLevel.Information, area, $"Job {id} · Checking {label} installation.");
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -145,6 +163,7 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
                 await File.WriteAllTextAsync(Path.Combine(dir, "kubeconfig"), vault.Open($"kubeconfig-{id}", job.Kubeconfig!), token);
                 using var client = http.CreateClient("TalosImages");
                 var installer = new IntegrationInstaller(tools, dir, selected, token);
+                log?.Write(LogLevel.Debug, area, $"Job {id} · Starting {label} installation and rollout checks.", reference);
                 await installer.Install(job, settings, client);
             }
             finally { Directory.Delete(dir, true); }
@@ -158,11 +177,29 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
                 _ => "Installation and rollout checks passed. Verify service functionality separately."
             };
         }
-        catch (SafeError error) { message = error.Message + " Inspect the release and any remaining resources before retrying."; }
-        catch (Exception) { /* Never disclose credentials or downloaded content. */ }
-        await db.Database.ExecuteSqlAsync($"""
+        catch (Exception error)
+        {
+            if (error is SafeError) message = error.Message + " Inspect the release and any remaining resources before retrying.";
+            if (log != null)
+            {
+                var advice = error switch
+                {
+                    SafeError { Message: "Release digest mismatch. Installation stopped before making changes." } =>
+                        "The downloaded release digest does not match the approved catalog.",
+                    SafeError { Message: "The Kubernetes API is unavailable." } => "Check Kubernetes API access and credentials.",
+                    SafeError when area == "GitOps" => "Review the controller, repository access and reconciliation status.",
+                    SafeError => "Inspect the release and remaining resources before retrying.",
+                    _ => OperationLog.Reason(error)
+                };
+                log.Write(LogLevel.Warning, area, $"Job {id} · {label} installation unconfirmed. {advice}", reference);
+                message += $" Reference {reference}.";
+            }
+        }
+        var saved = await db.Database.ExecuteSqlAsync($"""
             UPDATE Integrations SET Status={status}, Message={message}, Settings=NULL, Changed={Now}
             WHERE JobId={id} AND App={app} AND Status='Running'
             """, CancellationToken.None);
+        if (saved == 1 && status == "Installed")
+            log?.Write(LogLevel.Information, area, $"Job {id} · {label} installation verified.", reference);
     }
 }

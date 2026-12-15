@@ -6,6 +6,7 @@
 @inject IPasswordHasher<Admin> Hasher
 @inject Vault Vault
 @inject BackupWorker Worker
+@inject OperationLog Log
 @inject EtcdSnapshots Etcd
 @inject Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions> KeyOptions
 @implements IDisposable
@@ -219,7 +220,7 @@
     private long checkedAt;
     private static string Stamp(long? stamp, string empty = "None") =>
         stamp.HasValue ? DateTimeOffset.FromUnixTimeSeconds(stamp.Value).ToString("u") : empty;
-    private Task Request(int id) => Run(async db =>
+    private Task Request(int id) => Run("Snapshot request", async db =>
     {
         await Etcd.Request(db, saved.Revision, id);
         message = "Snapshot requested. Refresh status to check the verified upload.";
@@ -233,7 +234,7 @@
     public void Dispose() => closing.Cancel();
     private void Toggle(int id, bool enabled) { if (enabled) selected.Add(id); else selected.Remove(id); }
 
-    protected override Task OnInitializedAsync() => Run(async db =>
+    protected override Task OnInitializedAsync() => Run("Load backup status", async db =>
     {
         saved = (await ManagerBackups.Read(db, Vault)) with { Access = "", Secret = "" };
         form = saved with { };
@@ -299,7 +300,7 @@
     private string? diagnostics;
     private bool confirm;
     private BackupWorker.Snapshot[]? snapshots;
-    private Task Refresh() => Run(async db =>
+    private Task Refresh() => Run("Refresh backup status", async db =>
     {
         await History(db);
         diagnostics = saved.Enabled ? await Worker.Diagnostics(db, closing.Token) : null;
@@ -316,14 +317,14 @@
         await Audit.Write(db, "admin", "Backup", $"Confirmed {name}");
     }
 
-    private Task Sync() => Run(async db =>
+    private Task Sync() => Run("Litestream sync", async db =>
     {
         await RecordOperation(db, "manual database sync", () => Worker.Sync(db, closing.Token));
         diagnostics = await Worker.Diagnostics(db, closing.Token);
         message = "Remote sync confirmed.";
     });
-    private Task Snapshots() => Run(async db => snapshots = await Worker.History(db, closing.Token));
-    private Task Execute(BackupWorker.Operation op) => Run(async db =>
+    private Task Snapshots() => Run("Snapshot listing", async db => snapshots = await Worker.History(db, closing.Token));
+    private Task Execute(BackupWorker.Operation op) => Run($"Litestream {op}", async db =>
     {
         if (op != BackupWorker.Operation.Snapshot && !confirm) throw new SafeError("Review the risks first.");
         confirm = false;
@@ -341,13 +342,13 @@
     }
     private Task CheckTime() => CheckRestore(point);
     private Task Verify() => CheckRestore(null);
-    private Task CheckRestore(DateTime? at) => Run(async db =>
+    private Task CheckRestore(DateTime? at) => Run("Restore verification", async db =>
     {
         var name = at.HasValue ? $"historical restore check for {at:u}" : "latest restore check";
         try { await RecordOperation(db, name, () => Worker.Verify(db, closing.Token, at)); }
         finally { await Health(db); }
     });
-    private Task Apply(bool save) => Run(async db =>
+    private Task Apply(bool save) => Run(save ? "Save backup settings" : "S3 bucket access check", async db =>
     {
         var admin = await db.Admins.SingleAsync();
         if (Hasher.VerifyHashedPassword(admin, admin.Hash, password) == PasswordVerificationResult.Failed)
@@ -381,11 +382,12 @@
         await History(db);
     });
 
-    private async Task Run(Func<Store, Task> action)
+    private async Task Run(string operation, Func<Store, Task> action)
     {
         if (busy) return;
         busy = true;
         error = message = null;
+        var reference = Log.Write(LogLevel.Debug, "Backups", $"{operation} started.");
         try
         {
 #pragma warning disable BL0013
@@ -395,10 +397,18 @@
             if (loaded && (await ManagerBackups.Read(db, Vault, closing.Token)).Revision != saved.Revision)
                 throw new SafeError("Backup settings changed in another session. Reload before continuing.");
             await action(db);
+            var level = operation is "Load backup status" or "Refresh backup status" ? LogLevel.Debug : LogLevel.Information;
+            Log.Write(level, "Backups", $"{operation} completed.", reference);
         }
-        catch (SafeError e) { error = e.Message; }
-        catch (Amazon.S3.AmazonS3Exception) { error = "S3 rejected the request. Check credentials, region and bucket listing permissions."; }
-        catch (Exception) { error = "Backup operation failed. Check network access, TLS, protection keys and disk space."; }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            var advice = ex is Amazon.S3.AmazonS3Exception { StatusCode: > 0 } s3
+                ? $"S3 returned HTTP {(int)s3.StatusCode}. Check credentials, region and bucket permissions."
+                : OperationLog.Reason(ex);
+            Log.Write(LogLevel.Warning, "Backups", $"{operation} failed. {advice}", reference);
+            error = $"{(ex is SafeError ? ex.Message : advice)} Reference {reference}.";
+        }
         finally { password = ""; busy = false; }
     }
 }

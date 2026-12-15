@@ -1,19 +1,30 @@
 @page "/my-security"
 @layout ConsoleLayout
-@attribute [Authorize(Roles = "Member")]
+@attribute [Authorize(Roles = "Administrator,Member")]
 
 <PageTitle>My security · Talos Cluster Manager</PageTitle>
 <main id="workspace" tabindex="-1" class="workspace stack">
     <div>
         <h1>My security</h1>
-        <p>Manage sign-in for @Context.User.Identity?.Name. Your administrator controls cluster access.</p>
+        @if (SsoOnly)
+        {
+            <p>You sign in as <strong>@Context.User.Identity?.Name</strong> through single sign-on. Manage your password and authentication methods with your identity provider.</p>
+        }
+        else
+        {
+            <p>Manage passkeys, your local password and sessions for <strong>@Context.User.Identity?.Name</strong>.</p>
+        }
     </div>
-    <div class="columns">
-        <section class="stack"><PasskeySettings /></section>
+    <div class="@(SsoOnly ? "user-editor" : "columns")">
+        @if (!SsoOnly)
+        {
+            <section class="stack"><PasskeySettings /></section>
+        }
         <SessionSettings />
     </div>
 </main>
 
 @code {
+    private bool SsoOnly => Context.User.HasClaim("sso-only", "true");
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 }

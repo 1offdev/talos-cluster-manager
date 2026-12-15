@@ -11,6 +11,7 @@ password = secrets.token_hex(20)
 base = "http://localhost:5099"
 
 with webdriver.WebKitGTK() as browser:
+    browser.set_window_size(1280, 1450)
     def field(selector):
         return browser.find_element("css selector", selector)
 
@@ -18,9 +19,9 @@ with webdriver.WebKitGTK() as browser:
     field("#token").send_keys((root / "setup-token").read_text().strip())
     field("#password").send_keys(password)
     field("#confirm").send_keys(password)
-    field('form[action="/session"] button').click()
+    field('form[action="/session"] button[type=submit]').click()
     WebDriverWait(browser, 10).until(lambda d: d.current_url == base + "/")
-    browser.get(base + "/security")
+    browser.get(base + "/my-security")
     # Confirm WebKit reproduces the original null Origin and the server still rejects it.
     assert browser.execute_async_script("""
         const done = arguments[0];

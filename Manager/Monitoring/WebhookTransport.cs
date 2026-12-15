@@ -32,16 +32,24 @@ internal static partial class AlertWebhook
         return response.StatusCode;
     }
 
-    internal static async Task<string> Test(HttpClient client, WebhookDestination destination, string format, CancellationToken ct)
+    internal static async Task<string> Test(HttpClient client, WebhookDestination destination, string format, CancellationToken ct,
+        OperationLog? log = null)
     {
         var message = new AlertMessage($"test-{Guid.NewGuid():N}", "webhook-test", "test", "test", DateTimeOffset.UtcNow);
+        var reference = log?.Write(LogLevel.Debug, "Notifications", "Sending webhook test.");
+        SafeError Failure(string advice)
+        {
+            if (log == null) return new(advice);
+            log.Write(LogLevel.Warning, "Notifications", advice, reference);
+            return new($"{advice} Reference {reference}.");
+        }
         HttpStatusCode status;
         try { status = await Send(client, destination, message, format, ct); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        { throw new SafeError("Webhook test timed out after eight seconds. Check the receiver before retrying."); }
+        { throw Failure("Webhook test timed out after eight seconds. Check the receiver before retrying."); }
         catch (HttpRequestException e)
         {
-            throw new SafeError(e.HttpRequestError switch
+            throw Failure(e.HttpRequestError switch
             {
                 HttpRequestError.SecureConnectionError => "TLS failed. Check the server name, trusted CA and client certificate requirements.",
                 HttpRequestError.NameResolutionError => "Could not resolve the webhook host. Check DNS.",
@@ -49,14 +57,22 @@ internal static partial class AlertWebhook
                 _ => "Could not reach the webhook. Check the HTTPS endpoint and network access."
             });
         }
-        if ((int)status is >= 200 and < 300) return $"Webhook test accepted (HTTP {(int)status}). No settings changed.";
-        var advice = status switch
+        if ((int)status is >= 200 and < 300)
         {
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "Check authentication and permissions.",
-            HttpStatusCode.TooManyRequests => "The receiver is rate limiting requests.",
-            _ when (int)status is >= 300 and < 400 => "Redirects are disabled. Enter the final HTTPS URL.",
-            _ => "Check the URL, message format and receiver logs."
-        };
-        throw new SafeError($"Webhook test failed (HTTP {(int)status}). {advice}");
+            var accepted = $"Webhook test accepted (HTTP {(int)status}). No settings changed.";
+            log?.Write(LogLevel.Information, "Notifications", accepted, reference);
+            return accepted;
+        }
+        throw Failure($"Webhook test failed (HTTP {(int)status}). {Advice(status)}");
     }
+
+    private static string Advice(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "Check authentication and permissions.",
+        HttpStatusCode.TooManyRequests => "The receiver is rate limiting requests.",
+        _ when (int)status is >= 200 and < 300 => "",
+        _ when (int)status is >= 300 and < 400 => "Redirects are disabled. Enter the final HTTPS URL.",
+        _ when (int)status >= 500 => "Check receiver availability.",
+        _ => "Check the URL, message format and receiver logs."
+    };
 }

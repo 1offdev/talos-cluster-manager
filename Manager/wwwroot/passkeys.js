@@ -39,8 +39,10 @@ async function post(path, fields) {
         referrerPolicy: 'same-origin',
         redirect: 'error'
     });
-    if (response.status === 409) throw new Error(await response.text());
-    if (response.status === 429) throw new Error('Too many attempts. Wait a minute and try again.');
+    const id = response.headers.get('X-Request-ID');
+    const reference = /^[0-9a-f]{16}$/.test(id) ? ' Reference ' + id + '.' : '';
+    if (response.status === 409) throw new Error((await response.text()) + reference);
+    if (response.status === 429) throw new Error('Too many attempts. Wait a minute and try again.' + reference);
     if (response.status === 400) {
         const messages = {
             origin: 'The browser did not send the expected origin. Open the manager directly and check your browser privacy settings.',
@@ -48,9 +50,9 @@ async function post(path, fields) {
             challenge: 'The passkey request expired or was replaced. Retry in one tab within two minutes.',
             credential: 'Passkey verification failed. Try again or sign in with your password.'
         };
-        throw new Error(messages[response.headers.get('Passkey-Error')] || 'Invalid passkey request. Reload the page and try again.');
+        throw new Error((messages[response.headers.get('Passkey-Error')] || 'Invalid passkey request. Reload the page and try again.') + reference);
     }
-    if (!response.ok) throw new Error('Passkey request failed (HTTP ' + response.status + '). Check the manager and try again.');
+    if (!response.ok) throw new Error('Passkey request failed (HTTP ' + response.status + '). Check the manager and try again.' + reference);
     return response;
 }
 

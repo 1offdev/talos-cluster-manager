@@ -3,45 +3,105 @@
 @attribute [Authorize(Roles = "Administrator")]
 @inject SingleSignOn Config
 
-<PageTitle>Security · Talos Cluster Manager</PageTitle>
+<PageTitle>Single sign-on · Talos Cluster Manager</PageTitle>
 <main id="workspace" tabindex="-1" class="workspace stack">
-    <div><h1>Administrator security</h1><p>Local password sign-in remains available for recovery.</p></div>
-    <div class="columns security-grid">
-        <section class="stack">
-            <PasskeySettings />
-            <SessionSettings />
-        </section>
-        <section class="well stack">
-            <h2><Icon Name="shield-check" /> Single sign-on</h2>
-            <p>Use an OpenID Connect provider with OAuth authorization code flow and PKCE. Only the exact issuer and subject below receive administrator access. Link other identities to local accounts in <a href="/users" data-enhance-nav="false">Users</a>.</p>
-            <p>Register this redirect URI with your provider.</p>
-            <code>@(Origin + "/signin-oidc")</code>
-            @if (Status != null)
+    <div class="row">
+        <div>
+            <h1>Single sign-on</h1>
+            <p>Configure the OpenID Connect provider shared by all accounts. The administrator can always sign in locally.</p>
+        </div>
+        <span class="user-state @(Config.Current != null ? "enabled" : "")">@(Config.Current != null ? "Enabled" : "Not configured")</span>
+    </div>
+    <div class="directory user-editor sso-editor">
+        @if (Status != null)
+        {
+            <p role="status" class="@(Status == "saved" ? "success" : "error")">@Feedback</p>
+        }
+        <div class="row sso-links">
+            <p>Add and link members in <a href="/users" data-enhance-nav="false">Users</a> before they sign in. <a href="/groups" data-enhance-nav="false">Group mappings</a> grant permissions only to linked members.</p>
+            @if (LinkId != null)
             {
-                <p role="status">@(Status == "saved" ? "Sign-in settings saved." : Status == "linked" ? "That identity belongs to a local user. Unlink it before assigning administrator access." : Status == "password" ? "Check your administrator password." : "Check the HTTPS issuer, origin and required fields.")</p>
+                <a class="button" href="@($"/users?id={LinkId}#sso-link")" data-enhance-nav="false">Return to user</a>
             }
-            <form method="post" action="/security/sso" class="stack">
-                <AntiforgeryToken />
-                <div><label for="origin">Application origin</label><input id="origin" name="origin" value="@Origin" readonly /></div>
-                <div><label for="issuer">Issuer URL</label><input id="issuer" name="issuer" type="url" placeholder="https://identity.example.com" value="@Config.Current?.Issuer" required /></div>
-                <div><label for="client">Client ID</label><input id="client" name="client" value="@Config.Current?.Client" required /></div>
-                <div><label for="secret">Client secret</label><input id="secret" name="secret" type="password" autocomplete="new-password" required /></div>
-                <div><label for="subject">Administrator subject (sub, optional)</label><input id="subject" name="subject" value="@Config.Current?.Subject" /><p>Leave blank to restrict SSO to linked local users.</p></div>
-                <div><label for="sso-password">Current administrator password</label><input id="sso-password" type="password" name="admin-password" autocomplete="current-password" required /></div>
-                <div class="actions">
-                    <button type="submit" name="action" value="save" class="primary">@(Config.Current == null ? "Enable SSO" : "Update SSO")</button>
-                    @if (Config.Current != null)
-                    {
-                        <button type="submit" name="action" value="disable" formnovalidate>Disable SSO</button>
-                    }
+        </div>
+        <form method="post" action="/security/sso" class="stack">
+            <AntiforgeryToken />
+            <input type="hidden" name="link" value="@LinkId" />
+            <section class="stack">
+                <h2>Provider setup</h2>
+                <p>Register a confidential client. Enable client authentication, authorization code flow and PKCE (S256). Request the <code>openid</code> scope.</p>
+                <CommandBlock Label="Redirect URI" Command="@(Origin + "/signin-oidc")" ValueOnly="true" />
+                <div>
+                    <label for="origin">Application origin</label>
+                    <input id="origin" name="origin" value="@Origin" readonly />
                 </div>
-            </form>
-        </section>
+            </section>
+            <section class="stack">
+                <h2>Connection</h2>
+                <div>
+                    <label for="issuer">Issuer URL</label>
+                    <input id="issuer" name="issuer" type="url" maxlength="1024" placeholder="https://identity.example.com/realms/example" value="@Config.Current?.Issuer" required aria-describedby="issuer-hint" />
+                    <p id="issuer-hint">For Keycloak, enter the realm URL. Omit the discovery document path.</p>
+                </div>
+                <div>
+                    <label for="sso-ca">Trusted CA certificates (optional)</label>
+                    <textarea id="sso-ca" name="ca" rows="3" maxlength="65536" spellcheck="false" autocomplete="off" aria-describedby="sso-ca-hint">@Config.Current?.Ca</textarea>
+                    <p id="sso-ca-hint">Leave blank for system trust. Pasted PEM roots replace system trust for this provider only. Never paste a private key.</p>
+                </div>
+                <div class="row">
+                    <button id="sso-test" type="button" aria-describedby="sso-result" disabled>Test SSO connection</button>
+                    <a id="sso-log" hidden data-enhance-nav="false">View test in logs</a>
+                </div>
+                <p id="sso-result" role="status">Check discovery and signing keys from the manager without saving or sending credentials.</p>
+            </section>
+            <section class="stack">
+                <h2>Client credentials</h2>
+                <div class="pair">
+                    <div><label for="client">Client ID</label><input id="client" name="client" value="@Config.Current?.Client" required autocomplete="off" /></div>
+                    <div><label for="secret">Client secret</label><input id="secret" name="secret" type="password" autocomplete="new-password" required /></div>
+                </div>
+                @if (Config.Current != null) { <p>Enter the client secret again to update the provider.</p> }
+            </section>
+            <section class="stack">
+                <h2>Administrator access</h2>
+                <div>
+                    <label for="subject">Administrator subject (sub, optional)</label>
+                    <input id="subject" name="subject" value="@Config.Current?.Subject" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="512" aria-describedby="subject-help" />
+                    <p id="subject-help">This case-sensitive subject receives full administrator access. Leave blank to keep administrator sign-in local.</p>
+                </div>
+            </section>
+            <section class="stack">
+                <h2>Confirm changes</h2>
+                <div>
+                    <label for="sso-password">Current administrator password</label>
+                    <input id="sso-password" type="password" name="admin-password" autocomplete="current-password" required />
+                    <p>Changing or disabling the provider signs out all SSO sessions.</p>
+                </div>
+            </section>
+            <div class="actions">
+                <button type="submit" name="action" value="save" class="primary">@(Config.Current == null ? "Enable SSO" : "Update SSO")</button>
+                @if (Config.Current != null)
+                {
+                    <button type="submit" name="action" value="disable" class="danger" formnovalidate>Disable SSO</button>
+                }
+            </div>
+        </form>
+        <script type="module" src="@Assets["sso-test.js"]"></script>
     </div>
 </main>
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "sso")] public string? Status { get; set; }
+    [SupplyParameterFromQuery(Name = "link")] public string? Link { get; set; }
+    private string? LinkId => SingleSignOn.UserLink(Link);
+    private string Feedback => Status switch
+    {
+        "saved" => "Sign-in settings saved.",
+        "linked" => "That identity belongs to a local user. Unlink it before assigning administrator access.",
+        "password" => "Check your administrator password.",
+        "ca" => "Enter complete public CA certificates in PEM format, up to 64 KiB.",
+        _ => "Check the HTTPS issuer, origin and required fields."
+    };
     private string Origin => Context.Request.Scheme + "://" + Context.Request.Host.Value;
 }

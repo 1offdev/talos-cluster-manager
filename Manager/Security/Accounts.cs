@@ -42,7 +42,7 @@ internal static class Accounts
         $"{grant.Actions} ({(grant.ExpiresUtc is DateTime expires ? $"until {expires:yyyy-MM-dd HH:mm} UTC" : "no expiry")})";
 
     private static IResult Return(string id, string status) =>
-        Results.Redirect($"/users?id={Uri.EscapeDataString(id)}&status={status}");
+        Results.Redirect($"/users?id={(id == "" ? "new" : Uri.EscapeDataString(id))}&status={status}");
 
     public static async Task<IResult> Save(HttpContext ctx, Store db, IAntiforgery csrf, Sessions sessions,
         SingleSignOn sso, IPasswordHasher<Admin> adminHasher, IPasswordHasher<LocalAccount> hasher)
@@ -73,8 +73,15 @@ internal static class Accounts
                 db.Accounts.Add(account);
             }
 
+            var wasSsoOnly = id != "" && account.SsoOnly;
+            var ssoOnly = form.ContainsKey("sso-only");
             var password = form["password"].ToString();
-            if (id == "" || password != "")
+            if (ssoOnly)
+            {
+                if (password != "" || form["confirm"].ToString() != "") return Return(id, "sso-only");
+                account.Hash = "";
+            }
+            else if (account.SsoOnly || password != "" || form["confirm"].ToString() != "")
             {
                 if (password.Length is < 14 or > 1024 || string.IsNullOrWhiteSpace(password) || password != form["confirm"].ToString())
                     return Return(id, "invalid");
@@ -88,19 +95,27 @@ internal static class Accounts
             else if (subject != account.Subject || form["issuer"].ToString() != account.Issuer)
             {
                 if (sso.Current is not { } provider || provider.Issuer != form["issuer"].ToString() ||
-                    subject.Length > 512 || string.IsNullOrWhiteSpace(subject) || subject.Any(char.IsControl) ||
+                    subject.Length > 512 || subject.Trim() != subject || subject.Any(char.IsControl) ||
                     subject == provider.Subject)
                     return Return(id, "link");
                 account.Subject = subject;
                 account.Issuer = provider.Issuer;
             }
 
+            // A suspended provider may leave an existing link dormant. Never create an
+            // unlinked SSO-only member or silently switch that member to local sign-in.
+            if (ssoOnly && (account.Subject == null || account.Issuer == null ||
+                (account.Issuer != sso.Current?.Issuer && !wasSsoOnly)))
+                return Return(id, "sso-only");
+
             var grantError = await ReplaceGrants(db, form, account.Id, account.Name);
             if (grantError != null) return Return(id, grantError);
-            var reset = id != "" && (!account.Enabled || password != "" || form.ContainsKey("reset-passkeys"));
+            var reset = id != "" && (!account.Enabled || password != "" || ssoOnly && !wasSsoOnly || form.ContainsKey("reset-passkeys"));
             if (reset)
                 await db.Database.ExecuteSqlAsync($"DELETE FROM MemberPasskeys WHERE AccountId = {account.Id}");
             List<string> changes = [account.Name, id == "" ? "created" : "updated", account.Enabled ? "enabled" : "disabled"];
+            if (ssoOnly && !wasSsoOnly) changes.Add("SSO only");
+            if (!ssoOnly && wasSsoOnly) changes.Add("local sign-in enabled");
             if (id != "" && password != "") changes.Add("password reset");
             if (reset) changes.Add("passkeys cleared");
             if (oldLink != (account.Issuer, account.Subject))

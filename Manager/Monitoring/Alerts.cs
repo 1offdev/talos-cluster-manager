@@ -263,7 +263,7 @@ public partial class ConsoleService
         using var client = AlertWebhook.CreateClient();
         try
         {
-            var result = await AlertWebhook.Test(client, WebhookDestination.Open(vault, target), rules.Format, ct);
+            var result = await AlertWebhook.Test(client, WebhookDestination.Open(vault, target), rules.Format, ct, log);
             await Audit.Write(db, "admin", "Monitoring", "Webhook test accepted");
             return result;
         }

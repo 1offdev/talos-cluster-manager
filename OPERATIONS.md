@@ -19,7 +19,12 @@ A new Compose project starts with its own database and keys. Stop a native insta
 
 The image contains the published .NET app and verified tools. The build needs HTTPS access to Microsoft Container Registry, NuGet, GitHub release assets, get.helm.sh and Kubernetes downloads. Runtime needs access to vCenter, ESXi upload endpoints, Image Factory, the cluster API VIP, Talos nodes and any configured identity provider. Check that the Docker network does not overlap infrastructure networks. No Docker socket, privileged mode or host tool mount is required.
 
-The app runs as UID and GID 1654 with a read-only root filesystem, no extra capabilities and temporary storage at `/tmp`. Run one replica. `/healthz` reports whether the server is responding with a verified toolset. It discloses no cluster data. It does not contact vCenter. Compose restart policy handles process exits. Investigate unhealthy status with `docker compose logs --tail 60 manager` and `docker compose exec -T manager dotnet Manager.dll --check-tools`.
+The app runs as UID and GID 1654 with a read-only root filesystem, no extra capabilities and temporary storage at `/tmp`. Run one replica. `/healthz` reports whether the server is responding with a verified toolset. It discloses no cluster data. It does not contact vCenter. Compose restart policy handles process exits. See [manager logs and troubleshooting](LOGS.md) for live diagnostics, offline log review, sign-in failures and rotation. To investigate an unhealthy service, run the following commands.
+
+```sh
+docker compose logs --tail 60 manager
+docker compose exec -T manager dotnet Manager.dll --check-tools
+```
 
 ### Restart, updates and backups
 
@@ -39,6 +44,18 @@ For an update, finish or pause deployments, back up the stopped service, then ru
 | cache | `/state/.cache` | Verified OVA cache. Rebuildable from Image Factory. |
 
 Use `docker compose stop manager` before taking a consistent backup. The default project name is `talos-manager`. Keep the same project name to reuse its named volumes. Encrypt backups and storage at rest. Linux file keys are access controlled and are not independently encrypted by the manager. Losing the key ring can make protected credentials and downloads unreadable. Restore the matching data and key volumes with their original ownership and restrictive permissions before starting. Verify sign-in and configuration downloads in isolation before reconnecting infrastructure. Avoid volume deletion during upgrades.
+
+## Hosting on Kubernetes
+
+The image can be run as a single Linux pod. This deployment model has not been validated on a live cluster. Prefer a separate management cluster or external host. A manager hosted on a cluster it manages can go offline during a drain, network outage or teardown. Move management off that cluster before disruptive maintenance or teardown. Keep independent, protected copies of the kubeconfig, talosconfig and recovery kit outside the hosting cluster.
+
+Use a single replica with a Recreate strategy and storage that supports SQLite locking, such as a single-writer block volume with a local filesystem. Prevent overlapping processes when rescheduling. Mount the same persistent data and key paths listed above with ownership for UID 1654. Provide writable cache and temporary space, allow at least 60 seconds for shutdown, disable service account token automount and drop all capabilities. Expose port 5080 privately, probe /healthz and use a [trusted HTTPS proxy](REVERSE-PROXY.md) with WebSocket support and a stable origin. Keep the required outbound routes available from the pod.
+
+For a deployment named manager in the current namespace, operators with pod log access can follow recent output.
+
+```sh
+kubectl logs deployment/manager --since=30m --follow
+```
 
 ## GitHub Container Registry
 

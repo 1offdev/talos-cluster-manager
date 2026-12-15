@@ -65,11 +65,13 @@ def browser_check(root, pin):
             element("#menu-toggle").click()
         element('a[href="/security"]').click()
         assert element("#origin").get_attribute("value") == origin
-        assert element("code").text == origin + "/signin-oidc"
+        assert element(".command-block code").text == origin + "/signin-oidc"
+        d.get(origin + "/my-security")
         element("#passkey-name").send_keys("Proxy check")
         element("#passkey-password").send_keys(password)
         button("Add passkey")
         element('form[data-passkey="remove"]')
+        d.get(origin + "/security")
         for key, value in [("issuer", "https://identity.example.invalid"), ("client", "test"),
                            ("secret", "test"), ("subject", "approved"), ("sso-password", password)]:
             element("#" + key).send_keys(value)

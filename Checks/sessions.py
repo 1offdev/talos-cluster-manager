@@ -61,6 +61,7 @@ with browser() as owner, browser() as user:
     element(owner, "#confirm").send_keys(admin)
     submit(owner, "/session")
     owner.get(base + "/users")
+    element(owner, 'a[href="/users?id=new"]').click()
     element(owner, "#username").send_keys("reviewer")
     element(owner, "#member-password").send_keys(password)
     element(owner, "#member-confirm").send_keys(password)
@@ -71,7 +72,10 @@ with browser() as owner, browser() as user:
     user.get(base + "/my-security")
     wait(user, "Active sessions")
     assert not user.find_elements("name", "reference")
-    owner.get(base + "/security")
+    owner.get(base + "/my-security")
+    assert "reviewer · password" not in element(owner, "main").text
+    owner.get(base + "/users")
+    element(owner, 'main a[href="/sessions"]').click()
     wait(owner, "reviewer · password")
     submit(owner, "/security/revoke-session")
     wait(owner, "Selected session ended")
@@ -79,7 +83,7 @@ with browser() as owner, browser() as user:
     wait(user, "Sign in")
     print("PASS member session isolation and targeted administrator revocation", flush=True)
     signin(user, "reviewer", password)
-    for browser_instance, page, name, old in [(user, "/my-security", "reviewer", password), (owner, "/security", "", admin)]:
+    for browser_instance, page, name, old in [(user, "/my-security", "reviewer", password), (owner, "/my-security", "", admin)]:
         new = secrets.token_hex(16)
         browser_instance.get(base + page)
         rotate(browser_instance, secrets.token_hex(16), new)

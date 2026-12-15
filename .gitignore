@@ -102,3 +102,5 @@ etcd.snapshot
 # Local audit exports and review bundles
 manager-audit*.json
 manager-diagnostics*.zip
+manager-logs*.zip
+manager*.jsonl

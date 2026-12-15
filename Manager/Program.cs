@@ -74,7 +74,9 @@ public static class ManagerHost
             await RecoveryKit.Run(root, keys, args);
             return;
         }
-        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        var operations = new OperationLog(root);
+        builder.Services.AddSingleton(operations);
+        builder.Logging.ClearProviders().AddProvider(new SafeLogProvider(operations)).SetMinimumLevel(LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
         KeychainRepository.Configure(builder.Services.AddDataProtection().SetApplicationName("TalosManager"),
             new DirectoryInfo(keys), Environment.GetEnvironmentVariable("TALOS_MANAGER_KEYCHAIN"),
@@ -151,6 +153,7 @@ public static class ManagerHost
         builder.Services.AddSingleton(new Scratch(work));
         configure?.Invoke(builder.Services);
         var app = builder.Build();
+        app.UseOperationLog(operations);
         app.UseManagerProxy();
         await using (var scope = app.Services.CreateAsyncScope())
         {

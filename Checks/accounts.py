@@ -56,6 +56,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         submit("/security/sso")
         wait("settings saved")
         browser.get(base + "/users")
+        find('a[href="/users?id=new"]').click()
         enter("username", "ReviewER")
         enter("member-password", member)
         enter("member-confirm", member)
@@ -65,7 +66,38 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         enter("admin-password", admin)
         submit("/security/accounts")
         wait("Account saved")
-        edit_url = browser.current_url
+        find(".user-heading a").click()
+        assert "Local + SSO" in find(".user-list").text
+        for width, theme in [(1440, "dark"), (320, "light")]:
+            browser.set_window_size(width, 920)
+            browser.execute_script("localStorage.setItem('talos.appearance', arguments[0])", theme)
+            browser.refresh()
+            for screen in ["directory", "editor"]:
+                if screen == "editor":
+                    find('.user-list a[aria-label="Edit reviewer"]').click()
+                    assert find("#username").get_attribute("readonly")
+                assert browser.execute_script("return document.body.scrollWidth <= innerWidth")
+                if len(sys.argv) > 2:
+                    browser.execute_script(Path(sys.argv[2]).read_text())
+                    issues = browser.execute_async_script("""
+                        const done = arguments[0];
+                        axe.run({runOnly:{type:'tag', values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}})
+                            .then(r => done(r.violations.map(v => [v.id, v.nodes.map(n => n.target)])));
+                    """)
+                    assert not issues, (screen, theme, issues)
+                browser.save_screenshot(str(root / (screen + "-" + theme + ".png")))
+            edit_url = browser.current_url
+            find('main .actions a[href="/users"]').click()
+        find('input[name=q]').send_keys("VIEW")
+        submit("/users")
+        assert "reviewer" in find(".user-list").text
+        find('option[value=disabled]').click()
+        submit("/users")
+        wait("No users match")
+        find(".user-search a").click()
+        assert "reviewer" in find(".user-list").text
+        print("PASS directory, editor, cancel, search and status filter")
+        browser.set_window_size(1280, 800)
         browser.get(base)
         submit("/logout")
         enter("login-user", "reviewer")
@@ -75,7 +107,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         assert "cluster-2" not in find("body").text
         assert not browser.find_elements("css selector", 'a[href="/users"]')
         assert "Retry deployment" not in find("body").text
-        for path in ["/users", "/groups", "/backups", "/security", "/audit", "/updates", "/audit/export", "/diagnostics/1"]:
+        for path in ["/users", "/groups", "/backups", "/security", "/audit", "/updates", "/audit/export", "/diagnostics/1", "/logs", "/logs/support", "/sessions"]:
             assert status(path) == 403, path
         assert status("/template/1") == 404
         assert status("/download/1/kubeconfig") == 200
@@ -95,7 +127,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         browser.get(base + "/audit")
         wait("Issued kubeconfig")
         find("input[name=actor]").send_keys("reviewer")
-        find("form[action='/audit'] button").click()
+        submit("/audit")
         wait("Denied talosconfig")
         assert "Provisioned local administrator" not in find("body").text
         data = browser.execute_async_script("""

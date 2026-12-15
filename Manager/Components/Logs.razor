@@ -1,0 +1,20 @@
+@page "/logs"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator")]
+
+<PageTitle>Logs · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack">
+    <LogViewer Reference="@Reference" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <details>
+        <summary>Read logs without signing in</summary>
+        <p>On the manager host, use the Compose project directory. Look for the reference shown with the error. Press Ctrl+C to stop following.</p>
+        <CommandBlock Label="Follow Docker Compose logs" Command="docker compose logs --since 30m --follow manager" />
+        <CommandBlock Label="Read the current log in the data volume" Command="docker compose exec -T manager tail -n 100 /state/data/logs/manager.jsonl" />
+        <CommandBlock Label="Follow a native installation" Hint="Run as the manager service account." Command="@Native" />
+        <p>The newest archive is manager.1.jsonl. Higher numbers are older. Docker keeps a separate console history.</p>
+    </details>
+</main>
+@code {
+    [SupplyParameterFromQuery(Name = "ref")] public string? Reference { get; set; }
+    private const string Native = """tail -n 100 -F "${TALOS_MANAGER_HOME:-$HOME/.local/share/talos-manager}/logs/manager.jsonl" """;
+}

@@ -76,7 +76,10 @@ public sealed class LocalAccount
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public required string Name { get; set; }
+    // An empty hash is the absence of a local credential. Existing password hashes stay valid.
     public string Hash { get; set; } = "";
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool SsoOnly => Hash.Length == 0;
     public string? Issuer { get; set; }
     public string? Subject { get; set; }
     public bool Enabled { get; set; } = true;

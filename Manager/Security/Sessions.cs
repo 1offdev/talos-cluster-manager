@@ -44,7 +44,7 @@ public sealed partial class Sessions(string tokenPath)
         if (!Authenticated(context.User) || !await csrf.IsRequestValidAsync(context)) return Results.BadRequest();
         await Audit.Write(context.RequestServices.GetRequiredService<Store>(), context.User.Identity!.Name!, "Session", "Requested revocation of other sessions");
         Revoke(context.User.FindFirstValue("local"), context.User.FindFirstValue("session"));
-        return Results.Redirect(Valid(context.User) ? "/security?revoked=true" : "/my-security?revoked=true");
+        return Results.Redirect("/my-security?revoked=true");
     }
 
     public async Task Initialize(Store db)
@@ -62,7 +62,9 @@ public sealed partial class Sessions(string tokenPath)
         async Task<IResult> Denied()
         {
             await Audit.Write(db, "anonymous:login", "Session", "Denied password sign-in");
-            return Results.Redirect("/login?error=1");
+            var log = context.RequestServices.GetRequiredService<OperationLog>();
+            var reference = log.Write(LogLevel.Warning, "Sign-in", "Password sign-in or initial setup denied. Check the account status and credentials.", context.TraceIdentifier);
+            return Results.Redirect($"/login?error=1&ref={reference}");
         }
         if (password.Length is < 14 or > 1024 || string.IsNullOrWhiteSpace(password)) return await Denied();
         var username = form["username"].ToString().Trim().ToLowerInvariant();
@@ -86,7 +88,7 @@ public sealed partial class Sessions(string tokenPath)
             {
                 if (username.Length > 48) return await Denied();
                 member = await db.Accounts.SingleOrDefaultAsync(a => a.Name == username);
-                if (member == null)
+                if (member == null || member.SsoOnly)
                 {
                     // Keep the same expensive comparison on an unknown username.
                     hasher.VerifyHashedPassword(admin, admin.Hash, password);
@@ -97,6 +99,7 @@ public sealed partial class Sessions(string tokenPath)
             }
             else if (hasher.VerifyHashedPassword(admin, admin.Hash, password) == PasswordVerificationResult.Failed) return await Denied();
             await SignIn(context, null, member);
+            context.RequestServices.GetRequiredService<OperationLog>().Write(LogLevel.Debug, "Sign-in", "Password sign-in completed.", context.TraceIdentifier);
             return Results.Redirect("/");
         }
         finally { provision.Release(); }
@@ -114,6 +117,8 @@ public sealed partial class Sessions(string tokenPath)
     internal async Task SignIn(HttpContext context, string? provider, LocalAccount? account,
         string[] groupRevisions, DateTimeOffset validTo)
     {
+        if (account?.SsoOnly == true && (provider == null || provider != Provider || account.Subject == null))
+            throw new SafeError("This account requires single sign-on.");
         var id = Guid.NewGuid().ToString("N");
         foreach (var pair in active)
             if (pair.Value.Expires <= DateTimeOffset.UtcNow) active.TryRemove(pair.Key, out _);
@@ -136,6 +141,7 @@ public sealed partial class Sessions(string tokenPath)
         if (account != null)
         {
             identity.AddClaim(new("local", account.Id));
+            if (account.SsoOnly) identity.AddClaim(new("sso-only", "true"));
             identity.AddClaim(new("revision", account.Revision));
         }
         if (provider != null) identity.AddClaim(new("sso", provider));

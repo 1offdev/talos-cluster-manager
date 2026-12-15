@@ -15,11 +15,12 @@ public sealed partial class Sessions
         (Valid(principal) || session.AccountId == principal.FindFirstValue("local")) &&
         (session.Provider == null || session.Provider == Provider) && session.Expires > DateTimeOffset.UtcNow;
 
-    internal SessionInfo[] List(ClaimsPrincipal principal)
+    internal SessionInfo[] List(ClaimsPrincipal principal, bool allAccounts)
     {
         if (!Authenticated(principal)) return [];
         var current = principal.FindFirstValue("session");
-        return active.Where(pair => Visible(principal, pair.Value))
+        var account = principal.FindFirstValue("local");
+        return active.Where(pair => Visible(principal, pair.Value) && (allAccounts || pair.Value.AccountId == account))
             .Select(pair => new SessionInfo(pair.Value.Reference, pair.Value.Name, pair.Value.Method,
                 pair.Value.Expires, pair.Key == current))
             .OrderByDescending(s => s.Current).ThenByDescending(s => s.Expires).Take(100).ToArray();
@@ -49,7 +50,7 @@ public sealed partial class Sessions
             return Results.NotFound();
         await Audit.Write(db, http.User.Identity!.Name!, "Session", $"Requested sign-out for {target.Value.Name} · {reference:N}");
         active.TryRemove(target.Key, out _);
-        return Results.Redirect(Valid(http.User) ? "/security?ended=true" : "/my-security?ended=true");
+        return Results.Redirect(Valid(http.User) && form["scope"] == "all" ? "/sessions?ended=true" : "/my-security?ended=true");
     }
 
     internal async Task<IResult> ChangePassword(HttpContext http, Store db, IAntiforgery csrf,
@@ -59,7 +60,7 @@ public sealed partial class Sessions
         var form = await http.Request.ReadFormAsync();
         var current = form["current"].ToString();
         var replacement = form["replacement"].ToString();
-        var page = Valid(http.User) ? "/security" : "/my-security";
+        const string page = "/my-security";
         if (current.Length is < 14 or > 1024 || replacement.Length is < 14 or > 1024 ||
             string.IsNullOrWhiteSpace(replacement) || replacement != form["repeat"].ToString() || replacement == current)
             return Results.Redirect(page + "?change=invalid");
@@ -81,7 +82,7 @@ public sealed partial class Sessions
             else
             {
                 var account = await db.Current(http.User).SingleOrDefaultAsync();
-                if (account == null || memberHasher.VerifyHashedPassword(account, account.Hash, current) == PasswordVerificationResult.Failed)
+                if (account == null || account.SsoOnly || memberHasher.VerifyHashedPassword(account, account.Hash, current) == PasswordVerificationResult.Failed)
                     return await Denied();
                 account.Hash = memberHasher.HashPassword(account, replacement);
                 account.Revision = Guid.NewGuid().ToString("N");

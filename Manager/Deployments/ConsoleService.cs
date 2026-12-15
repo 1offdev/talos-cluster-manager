@@ -7,7 +7,8 @@ using System.Text.RegularExpressions;
 namespace Manager;
 
 public partial class ConsoleService(IDbContextFactory<Store> factory, AuthenticationStateProvider auth,
-    Sessions sessions, Vault vault, IVmware vm, Dispatcher dispatcher, ClusterMonitor monitor, Scratch scratch, ITalos talos, ObservationMonitor observations, ITools machineTools)
+    Sessions sessions, Vault vault, IVmware vm, Dispatcher dispatcher, ClusterMonitor monitor, Scratch scratch, ITalos talos, ObservationMonitor observations, ITools machineTools,
+    OperationLog? log = null)
 {
     private async Task<System.Security.Claims.ClaimsPrincipal> Principal()
     {
@@ -105,7 +106,29 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         return previous;
     }
 
-    public async Task<Inventory> Test(Connection c) => await vm.Discover(await Resolve(c), new(), CancellationToken.None);
+    public async Task<Inventory> Test(Connection c)
+    {
+        var connection = await Resolve(c);
+        return await CheckVCenter("Connection test", () => vm.Discover(connection, new(), CancellationToken.None));
+    }
+
+    private async Task<T> CheckVCenter<T>(string check, Func<Task<T>> run)
+    {
+        var reference = log?.Write(LogLevel.Debug, "vCenter", $"{check} started.");
+        try
+        {
+            var result = await run();
+            log?.Write(check == "Inventory discovery" ? LogLevel.Debug : LogLevel.Information,
+                "vCenter", $"{check} passed.", reference);
+            return result;
+        }
+        catch (Exception ex) when (log != null)
+        {
+            var advice = VCenterTls.Advice(ex);
+            log.Write(LogLevel.Warning, "vCenter", $"{check} failed. {advice}", reference);
+            throw new SafeError($"{(ex is SafeError ? ex.Message : advice)} Reference {reference}.");
+        }
+    }
 
     public async Task Save(Connection c)
     {
@@ -142,7 +165,8 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
     public async Task<Inventory> Discover(Placement p)
     {
         await using var db = await Authorized();
-        return await vm.Discover(vault.Read(await db.Admins.SingleAsync(), selectedEndpoint), p, CancellationToken.None);
+        var connection = vault.Read(await db.Admins.SingleAsync(), selectedEndpoint);
+        return await CheckVCenter("Inventory discovery", () => vm.Discover(connection, p, CancellationToken.None));
     }
 
     public async Task<Plan> Preflight(Plan plan)
@@ -168,10 +192,13 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
             throw new SafeError("Check CPU, memory and disk limits.");
         if (await db.Jobs.AnyAsync(j => j.Name == plan.Name || j.Vip == plan.Vip)) throw Duplicate();
         var c = vault.Read(await db.Admins.SingleAsync(), selectedEndpoint);
-        var folder = await vm.Folder(c, plan.Placement, plan.Folder?.Name ?? plan.Name, CancellationToken.None);
-        plan = plan with { Folder = folder, VCenter = c.Url };
-        await vm.Preflight(c, plan.Target(), Topology.Nodes(plan), CancellationToken.None);
-        return plan;
+        return await CheckVCenter("Placement preflight", async () =>
+        {
+            var folder = await vm.Folder(c, plan.Placement, plan.Folder?.Name ?? plan.Name, CancellationToken.None);
+            var target = plan with { Folder = folder, VCenter = c.Url };
+            await vm.Preflight(c, target.Target(), Topology.Nodes(target), CancellationToken.None);
+            return target;
+        });
     }
 
     static SafeError Duplicate() => new("Name or VIP already reserved. Open the existing deployment.");

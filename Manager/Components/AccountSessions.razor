@@ -1,0 +1,12 @@
+@page "/sessions"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator")]
+
+<PageTitle>Active sessions · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack">
+    <div class="user-heading">
+        <a href="/users" data-enhance-nav="false">Users</a>
+        <h1>Active sessions</h1>
+    </div>
+    <SessionSettings AllAccounts="true" />
+</main>

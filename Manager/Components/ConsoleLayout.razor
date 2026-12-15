@@ -7,7 +7,7 @@
     <Brand />
     <div class="utilities">
         <Appearance />
-        <span class="identity"><Icon Name="user-circle" /><span>@Context.User.Identity?.Name</span></span>
+        <a class="identity" href="/my-security" title="My security" data-enhance-nav="false"><Icon Name="user-circle" /><span>@Context.User.Identity?.Name</span></a>
         <form method="post" action="/logout">
             <AntiforgeryToken />
             <button type="submit" aria-label="Sign out" title="Sign out"><Icon Name="arrow-right-start-on-rectangle" /><span>Sign out</span></button>
@@ -17,7 +17,7 @@
 <div class="console">
     @if (!Admin || Path != "/")
     {
-        <ConsoleNav Current="@Path" Administrator="@Admin" Unavailable="@(!hasConnection)" />
+        <ConsoleNav Current="@(Path == "/sessions" ? "/users" : Path)" Administrator="@Admin" Unavailable="@(!hasConnection)" />
     }
     @Body
 </div>

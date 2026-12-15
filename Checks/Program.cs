@@ -37,6 +37,7 @@ try
     await ImageChecks.Run(root);
     await TalosChecks.Run();
     await ToolChecks.Run();
+    OperationLogChecks.Run(root);
     await OperationsChecks.Run(root);
     await BackupChecks.Run(root);
     await TlsChecks.Run();

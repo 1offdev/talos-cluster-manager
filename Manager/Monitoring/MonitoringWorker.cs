@@ -6,24 +6,40 @@ namespace Manager;
 // Run independently from circuits. Only complete clusters are sampled.
 // Observations shared with the dashboard are deduplicated by sample timestamp.
 public sealed class MonitoringWorker(IDbContextFactory<Store> factory, ObservationMonitor monitor, Vault vault,
-    ILogger<MonitoringWorker> logger) : BackgroundService
+    ILogger<MonitoringWorker> logger, OperationLog? log = null) : BackgroundService
 {
+    // Keep one failure state per active cluster. Unchanged outages should not flood the log.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> failures = new();
+
+    private void Problem(string message)
+    {
+        if (log == null) logger.LogWarning("{Warning}", message);
+        else log.Write(LogLevel.Warning, "Monitoring", message);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var client = AlertWebhook.CreateClient();
-        await Task.WhenAll(Repeat(Scan, 30, stoppingToken),
-            Repeat(ct => AlertWebhook.Dispatch(factory, vault, client, ct), 15, stoppingToken));
+        await Task.WhenAll(Repeat("Cluster scan", Scan, 30, stoppingToken),
+            Repeat("Notification queue", ct => AlertWebhook.Dispatch(factory, vault, client, ct, log), 15, stoppingToken));
     }
 
-    private async Task Repeat(Func<CancellationToken, Task> action, int seconds, CancellationToken ct)
+    private async Task Repeat(string name, Func<CancellationToken, Task> action, int seconds, CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds));
+        var unavailable = false;
         do
         {
-            try { await action(ct); }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            try
             {
-                logger.LogWarning("Monitoring cycle failed. Check SQLite access and monitoring settings. The next cycle will retry.");
+                await action(ct);
+                if (unavailable) log?.Write(LogLevel.Information, "Monitoring", $"{name} recovered.");
+                unavailable = false;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                if (!unavailable) Problem($"{name} failed. Retrying next cycle. {OperationLog.Reason(ex)}");
+                unavailable = true;
             }
         } while (await timer.WaitForNextTickAsync(ct));
     }
@@ -34,9 +50,12 @@ public sealed class MonitoringWorker(IDbContextFactory<Store> factory, Observati
         await Alerts.Clean(db, ct);
         var ids = await db.Jobs.Where(j => j.Status == "Complete").Select(j => j.Id).ToArrayAsync(ct);
         monitor.ForgetInactiveIntegrations(ids);
+        foreach (var inactive in failures.Keys.Except(ids)) failures.TryRemove(inactive, out _);
+        log?.Write(LogLevel.Debug, "Monitoring", $"Scanning {ids.Length} completed deployments.");
         await Parallel.ForEachAsync(ids, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = 2 },
             async (id, token) =>
             {
+                string? clusterFailure = null, integrationFailure = null;
                 try
                 {
                     ClusterObservation? sample = null;
@@ -46,17 +65,22 @@ public sealed class MonitoringWorker(IDbContextFactory<Store> factory, Observati
                     async Task CollectCluster()
                     {
                         try { sample = await monitor.Read(id, timeout.Token); }
-                        catch (Exception) when (!token.IsCancellationRequested) { /* Feed the missing-sample rule. */ }
+                        catch (Exception ex) when (!token.IsCancellationRequested)
+                        {
+                            clusterFailure = $"Cluster sample unavailable. Check API connectivity and credentials. {OperationLog.Reason(ex)}";
+                        }
                     }
                     async Task CollectIntegrations()
                     {
                         try { integrationIssue = await monitor.ScanIntegrations(id, timeout.Token); }
-                        catch (Exception) when (!token.IsCancellationRequested)
+                        catch (Exception ex) when (!token.IsCancellationRequested)
                         {
-                            logger.LogWarning("Integration health unavailable for deployment {Deployment}. Check database access and tools.", id);
+                            integrationFailure = $"Integration health unavailable. Check database access and tools. {OperationLog.Reason(ex)}";
                         }
                     }
                     await Task.WhenAll(CollectCluster(), CollectIntegrations());
+                    if (sample != null)
+                        log?.Write(LogLevel.Debug, "Monitoring", $"Job {id} · Available sources. Kubernetes {sample.Readiness != null}, vCenter {sample.Hosts != null}, Talos {sample.Services != null}.");
                     await using var current = await factory.CreateDbContextAsync(token);
                     await Alerts.EvaluateJob(current, id, sample, token, integrationIssue);
                     if (sample?.Hosts?.Machines is { Length: > 0 } machines)
@@ -68,9 +92,20 @@ public sealed class MonitoringWorker(IDbContextFactory<Store> factory, Observati
                             await ConsoleService.RecordNodes(current, job, machines.Select(m => m.Identity!).ToArray(), token);
                     }
                 }
-                catch (Exception) when (!token.IsCancellationRequested)
+                catch (Exception ex) when (!token.IsCancellationRequested)
                 {
-                    logger.LogWarning("Could not reconcile monitoring state for deployment {Deployment}. Check inventory and database access.", id);
+                    clusterFailure = $"Could not reconcile monitoring state. Check inventory and database access. {OperationLog.Reason(ex)}";
+                }
+                var problem = clusterFailure ?? integrationFailure;
+                if (problem == null)
+                {
+                    if (failures.TryRemove(id, out _))
+                        log?.Write(LogLevel.Information, "Monitoring", $"Job {id} · Monitoring recovered.");
+                }
+                else if (!failures.TryGetValue(id, out var previous) || previous != problem)
+                {
+                    failures[id] = problem;
+                    Problem($"Job {id} · {problem}");
                 }
             });
     }
@@ -93,7 +128,7 @@ internal static partial class AlertWebhook
 
     // One sender per manager. Retry transient failures with the same idempotency key.
     // Membership and content of an alert are confined to fixed labels and the cluster name.
-    internal static async Task Dispatch(IDbContextFactory<Store> factory, Vault vault, HttpClient client, CancellationToken ct)
+    internal static async Task Dispatch(IDbContextFactory<Store> factory, Vault vault, HttpClient client, CancellationToken ct, OperationLog? log = null)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         for (int i = 0; i < 8; i++)
@@ -112,6 +147,7 @@ internal static partial class AlertWebhook
                 """).SingleOrDefaultAsync(ct);
             if (item == null) return;
             var state = "Pending";
+            string detail;
             try
             {
                 if (item.Event == "activity" && (ActivityNotifications.Description(item.Code) == null ||
@@ -121,13 +157,21 @@ internal static partial class AlertWebhook
                 var key = $"talos-{item.Id}-{item.Opened}";
                 var at = DateTimeOffset.FromUnixTimeSeconds(item.Event == "resolved" ? item.Resolved!.Value : item.Opened);
                 var status = await Send(client, destination, new(key, item.Name, item.Code, item.Event, at), item.Format, ct);
+                detail = $"HTTP {(int)status}. {Advice(status)}";
                 if ((int)status is >= 200 and < 300) state = "Delivered";
                 else if ((int)status < 500 && status is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout))
                     state = "Failed";
             }
-            catch (Exception) when (!ct.IsCancellationRequested) { /* Request exceptions can contain secret URLs. */ }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Request exceptions may contain secret URLs. Use only transport categories.
+                detail = OperationLog.Reason(ex);
+            }
             if (state == "Pending" && item.Attempts >= 2) state = "Failed";
             var next = now + 30 * (1 << item.Attempts);
+            var outcome = state == "Pending" ? "retry scheduled" : state == "Delivered" ? "accepted" : "failed";
+            log?.Write(state == "Delivered" ? LogLevel.Debug : LogLevel.Warning, "Notifications",
+                $"Job {item.JobId} · Webhook attempt {item.Attempts + 1} {outcome}. {detail}");
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE WebhookQueue SET Attempts=Attempts+1, State={state}, NextAttempt={next}
                 WHERE Id={item.Id} AND State='Pending'

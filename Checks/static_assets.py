@@ -156,6 +156,12 @@ def verify_browser(base, work, release=None):
         assert not failures, failures
         assert not any(e["level"] == "SEVERE" for e in browser.get_log("browser"))
         print("PASS Blazor WebSocket HTTP 101 and interactive validation")
+        browser.get(base + "/security")
+        wait.until(lambda d: d.find_element("id", "sso-test").is_enabled())
+        verify_assets(browser, base)
+        browser.get(base + "/logs")
+        wait.until(lambda d: "CLI checks passed" in d.find_element("css selector", "main").text)
+        print("PASS SSO script and live manager log")
 
 
 with tempfile.TemporaryDirectory() as temp:

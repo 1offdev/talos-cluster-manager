@@ -41,13 +41,13 @@
                 <section class="stack">
                     <div>
                         <h2>Membership</h2>
-                        <p>Choose one source. Select local users below or enter one signed group value. Clear the other source before saving.</p>
+                        <p>Choose one source. Select manager users below or enter one signed group value. Clear the other source before saving.</p>
                     </div>
                     <fieldset class="stack">
-                        <legend>Local users</legend>
+                        <legend>Manager users</legend>
                         @if (users.Length == 0)
                         {
-                            <p>No local members yet. <a href="/users" data-enhance-nav="false">Add a user</a> to assign membership.</p>
+                            <p>No manager users yet. <a href="/users?id=new" data-enhance-nav="false">Add a user</a> to assign membership.</p>
                         }
                         else
                         {
@@ -68,7 +68,7 @@
                                disabled="@(provider == null)" value="@(provider == null ? null : group?.Mapping)" />
                         @if (provider == null)
                         {
-                            <p>Configure single sign-on in <a href="/security" data-enhance-nav="false">Security</a> to map a provider group.</p>
+                            <p><a href="/security" data-enhance-nav="false">Set up single sign-on</a> for the manager, then return here to map a provider group.</p>
                         }
                         else
                         {
@@ -94,7 +94,7 @@
                 <div>
                     <label for="admin-password">Current administrator password</label>
                     <input id="admin-password" type="password" name="admin-password" autocomplete="current-password" required />
-                    <p>Local membership changes take effect immediately. After a group edit, mapped users must sign in through the provider again. A session with mapped access ends at token expiry or after one hour, whichever comes first.</p>
+                    <p>Direct membership changes take effect immediately. After a group edit, mapped users must sign in through the provider again. A session with mapped access ends at token expiry or after one hour, whichever comes first.</p>
                 </div>
                 <div class="actions">
                     <a href="/groups" data-enhance-nav="false">Cancel</a>
@@ -112,7 +112,7 @@
             {
                 <div class="row" @key="item.Id">
                     <a aria-current="@(item.Id == Id ? "true" : null)" href="@($"/groups?id={Uri.EscapeDataString(item.Id)}")" data-enhance-nav="false">@item.Name</a>
-                    <span>@(!item.Enabled ? "Disabled" : item.Mapping == null ? "Local members" : Bound(item) ? "SSO" : "Mapping inactive")</span>
+                    <span>@(!item.Enabled ? "Disabled" : item.Mapping == null ? "Direct members" : Bound(item) ? "SSO" : "Mapping inactive")</span>
                 </div>
             }
         </aside>
@@ -150,7 +150,7 @@
         "expiry" => "Enter a future UTC expiration for each changed grant, or leave it blank for ongoing access.",
         "stale" => "The group or provider changed in another session. Review the latest settings before saving.",
         "mapping" => "Check the configured provider and enter an exact group value of up to 256 characters without leading or trailing spaces.",
-        "members" => "Select current local users or enter one provider group value. Use only one membership source.",
+        "members" => "Select current manager users or enter one provider group value. Use only one membership source.",
         "invalid" => "Check the group settings and select one membership source before saving.",
         "forbidden" => "Administrator access is required to edit groups.",
         _ => null

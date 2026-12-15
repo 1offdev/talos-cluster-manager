@@ -9,7 +9,7 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace Manager;
 
-internal record Provider(string Issuer, string Client, string Secret, string Subject, string Origin, string Revision)
+internal record Provider(string Issuer, string Client, string Secret, string Subject, string Origin, string Revision, string? Ca = null)
 {
     public override string ToString() => "OpenID Connect configuration (redacted)";
     public bool Matches(HttpRequest request) => Origin == request.Scheme + "://" + request.Host.Value;
@@ -17,7 +17,7 @@ internal record Provider(string Issuer, string Client, string Secret, string Sub
         issuer == Issuer && Subject.Length > 0 && subject == Subject && revision == Revision;
 }
 
-internal sealed class SingleSignOn(Sessions sessions, Vault vault)
+internal sealed class SingleSignOn(Sessions sessions, Vault vault, OperationLog log)
 {
     internal volatile Provider? Current;
     internal readonly SemaphoreSlim Gate = new(1);
@@ -31,7 +31,10 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault)
             Current = JsonSerializer.Deserialize<Provider>(vault.Open("oidc", data));
             sessions.Provider = Current?.Revision;
         }
-        catch (System.Security.Cryptography.CryptographicException) { /* Password fallback remains available. */ }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or JsonException)
+        {
+            log.Write(LogLevel.Error, "SSO", "Unable to read saved provider settings. Check protection keys or reconfigure SSO with a local administrator.");
+        }
     }
 
     internal static bool ValidOrigin(string origin) =>
@@ -39,29 +42,35 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault)
         (url.Scheme == "https" || url.Scheme == "http" && url.IsLoopback) &&
         url.GetLeftPart(UriPartial.Authority) == origin;
 
+    internal static string? UserLink(string? id) =>
+        id == "new" || Guid.TryParseExact(id, "N", out _) ? id : null;
+
     public async Task<IResult> Save(HttpContext context, Store db, IAntiforgery csrf, IPasswordHasher<Admin> hasher,
         IOptionsMonitorCache<OpenIdConnectOptions> cache)
     {
         if (!sessions.Valid(context.User) || !await csrf.IsRequestValidAsync(context)) return Results.BadRequest();
         var form = await context.Request.ReadFormAsync();
+        var link = UserLink(form["link"].ToString());
+        IResult Return(string status) => Results.Redirect("/security?sso=" + status + (link == null ? "" : "&link=" + link));
         var admin = await db.Admins.SingleAsync();
         var pwd = form["admin-password"].ToString();
         if (pwd.Length is < 14 or > 1024 || hasher.VerifyHashedPassword(admin, admin.Hash, pwd) == PasswordVerificationResult.Failed)
-            return Results.Redirect("/security?sso=password");
+            return Return("password");
         Provider? provider = null;
         if (form["action"] != "disable")
         {
             var issuer = form["issuer"].ToString().Trim();
             var client = form["client"].ToString().Trim();
             var secret = form["secret"].ToString();
-            var subject = form["subject"].ToString().Trim();
+            var subject = form["subject"].ToString();
             var origin = form["origin"].ToString().Trim().TrimEnd('/');
             if (!ValidOrigin(origin) || origin != context.Request.Scheme + "://" + context.Request.Host.Value ||
-                !Uri.TryCreate(issuer, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.UserInfo != "" ||
-                uri.Query != "" || uri.Fragment != "" || issuer.Length > 1024 || string.IsNullOrWhiteSpace(secret) ||
-                client.Length is 0 or > 512 || subject.Length > 512 || secret.Length > 4096)
-                return Results.Redirect("/security?sso=invalid");
-            provider = new(issuer, client, secret, subject, origin, Guid.NewGuid().ToString("N"));
+                !SsoConnection.ValidIssuer(issuer) || string.IsNullOrWhiteSpace(secret) ||
+                client.Length is 0 or > 512 || subject.Length > 512 || subject != subject.Trim() || subject.Any(char.IsControl) || secret.Length > 4096)
+                return Return("invalid");
+            if (!SsoConnection.TryCa(form["ca"].ToString(), out var ca))
+                return Return("ca");
+            provider = new(issuer, client, secret, subject, origin, Guid.NewGuid().ToString("N"), ca);
         }
         await Gate.WaitAsync();
         try
@@ -71,7 +80,7 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault)
             else
             {
                 if (await db.Accounts.AnyAsync(a => a.Issuer == provider.Issuer && a.Subject == provider.Subject))
-                    return Results.Redirect("/security?sso=linked");
+                    return Return("linked");
                 var data = vault.Seal("oidc", JsonSerializer.Serialize(provider));
                 await db.Database.ExecuteSqlAsync($"INSERT OR REPLACE INTO Sso (Id,Protected) VALUES (1,{data})");
             }
@@ -80,28 +89,26 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault)
             sessions.Provider = provider?.Revision;
             Current = provider;
             cache.TryRemove("oidc");
+            log.Write(LogLevel.Information, "SSO", provider == null ? "Provider disabled." : "Provider settings saved.", context.TraceIdentifier);
         }
         finally { Gate.Release(); }
-        return Results.Redirect("/security?sso=saved");
+        return Return("saved");
     }
 }
 
 internal static class SsoEndpoints
 {
-    private sealed class HttpsTransport() : DelegatingHandler(new HttpClientHandler { AllowAutoRedirect = false })
+    private static void Failure(HttpContext context, OperationLog log, string advice)
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            if (request.RequestUri?.Scheme != "https") throw new SafeError("The identity provider requires HTTPS.");
-            return base.SendAsync(request, ct);
-        }
+        var reference = log.Write(LogLevel.Error, "SSO", advice, context.TraceIdentifier);
+        context.Response.Redirect("/login?error=sso&ref=" + reference);
     }
 
     public static void AddManagerSso(this IServiceCollection services)
     {
         services.AddSingleton<SingleSignOn>();
         services.AddAuthentication().AddOpenIdConnect("oidc", _ => { });
-        services.AddOptions<OpenIdConnectOptions>("oidc").Configure<SingleSignOn, Sessions>((o, config, sessions) =>
+        services.AddOptions<OpenIdConnectOptions>("oidc").Configure<SingleSignOn, Sessions, OperationLog>((o, config, sessions, log) =>
         {
             var provider = config.Current;
             o.ClientId = provider?.Client ?? "disabled";
@@ -119,8 +126,8 @@ internal static class SsoEndpoints
             o.Scope.Add("openid");
             o.SaveTokens = false;
             o.DisableTelemetry = true;
-            o.BackchannelHttpHandler = new HttpsTransport();
-            o.BackchannelTimeout = TimeSpan.FromSeconds(15);
+            o.BackchannelHttpHandler = new SsoConnection(provider?.Ca);
+            o.BackchannelTimeout = SsoConnection.Timeout;
             o.TokenValidationParameters.ValidateIssuer = true;
             o.TokenValidationParameters.ValidateAudience = true;
             o.TokenValidationParameters.ValidAudience = o.ClientId;
@@ -140,12 +147,14 @@ internal static class SsoEndpoints
                 {
                     if (!Active(ctx.Request, ctx.Properties) || !ctx.ProtocolMessage.IssuerAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                         throw new SafeError("Provider changed or invalid.");
+                    log.Write(LogLevel.Debug, "SSO", "Discovery complete. Preparing provider redirect.", ctx.HttpContext.TraceIdentifier);
                     return Task.CompletedTask;
                 },
                 OnAuthorizationCodeReceived = ctx =>
                 {
                     if (!Active(ctx.Request, ctx.Properties))
                         ctx.Fail("Invalid sign-in request.");
+                    else log.Write(LogLevel.Debug, "SSO", "Callback received. Starting authorization code exchange.", ctx.HttpContext.TraceIdentifier);
                     return Task.CompletedTask;
                 },
                 OnTokenValidated = ctx =>
@@ -178,7 +187,7 @@ internal static class SsoEndpoints
                             if (member == null)
                             {
                                 await Audit.Write(db, "anonymous:login", "Session", "Denied unmapped OpenID Connect sign-in");
-                                ctx.Response.Redirect("/login?error=sso");
+                                Failure(ctx.HttpContext, log, "No enabled account matched the verified issuer and subject. Check the administrator subject or member link.");
                                 return;
                             }
                         }
@@ -188,22 +197,23 @@ internal static class SsoEndpoints
                             var revisions = await AccessGroups.Match(db, provider.Revision, token.Claims);
                             if (revisions.Length > 0 && token.ValidTo <= DateTime.UtcNow)
                             {
-                                ctx.Response.Redirect("/login?error=sso");
+                                Failure(ctx.HttpContext, log, "Mapped group token expired. Check clock synchronization and token lifetime.");
                                 return;
                             }
                             await sessions.SignIn(ctx.HttpContext, provider.Revision, member, revisions, token.ValidTo);
                         }
                         else await sessions.SignIn(ctx.HttpContext, provider.Revision, member);
+                        log.Write(LogLevel.Information, "SSO", "Sign-in completed.", ctx.HttpContext.TraceIdentifier);
                         // Complete cross-site navigation before using the Strict session cookie.
                         ctx.Response.ContentType = "text/html; charset=utf-8";
                         await ctx.Response.WriteAsync("""<!doctype html><meta http-equiv="refresh" content="0;url=/"><a href="/">Continue to dashboard</a>""");
                     }
-                    else ctx.Response.Redirect("/login?error=sso");
+                    else Failure(ctx.HttpContext, log, "Provider settings changed or identity missing. Restart sign-in and check the public origin.");
                 },
                 OnRemoteFailure = ctx =>
                 {
                     ctx.HandleResponse();
-                    ctx.Response.Redirect("/login?error=sso");
+                    Failure(ctx.HttpContext, log, "Callback failed. " + SsoConnection.Explain(ctx.Failure, callback: true));
                     return Task.CompletedTask;
                 }
             };
@@ -216,18 +226,25 @@ internal static class SsoEndpoints
     {
         app.MapPost("/security/sso", app.Services.GetRequiredService<SingleSignOn>().Save)
             .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("signin");
-        app.MapPost("/sso", async (HttpContext ctx, SingleSignOn config, IAntiforgery csrf) =>
+        app.MapPost("/security/sso/test", SsoConnection.Test)
+            .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
+        app.MapPost("/sso", async (HttpContext ctx, SingleSignOn config, IAntiforgery csrf, OperationLog log) =>
         {
             if (config.Current is not { } provider || !provider.Matches(ctx.Request) || !await csrf.IsRequestValidAsync(ctx))
             {
+                log.Write(LogLevel.Warning, "SSO", "Sign-in request rejected. Reload the sign-in page and check the public origin and proxy headers.", ctx.TraceIdentifier);
                 ctx.Response.StatusCode = 400;
                 return;
             }
             try
             {
+                log.Write(LogLevel.Debug, "SSO", "Starting OpenID Connect challenge.", ctx.TraceIdentifier);
                 await ctx.ChallengeAsync("oidc", new AuthenticationProperties { Items = { ["revision"] = provider.Revision }, RedirectUri = "/" });
             }
-            catch (Exception) when (!ctx.Response.HasStarted) { ctx.Response.Redirect("/login?error=sso"); }
+            catch (Exception ex) when (!ctx.Response.HasStarted)
+            {
+                Failure(ctx, log, "Challenge failed. " + SsoConnection.Explain(ex));
+            }
         }).RequireRateLimiting("signin");
     }
 }

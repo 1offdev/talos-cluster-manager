@@ -1,7 +1,7 @@
-<div class="command-block">
+<div class="command-block" data-value="@ValueOnly.ToString().ToLowerInvariant()">
     <div class="command-bar">
         <strong>@Label</strong>
-        <button type="button" aria-label="Copy @Label command">
+        <button type="button" aria-label="@($"Copy {Label}{(ValueOnly ? "" : " command")}")">
             <Icon Name="document-duplicate" /> Copy
         </button>
     </div>
@@ -13,6 +13,7 @@
 @code {
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter, EditorRequired] public string Command { get; set; } = "";
+    [Parameter] public bool ValueOnly { get; set; }
     [Parameter] public string? Hint { get; set; }
     internal const string Nodes = "kubectl get nodes -o wide";
 }

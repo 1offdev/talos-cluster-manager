@@ -1,0 +1,102 @@
+@using Microsoft.EntityFrameworkCore
+@inject Store Db
+@inject SingleSignOn Sso
+
+<div class="row user-intro">
+    <div>
+        <h1>Users</h1>
+        <p>Manage user accounts and access to assigned clusters.</p>
+    </div>
+    <div class="actions">
+        <a class="button" href="/sessions" data-enhance-nav="false"><Icon Name="computer-desktop" /> <span>Active sessions</span></a>
+        <a class="button" href="/groups" data-enhance-nav="false"><Icon Name="user-group" /> <span>Groups</span></a>
+        <a class="button primary" href="/users?id=new" data-enhance-nav="false"><Icon Name="plus" /> <span>Add user</span></a>
+    </div>
+</div>
+@if (total == 0)
+{
+    <div class="users-empty">
+        <h2>No users yet</h2>
+        <p>Add a user to grant access to specific clusters. Only the administrator can create clusters, recover the manager and manage accounts.</p>
+    </div>
+}
+else
+{
+    <div class="row">
+        <form method="get" action="/users" class="user-search" role="search" data-enhance="false">
+            <input aria-label="Search by username" type="search" name="q" value="@Query" placeholder="Search by username" maxlength="48" />
+            <div class="select">
+                <select name="state" aria-label="Account status">
+                    <option value="">All statuses</option>
+                    <option value="enabled" selected="@(State == "enabled")">Enabled</option>
+                    <option value="disabled" selected="@(State == "disabled")">Disabled</option>
+                </select>
+                <Icon Name="chevron-down" />
+            </div>
+            <button type="submit"><Icon Name="magnifying-glass" /> <span>Search</span></button>
+            @if (Filtered)
+            {
+                <a href="/users" data-enhance-nav="false">Clear filters</a>
+            }
+        </form>
+        <p role="status">@(Filtered ? $"{rows.Length} of " : "")@total @(total == 1 ? "user" : "users")</p>
+    </div>
+    @if (rows.Length == 0)
+    {
+        <p>No users match these filters.</p>
+    }
+    else
+    {
+        <table class="user-list" aria-label="User accounts">
+            <thead>
+                <tr><th>Username</th><th>Status</th><th>Sign-in</th><th>Local groups</th><th><span class="sr-only">Actions</span></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var user in rows)
+                {
+                    var url = $"/users?id={user.Id}";
+                    <tr>
+                        <td><a href="@url" data-enhance-nav="false">@user.Name</a></td>
+                        <td><span class="user-state @(user.Enabled ? "enabled" : "")">@(user.Enabled ? "Enabled" : "Disabled")</span></td>
+                        <td data-label="Sign-in">@user.SignIn</td>
+                        <td data-label="Local groups">@(groups.Contains(user.Id) ? string.Join(", ", groups[user.Id]) : "None")</td>
+                        <td><a href="@url" data-enhance-nav="false" aria-label="Edit @user.Name">Edit</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+@code {
+    [Parameter] public string? Query { get; set; }
+    [Parameter] public string? State { get; set; }
+    private bool Filtered => !string.IsNullOrWhiteSpace(Query) || State is "enabled" or "disabled";
+    private record Row(string Id, string Name, bool Enabled, string SignIn);
+    private Row[] rows = [];
+    private ILookup<string, string> groups = default!;
+    private int total;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var accounts = Db.Accounts.AsNoTracking();
+        total = await accounts.CountAsync();
+        if (!string.IsNullOrWhiteSpace(Query))
+        {
+            var term = Query.Trim().ToLowerInvariant();
+            accounts = accounts.Where(a => a.Name.Contains(term));
+        }
+        if (State is "enabled" or "disabled")
+            accounts = accounts.Where(a => a.Enabled == (State == "enabled"));
+
+        var issuer = Sso.Current?.Issuer;
+        rows = await accounts.OrderBy(a => a.Name).Select(a => new Row(a.Id, a.Name, a.Enabled,
+            a.Hash == "" ? (issuer != null && a.Issuer == issuer ? "SSO only" : "SSO only (inactive)") :
+            a.Subject == null ? "Local" : issuer != null && a.Issuer == issuer ? "Local + SSO" : "Local (SSO inactive)")).ToArrayAsync();
+        groups = (await (from member in Db.GroupMembers
+                         join team in Db.AccessGroups on member.GroupId equals team.Id
+                         where accounts.Any(a => a.Id == member.AccountId)
+                         orderby team.Name
+                         select new { member.AccountId, team.Name }).ToListAsync())
+            .ToLookup(m => m.AccountId, m => m.Name);
+    }
+}

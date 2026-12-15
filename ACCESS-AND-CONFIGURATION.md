@@ -2,11 +2,18 @@
 
 ## Accounts
 
-Use **Users** under the original administrator account to create or disable members and change per-cluster permissions. Confirm changes with the administrator password. Any permission includes viewing the cluster and activity. Log access also grants monitoring. New clusters start with no member grants.
+Sign in as the original administrator and open **Users**. Search by username or filter by account status. The directory shows local group memberships. Provider group mappings apply at sign-in. Select **Add user** to create a member or **Edit** to disable an account or change its cluster permissions. Confirm changes with the administrator password. Any permission includes viewing the cluster and activity. Log access also grants monitoring. New clusters start with no member grants.
 
 For temporary access, expand the cluster in **Users** or **Groups**, select permissions and set **Access expires (UTC)** to a future UTC date and time. The deadline covers all permissions in that grant. Blank means no deadline, including for grants carried over from an earlier release. At expiration the manager stops honoring that grant immediately. If no other grant provides access to the cluster, it disappears on the next dashboard refresh. Streaming logs recheck authorization before delivery. Other clusters remain available. To renew access, enter a new future time. To remove the grant, clear every permission including View and save.
 
-A member can sign in with a local password or register a [passkey](PASSKEYS.md) under **My security**. To link OpenID Connect, configure the provider in **Security** and enter the exact, case-sensitive subject claim under **Users**. Verify the issuer and subject with the provider before linking. A link keeps local sign-in available. Each account can sign out its other sessions from its own security page.
+Only an administrator can add a user. A valid provider login or group claim alone never creates an account or grants access.
+
+1. Configure the provider in **Administration → Single sign-on**. Keep the local administrator password available for recovery.
+2. In **Users → Add user**, choose a manager username for permissions and audit records. Manager usernames ignore case.
+3. For SSO, verify the issuer and copy the exact signed `sub` for this client. [OpenID Connect subjects](https://openid.net/specs/openid-connect-core-1_0.html#IDToken) are case-sensitive. Email and display name cannot substitute for the subject.
+4. Choose **SSO only** to leave authentication entirely with the provider. Converting a member removes their local password and passkeys and ends existing sessions. If the provider is unavailable, they cannot sign in. To restore local access, clear **SSO only** and set a new password.
+
+Members with local sign-in can register a [passkey](PASSKEYS.md) under **My security** and optionally use a linked SSO identity.
 
 Saving an account signs the member out everywhere. Disabling the account or resetting its password also removes its passkeys. Administrators can explicitly remove all of a member's passkeys without changing the password. The audit log records grant changes and expiration times in UTC. Already queued jobs continue. A downloaded kubeconfig or talosconfig grants administrative access outside this application. Disabling an account cannot retrieve or invalidate those copies. Keep grants narrow and protect backups of the manager database, which include account names, password hashes, OIDC identity mappings and assignments.
 
@@ -21,7 +28,7 @@ An administrator can open **Users → Groups** to assign shared permissions. The
 
 ### Provider groups
 
-First configure **Security** and link each eligible local user to the correct issuer and subject in **Users**. Configure the provider to issue group values in the signed ID token. Only a fresh provider sign-in can establish mapped membership. Password or passkey login still honors direct grants and local groups. A session with mapped membership expires after one hour or at ID token expiry, whichever comes first. An individual grant can expire earlier.
+First configure **Single sign-on** and link each eligible member to the correct issuer and subject in **Users**. Configure the provider to issue group values in the signed ID token. Only a fresh provider sign-in can establish mapped membership. Password or passkey login still honors direct grants and local groups. A session with mapped membership expires after one hour or at ID token expiry, whichever comes first. An individual grant can expire earlier.
 
 Editing a group invalidates earlier provider matches for that group. Members need to sign in through the provider again. Updating the provider leaves prior mappings inactive until an administrator verifies and saves each group against the new provider. Saving a group with single sign-on off clears its mapping.
 
@@ -56,7 +63,7 @@ Run the standard Checks project for service and CLI coverage. For rendered check
 
 ## Local passwords and sessions
 
-Open **Security** as the administrator or **My security** as a member. **Active sessions** shows the sign-in method, UTC expiration and a short reference for matching a sign-in to the [audit log](AUDIT.md). Reload to refresh. Members see their own sessions. The administrator sees sessions across accounts. Use **End session** to revoke one browser or **Sign out other sessions** to revoke all other sessions on your own account. Use the header to sign out the current browser.
+Open **My security** to review your own sessions. **Active sessions** shows the sign-in method, UTC expiration and a short reference for matching a sign-in to the [audit log](AUDIT.md). Reload to refresh. Administrators can review all accounts under **Users → Active sessions**. Use **End session** to revoke one browser or **Sign out other sessions** to revoke all other sessions on your own account. Use the header to sign out the current browser.
 
 **Change local password** requires your current local password even after a passkey or OpenID Connect login. Use 14–1,024 characters and confirm the new value. This signs your account out everywhere. Existing passkeys and linked identities remain available. An administrative password reset for a member also removes that member’s passkeys. Update protected recovery records when rotating the administrator password. Restoring an older database restores the older password hash.
 

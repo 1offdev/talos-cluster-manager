@@ -1,0 +1,244 @@
+@using Microsoft.EntityFrameworkCore
+@inject OperationLog Log
+@inject Sessions Sessions
+@inject IDbContextFactory<Store> Factory
+@implements IDisposable
+
+<div class="row log-title">
+    <div>
+        <h1>Logs</h1>
+        <p>Manager diagnostics and service failures. For account activity, open the <a href="/audit" data-enhance-nav="false">audit log</a>.</p>
+    </div>
+    @if (authorized)
+    {
+        <div class="actions">
+            <button type="button" aria-expanded="@showSettings.ToString().ToLowerInvariant()" aria-controls="log-settings" @onclick="ToggleSettings"><Icon Name="cog6-tooth" /><span>Log settings</span></button>
+            <a class="button" href="/logs/support" data-enhance-nav="false" download><Icon Name="arrow-down-tray" /><span>Support bundle</span></a>
+        </div>
+    }
+</div>
+@if (!authorized)
+{
+    <p role="alert">Sign in again as an administrator to view logs.</p>
+}
+else
+{
+    <section id="log-settings" hidden="@(!showSettings)" aria-label="Log settings">
+        @if (showSettings)
+        {
+            <div class="well stack">
+                <div class="log-fields">
+                    <label>Minimum level
+                        <select @bind="minimum">
+                            <option value="Information">Information</option>
+                            <option value="Warning">Warning</option>
+                            <option value="Error">Error</option>
+                        </select>
+                    </label>
+                    <label>Maximum file size
+                        <select @bind="size">
+                            @foreach (var n in new[] { 1, 2, 5, 10, 20 }) { <option value="@n">@n MiB</option> }
+                        </select>
+                    </label>
+                    <label>Files to keep
+                        <select @bind="files">
+                            @for (var i = 1; i <= 10; i++) { <option value="@i">@i</option> }
+                        </select>
+                    </label>
+                </div>
+                <p>Up to @(files * size) MiB on the data volume, including the current file. The oldest file is replaced first. Docker retention is separate.</p>
+                @if (minimum == LogLevel.Error)
+                {
+                    <p class="warning">Errors only skips warning references, including denied passwords and paused operations.</p>
+                }
+                @if (Shrinking)
+                {
+                    <label><input type="checkbox" @bind="confirmed" /> Remove files that exceed the new limits immediately, including the current file if oversized.</label>
+                }
+                <label><input type="checkbox" @bind="debug" /> Enable debug logging for 15 minutes from save</label>
+                <p>Debug includes additional operation steps. It ends automatically on timeout or restart. Sensitive values stay excluded.</p>
+                <div class="actions">
+                    <button type="button" @onclick="ToggleSettings">Cancel</button>
+                    <button type="button" class="primary" disabled="@(saving || Shrinking && !confirmed)" @onclick="Save">Save settings</button>
+                </div>
+            </div>
+        }
+    </section>
+    @if (notice != null) { <p role="status">@notice</p> }
+    @if (Log.DiskError) { <p class="warning" role="alert">Log files unavailable. Check disk space and permissions on the data volume. Console and live events remain available.</p> }
+    <section class="stack log-view" aria-label="Manager events">
+        <div class="row">
+            <div class="log-filters">
+                <input type="search" aria-label="Search messages or references" placeholder="Search messages or references" maxlength="128" @bind="query" @bind:event="oninput" />
+                <div class="select">
+                    <select aria-label="Filter by severity" @bind="severity">
+                        <option value="">All levels</option>
+                        <option value="issues">Warnings and errors</option>
+                        <option value="errors">Errors</option>
+                        <option value="Information">Information</option>
+                        <option value="Debug">Debug</option>
+                    </select>
+                    <Icon Name="chevron-down" />
+                </div>
+                <div class="select">
+                    <select aria-label="Filter by source" @bind="area">
+                        <option value="">All sources</option>
+                        @foreach (var name in entries.Select(e => e.Area).Append(area).Where(a => a.Length > 0).Distinct().Order())
+                        {
+                            <option value="@name">@name</option>
+                        }
+                    </select>
+                    <Icon Name="chevron-down" />
+                </div>
+                @if (query != "" || area != "" || severity != "")
+                {
+                    <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+                }
+            </div>
+            <div class="actions">
+                <span class="user-state @(paused ? "" : "enabled")" role="status">@(paused ? "Paused" : "Live")</span>
+                <button type="button" @onclick="TogglePause">@(paused ? "Resume" : "Pause")</button>
+            </div>
+        </div>
+        <div class="row">
+            <p>@(Log.DebugUntil is { } until ? $"Debug until {until:HH:mm:ss} UTC" : $"Recording {Log.Policy.Minimum} and above") · @Log.Policy.Files × @Log.Policy.FileMiB MiB</p>
+            <p>Last sync @synced.ToString("HH:mm:ss") UTC</p>
+        </div>
+        @{ var filtered = entries.Where(Matches).ToArray(); }
+        @if (filtered.Length == 0)
+        {
+            <p class="well">@(entries.Length == 0 ? "Waiting for events at the current recording level." : "No recent events match these filters.")</p>
+        }
+        else
+        {
+            <div class="log-scroll" role="region" aria-label="Recent log entries" tabindex="0">
+                <table aria-label="Manager logs, newest first">
+                    <thead><tr><th>Time (UTC)</th><th>Level</th><th>Source</th><th>Message</th><th>Reference</th></tr></thead>
+                    <tbody>
+                        @foreach (var entry in filtered.Take(limit))
+                        {
+                            <tr>
+                                <td><time datetime="@entry.Utc.ToString("O")">@entry.Utc.ToString("MMM dd HH:mm:ss")</time></td>
+                                <td class="severity" data-level="@entry.Level">@entry.Level</td>
+                                <td>@entry.Area</td>
+                                <td>@entry.Message</td>
+                                <td><button class="text-link" title="Filter by this reference" @onclick="() => Filter(entry.Reference)"><code>@entry.Reference</code></button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (filtered.Length > limit)
+            {
+                <div><button @onclick="() => limit += 100">Show older entries (@(filtered.Length - limit) remaining)</button></div>
+            }
+        }
+        <p>The viewer and support bundle cover up to @OperationLog.Capacity recent events since startup. The bundle includes all levels recorded, regardless of filters, plus manager and tool versions. Review it before sharing.</p>
+    </section>
+}
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    [Parameter] public string? Reference { get; set; }
+    private readonly CancellationTokenSource closing = new();
+    private OperationEvent[] entries = [];
+    private bool authorized, paused, showSettings, debug, confirmed, saving;
+    private int size, files, limit = 100;
+    private LogLevel minimum;
+    private string query = "", area = "", severity = "";
+    private string? notice;
+    private DateTimeOffset synced;
+    private bool Shrinking => size < Log.Policy.FileMiB || files < Log.Policy.Files;
+
+    protected override async Task OnInitializedAsync()
+    {
+        query = OperationLog.IsReference(Reference) ? Reference! : "";
+        if (await CheckSession()) _ = Follow(closing.Token);
+    }
+
+    private async Task<bool> CheckSession()
+    {
+        authorized = Sessions.Valid((await Authentication).User);
+        if (!authorized) entries = [];
+        return authorized;
+    }
+
+    private async Task Follow(CancellationToken ct)
+    {
+        try
+        {
+            while (await CheckSession() && !ct.IsCancellationRequested)
+            {
+                var snapshot = Log.Snapshot();
+                if (!paused)
+                {
+                    entries = snapshot.Entries;
+                    synced = DateTimeOffset.UtcNow;
+                }
+                StateHasChanged();
+                try { await snapshot.Changed.WaitAsync(TimeSpan.FromSeconds(10), ct); }
+                catch (TimeoutException) { continue; }
+                await Task.Delay(400, ct);
+            }
+            if (!ct.IsCancellationRequested) StateHasChanged();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    private async Task TogglePause()
+    {
+        if (!await CheckSession()) return;
+        paused = !paused;
+        if (!paused)
+        {
+            entries = Log.Snapshot().Entries;
+            synced = DateTimeOffset.UtcNow;
+        }
+    }
+
+    private void Clear() { query = severity = area = ""; limit = 100; }
+    private void Filter(string id) { Clear(); query = id; }
+    private bool Matches(OperationEvent e) =>
+        (area == "" || area == e.Area) &&
+        (severity switch
+        {
+            "issues" => e.Level >= LogLevel.Warning,
+            "errors" => e.Level >= LogLevel.Error,
+            "" => true,
+            _ => severity == e.Level.ToString()
+        }) && (e.Reference.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase) ||
+               e.Message.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private void ToggleSettings()
+    {
+        showSettings = !showSettings;
+        (minimum, size, files) = Log.Policy;
+        debug = Log.DebugUntil.HasValue;
+        confirmed = false;
+        notice = null;
+    }
+
+    private async Task Save()
+    {
+        if (saving || !showSettings || Shrinking && !confirmed || !await CheckSession()) return;
+        var policy = new LogPolicy(minimum, size, files);
+        if (!policy.Valid) return;
+        saving = true;
+        try
+        {
+            await using var db = await Factory.CreateDbContextAsync();
+            await Audit.Write(db, "admin", "Access", $"Requested log settings · {minimum}, {files} × {size} MiB, debug {(debug ? "15 minutes" : "off")}");
+            if (!await CheckSession()) return;
+            Log.Configure(policy, debug);
+            showSettings = false;
+            notice = "Log settings saved.";
+        }
+        catch (Exception ex)
+        {
+            var id = Log.Write(LogLevel.Error, "Manager", "Could not apply log settings. " + OperationLog.Reason(ex));
+            notice = $"Check data volume permissions and applied limits. Reference {id}.";
+        }
+        finally { saving = false; }
+    }
+
+    public void Dispose() { closing.Cancel(); closing.Dispose(); }
+}

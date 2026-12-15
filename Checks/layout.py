@@ -134,7 +134,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     find('main[data-view="Clusters"] button.primary').click()
     find("#profile")
     inspect("create")
-    for route in ["audit", "users", "groups", "security", "backups", "updates"]:
+    for route in ["audit", "users", "groups", "security", "my-security", "backups", "updates"]:
         find(f'#navigation a[href="/{route}"]').click()
         find(f'#navigation a[aria-current="page"][href="/{route}"]')
         find("main h1")

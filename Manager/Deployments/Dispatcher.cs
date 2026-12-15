@@ -6,7 +6,7 @@ namespace Manager;
 // A process lock on the data directory guarantees a single executor.
 // Write intent before issuing non-repeatable calls, including after a restart.
 public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store> factory, Vault vault, IVmware vm, ITalos talos,
-    ILogger<Dispatcher> logger) : BackgroundService
+    ILogger<Dispatcher> logger, OperationLog? log = null) : BackgroundService
 {
     readonly object gate = new();
     (int Id, CancellationTokenSource Source)? active;
@@ -34,15 +34,25 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var unavailable = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                if (await Next(stoppingToken)) continue;
+                var ran = await Next(stoppingToken);
+                if (unavailable) log?.Write(LogLevel.Information, "Deployments", "Deployment queue recovered.");
+                unavailable = false;
+                if (ran) continue;
             }
             catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
-                logger.LogError("Worker could not persist status ({Type}). Retrying after delay.", e.GetType().Name);
+                if (!unavailable)
+                {
+                    const string warning = "Deployment queue unavailable. Check database access and disk space. Retrying.";
+                    if (log == null) logger.LogError(warning);
+                    else log.Write(LogLevel.Error, "Deployments", warning + " " + OperationLog.Reason(e));
+                    unavailable = true;
+                }
             }
             await Task.Delay(2000, stoppingToken);
         }
@@ -69,6 +79,7 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             job.Status = "Cancelled";
             job.Record("Cancelled. Retain listed VMs and check vCenter for pending tasks." + Recovery(job));
             await db.SaveChangesAsync();
+            log?.Write(LogLevel.Information, "Deployments", $"Job {job.Id} cancelled. Check vCenter for pending tasks.");
             return true;
         }
 
@@ -76,6 +87,15 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
         var rollback = job.Status is "Rollback queued" or "Rolling back" or "Stopping rollback";
         var upgrade = rollback || job.Status is "Upgrade queued" or "Upgrading" or "Stopping upgrade";
         var teardown = job.Status is "Teardown queued" or "Destroying" or "Stopping teardown";
+        var operation = maintenance ? "Maintenance" : rollback ? "Rollback" : upgrade ? "Upgrade" : teardown ? "Teardown" : "Deployment";
+        var reference = log?.Write(LogLevel.Information, "Deployments", $"Job {job.Id} · {operation} worker started.");
+        // Journal entries include VM names, folder paths and addresses. Publish fixed phase names instead.
+        var phase = operation;
+        void Enter(string name)
+        {
+            phase = name;
+            log?.Write(LogLevel.Debug, "Deployments", $"Job {job.Id} · {name}.", reference);
+        }
         lock (gate) active = (job.Id, run);
         try
         {
@@ -88,16 +108,19 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             if (maintenance)
             {
                 await Maintain(db, job, run.Token);
+                log?.Write(LogLevel.Information, "Deployments", $"Job {job.Id} · {operation} completed.", reference);
                 return true;
             }
             if (upgrade)
             {
                 await Rollout(db, job, run.Token);
+                log?.Write(LogLevel.Information, "Deployments", $"Job {job.Id} · {operation} completed.", reference);
                 return true;
             }
             if (teardown)
             {
                 await Teardown(db, job, run.Token);
+                log?.Write(LogLevel.Information, "Deployments", $"Job {job.Id} · {operation} completed.", reference);
                 return true;
             }
             if (job.Status == "Running" && job.Plan.NewPool is { Creating: true })
@@ -107,12 +130,13 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
                 ? "Rechecking deployment after " + job.Step
                 : "Started reconciliation");
             await db.SaveChangesAsync(stop);
-            await Execute(db, job, run.Token);
+            await Execute(db, job, run.Token, Enter);
             job.Status = "Complete";
             job.Record("Passed · " + job.Step);
             job.Step = "Cluster ready";
             job.Record(job.Step);
             await db.SaveChangesAsync();
+            log?.Write(LogLevel.Information, "Deployments", $"Job {job.Id} · Cluster readiness verified.", reference);
         }
         catch (DbUpdateConcurrencyException) { /* Durable cancellation takes precedence. */ }
         catch (OperationCanceledException) when (run.IsCancellationRequested) { /* Recover from journal. */ }
@@ -121,6 +145,13 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             job.Status = maintenance ? "Maintenance paused" : rollback ? "Rollback paused" : upgrade ? "Upgrade paused" : teardown ? "Teardown paused" : "Paused";
             var reason = e is SafeError ? e.Message : "Step failed. Check tool installation, connectivity and remote task state before retrying.";
             job.Error = reason + (maintenance ? MaintenanceRecovery(job) : upgrade ? UpgradeRecovery(job) : teardown ? " Check the VM list and Recent Tasks before confirming teardown again." : Recovery(job));
+            if (log != null)
+            {
+                var advice = phase is "vCenter placement and inventory" or "VM import and configuration" or "VM power on"
+                    ? VCenterTls.Advice(e) : e is SafeError ? "Review the current step and recovery instructions before retrying." : OperationLog.Reason(e);
+                log.Write(LogLevel.Warning, "Deployments", $"Job {job.Id} paused during {phase}. {advice}", reference);
+                job.Error += $" Reference {reference}.";
+            }
             job.Record("Paused during " + job.Step + " · " + job.Error);
             await db.SaveChangesAsync();
         }
@@ -135,8 +166,9 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
         : job.BootstrapStarted && !job.BootstrapConfirmed
             ? " Inspect etcd on the first control plane. Retry checks membership without repeating bootstrap." : "";
 
-    async Task Execute(Store db, Job job, CancellationToken ct)
+    async Task Execute(Store db, Job job, CancellationToken ct, Action<string> enter)
     {
+        enter("vCenter placement and inventory");
         var connection = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
         var plan = job.Plan;
         Vmware.VerifyParent(plan.Placement);
@@ -197,6 +229,7 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
 
         await Checkpoint("Validating placement, permissions and capacity");
         await vm.Preflight(connection, plan, nodes, ct);
+        enter("Talos configuration generation");
         await Checkpoint("Generating and validating Talos configuration");
         var dir = Directory.CreateDirectory(Path.Combine(scratch.Root, "talos-job-" + Guid.NewGuid().ToString("N"))).FullName;
         try
@@ -223,6 +256,7 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             string? ova = null;
             if (nodes.Any(n => n.Id == null))
             {
+                enter("Image acquisition and verification");
                 await Checkpoint("Verifying VMware OVA");
                 ova = await talos.Image(ct, plan.TalosVersion);
                 if (job.Plan.Folder is { } target)
@@ -232,6 +266,7 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
                         throw new SafeError("VM folder changed since review. Verify its identity and contents before retrying.");
                 }
             }
+            enter("VM import and configuration");
             for (int i = 0; i < nodes.Length; i++)
             {
                 var node = nodes[i];
@@ -248,11 +283,13 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
                 nodes[i] = node = node with { DiskIdentity = disk };
             }
             await SeparateHosts(connection, job, plan, nodes, Checkpoint, ct);
+            enter("VM power on");
             foreach (var node in nodes)
             {
                 await Checkpoint("Checking power · " + node.Name);
                 await vm.PowerOn(connection, plan, node, ct);
             }
+            enter("DHCP discovery");
             for (int i = 0; i < nodes.Length; i++)
             {
                 var node = nodes[i];
@@ -264,8 +301,10 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             }
             var first = nodes[0].Ip!;
             job.Talosconfig = vault.Seal("talosconfig-" + job.Id, saved["talosconfig"]);
+            enter("Talos API authentication");
             await Checkpoint("Authenticating Talos API · " + first);
             await talos.WaitForApi(dir, first, ct);
+            enter("etcd bootstrap and reconciliation");
             if (!job.BootstrapStarted)
             {
                 job.BootstrapStarted = true;
@@ -275,6 +314,7 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             else if (!await talos.Bootstrapped(dir, first, ct))
                 throw new SafeError("Cannot confirm etcd membership. Verify quorum and the first node before retrying.");
             job.BootstrapConfirmed = true;
+            enter("Cluster readiness checks");
             await Checkpoint("Checking Talos, etcd, Kubernetes API and all expected nodes");
             await talos.Ready(dir, plan, nodes, ct);
             job.Kubeconfig = vault.Seal("kubeconfig-" + job.Id, await File.ReadAllTextAsync(Path.Combine(dir, "kubeconfig"), ct));

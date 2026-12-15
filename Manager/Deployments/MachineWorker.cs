@@ -73,19 +73,29 @@ public partial class ConsoleService
 }
 
 internal sealed class MachineWorker(IDbContextFactory<Store> factory, MachineConfig config, Vault vault,
-    ILogger<MachineWorker> logger) : BackgroundService
+    ILogger<MachineWorker> logger, OperationLog? log = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var unavailable = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                if (await Next(stoppingToken)) continue;
+                var ran = await Next(stoppingToken);
+                if (unavailable) log?.Write(LogLevel.Information, "Machines", "Machine configuration queue recovered.");
+                unavailable = false;
+                if (ran) continue;
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                logger.LogError("Machine configuration worker failed ({Type}).", ex.GetType().Name);
+                if (!unavailable)
+                {
+                    const string warning = "Machine configuration worker failed. Check database access.";
+                    if (log == null) logger.LogError(warning);
+                    else log.Write(LogLevel.Error, "Machines", warning + " " + OperationLog.Reason(ex));
+                    unavailable = true;
+                }
             }
             await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
         }
@@ -97,6 +107,7 @@ internal sealed class MachineWorker(IDbContextFactory<Store> factory, MachineCon
         var job = await db.Jobs.Where(j => j.Status == "Config queued" || j.Status == "Configuring")
             .OrderBy(j => j.Id).FirstOrDefaultAsync(ct);
         if (job == null) return false;
+        var reference = log?.Write(LogLevel.Debug, "Machines", $"Job {job.Id} · Checking machine configuration request.");
         var reason = "The manager stopped before the operation was confirmed.";
         if (job.Status == "Config queued")
         {
@@ -113,6 +124,7 @@ internal sealed class MachineWorker(IDbContextFactory<Store> factory, MachineCon
                     ? $"Verified label rollback to {target.ShortDigest}"
                     : $"Verified {view.Pending.Key} change";
                 await MachineLedger.Finish(db, vault, job, view, result, true);
+                log?.Write(LogLevel.Information, "Machines", $"Job {job.Id} · Machine configuration verified.", reference);
                 return true;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -126,6 +138,11 @@ internal sealed class MachineWorker(IDbContextFactory<Store> factory, MachineCon
         job.Status = "Config paused";
         job.Step = "Machine configuration needs review";
         job.Error = $"{reason} Inspect the VM and verify active and persistent settings before acknowledging. No automatic retry.";
+        if (log != null)
+        {
+            log.Write(LogLevel.Warning, "Machines", $"Job {job.Id} · Configuration unconfirmed. Compare live and persisted settings before acknowledging.", reference);
+            job.Error += $" Reference {reference}.";
+        }
         job.Record(job.Error);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await Audit.Write(db, "system:configuration", "Lifecycle", job.Step, job.Id);

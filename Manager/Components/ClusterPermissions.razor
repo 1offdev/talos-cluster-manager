@@ -50,7 +50,12 @@
     protected override async Task OnParametersSetAsync()
     {
         await using var db = await Factory.CreateDbContextAsync();
-        clusters = await db.Jobs.OrderBy(j => j.Name).Select(j => new Cluster(j.Id, j.Name)).ToArrayAsync();
+        // Keep prior grants visible for revocation. Saving replaces the owner's complete grant set.
+        clusters = await db.Jobs
+            .Where(j => j.Status != "Destroyed" || db.Grants.Any(g => g.AccountId == AccountId && g.JobId == j.Id))
+            .OrderBy(j => j.Name)
+            .Select(j => new Cluster(j.Id, j.Status == "Destroyed" ? "Retired cluster #" + j.Id : j.Name))
+            .ToArrayAsync();
         grants = AccountId == null ? [] : await db.Grants.AsNoTracking()
             .Where(g => g.AccountId == AccountId).ToDictionaryAsync(g => g.JobId);
     }

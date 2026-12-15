@@ -71,16 +71,17 @@ document.addEventListener("click", async event => {
     if (!button) return;
     const block = button.closest(".command-block");
     const code = block.querySelector("code");
+    const valueOnly = block.dataset.value === "true";
     const status = block.querySelector('[role="status"]');
     try {
         await navigator.clipboard.writeText(code.textContent);
-        status.textContent = block.querySelector("strong").textContent + " command copied.";
+        status.textContent = block.querySelector("strong").textContent + (valueOnly ? " copied." : " command copied.");
     } catch {
         const range = document.createRange();
         range.selectNodeContents(code);
         const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
-        status.textContent = "Clipboard unavailable. Copy the selected command manually.";
+        status.textContent = valueOnly ? "Clipboard unavailable. Copy the selected value manually." : "Clipboard unavailable. Copy the selected command manually.";
     }
 });

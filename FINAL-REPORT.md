@@ -4,7 +4,7 @@
 
 Linux ARM64 passed 49 isolated checks and all nine integration checks, including Argo CD chart 10.20.12 and kube-prometheus-stack 96.2.2. The candidate CLI run exercised kubectl 1.37.4 and Litestream 0.5.21, including browser-based cold recovery against local HTTPS S3 fixtures. Release build, formatting and privacy checks passed.
 
-The weekly and manual workflow now uses authenticated GitHub metadata requests to reduce rate-limit failures. The revised workflow still needs a hosted run, including macOS and Linux AMD64. No pins changed. No live vCenter, Kubernetes or external S3 environment was tested.
+The weekly and manual workflow now uses authenticated GitHub metadata requests to reduce rate-limit failures. The [hosted run](https://github.com/1offdev/talos-cluster-manager/actions/runs/49585903999) passed both Linux architectures, the integration catalog and Compose startup. The macOS job was queued at publication. [Image verification](https://github.com/1offdev/talos-cluster-manager/actions/runs/49586712425) confirmed both Linux architectures and anonymous pulls. No pins changed. No live vCenter, Kubernetes or external S3 environment was tested.
 
 ## Preview 11 · Software updates and teardown review
 

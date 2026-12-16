@@ -1,4 +1,5 @@
 using System.Net.Security;
+using System.Text.Json;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -9,9 +10,10 @@ namespace Manager;
 // Use the same transport for discovery tests and all OIDC backchannel requests.
 internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
 {
-    private sealed class Problem(string guidance) : Exception
+    private sealed class Problem(string guidance, bool post = false) : Exception
     {
-        public string Guidance { get; } = guidance;
+        public string Describe(bool callback) => !post ? guidance :
+            (callback ? "Token exchange" : "Pushed authorization request (PAR)") + " " + guidance;
     }
 
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
@@ -80,16 +82,49 @@ internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
         var response = await base.SendAsync(request, ct);
         if (response.IsSuccessStatusCode) return response;
         var status = (int)response.StatusCode;
-        response.Dispose();
-        throw new Problem(status switch
+        using var rejected = response;
+        var post = request.Method == HttpMethod.Post;
+        var stage = post ? "" : request.RequestUri.AbsolutePath.EndsWith("/.well-known/openid-configuration", StringComparison.Ordinal)
+            ? "Discovery " : "Signing keys ";
+        var detail = post && status is >= 400 and < 500 ? await OAuthError(response.Content, ct) : null;
+        var guidance = detail ?? (status switch
         {
             >= 300 and < 400 => "The provider redirected a backchannel request. Configure its final HTTPS issuer and endpoints.",
             407 or 502 or 504 => "A proxy or gateway rejected the request. Check proxy access and routing to the provider.",
             429 => "The provider rate limit was reached. Retry later.",
             >= 500 => "The provider returned a server error. Check its availability and logs.",
-            _ when request.Method == HttpMethod.Post => "The provider rejected the client request. Check the client ID, secret, redirect URI and authorization code flow.",
+            _ when post => "Check proxy access logs and provider routing, then verify client credentials and the exact redirect URI.",
             _ => "The provider rejected a metadata request. Check the realm issuer URL and public access to discovery and signing keys."
         });
+        throw new Problem($"{stage}HTTP {status}. {guidance}", post);
+    }
+
+    // Only fixed messages can reach the logs. A proxy may return HTML or echo request data.
+    internal static async Task<string?> OAuthError(HttpContent content, CancellationToken ct)
+    {
+        if (content.Headers.ContentType?.MediaType != "application/json") return null;
+        try
+        {
+            await content.LoadIntoBufferAsync(8192, ct);
+            using var json = JsonDocument.Parse(await content.ReadAsByteArrayAsync(ct));
+            if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                !json.RootElement.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.String)
+                return null;
+            return error.GetString() switch
+            {
+                "invalid_client" => "invalid_client. Verify the client ID, secret and client authentication method in this realm.",
+                "unauthorized_client" => "unauthorized_client. Check client permissions and authorization code flow.",
+                "invalid_request" => "invalid_request. Check the exact redirect URI, PKCE S256 and provider request policy.",
+                "invalid_grant" => "invalid_grant. Restart sign-in and verify the redirect URI and clock.",
+                "invalid_scope" => "invalid_scope. Verify the client can request openid.",
+                "access_denied" => "access_denied. Check provider access policies.",
+                _ => null
+            };
+        }
+        catch (Exception e) when (e is JsonException or HttpRequestException or IOException or OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     // IdentityModel wraps transport exceptions. Never copy exception messages, provider
@@ -98,7 +133,7 @@ internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
     {
         for (var e = error; e != null; e = e.InnerException)
         {
-            if (e is Problem problem) return problem.Guidance;
+            if (e is Problem problem) return problem.Describe(callback);
             if (e is OperationCanceledException or TimeoutException)
                 return "The provider request timed out. Check network routing, firewalls and provider availability.";
             if (e is HttpRequestException http)
@@ -106,7 +141,7 @@ internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
                 {
                     HttpRequestError.NameResolutionError => "DNS lookup failed. Check that the manager host or container can resolve the provider hostname.",
                     HttpRequestError.ProxyTunnelError => "The HTTPS proxy tunnel failed. Check proxy settings and provider access.",
-                    HttpRequestError.SecureConnectionError when http.GetBaseException() is Problem tls => tls.Guidance,
+                    HttpRequestError.SecureConnectionError when http.GetBaseException() is Problem tls => tls.Describe(callback),
                     HttpRequestError.SecureConnectionError => "TLS negotiation failed. Check provider HTTPS support and certificate trust.",
                     _ => "Could not reach the provider. Check its port, firewall and network route from the manager."
                 };
@@ -151,13 +186,18 @@ internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
                 return Finish(false, "The advertised issuer differs from the entered URL. Check the realm, public hostname and trailing slash.");
             if (!Https(config.AuthorizationEndpoint) || !Https(config.TokenEndpoint) || !Https(config.JwksUri))
                 return Finish(false, "Discovery must advertise HTTPS authorization, token and signing key endpoints.");
+            var par = !string.IsNullOrEmpty(config.PushedAuthorizationRequestEndpoint);
+            if (par && !Https(config.PushedAuthorizationRequestEndpoint))
+                return Finish(false, "Discovery must advertise an HTTPS pushed authorization request (PAR) endpoint.");
             if (config.ResponseTypesSupported.Count > 0 && !config.ResponseTypesSupported.Contains("code"))
                 return Finish(false, "The provider does not advertise authorization code flow.");
             log.Write(LogLevel.Debug, "SSO", "Requesting provider signing keys.", context.TraceIdentifier);
             var keys = new JsonWebKeySet(await client.GetStringAsync(config.JwksUri, timeout.Token));
             if (keys.GetSigningKeys().Count == 0)
                 return Finish(false, "No usable signing keys found. Check the provider key set.");
-            return Finish(true, "TLS, issuer, discovery and signing keys verified. Sign in separately to check client credentials, redirect and account mapping.");
+            return Finish(true, "TLS, issuer, discovery and signing keys verified. " +
+                (par ? "The provider advertises PAR. Sign-in sends a POST before the browser redirects. " : "") +
+                "Sign in separately to check client credentials, redirect and account mapping.");
         }
         catch (Exception ex) when (!context.RequestAborted.IsCancellationRequested)
         {

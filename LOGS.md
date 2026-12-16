@@ -48,6 +48,12 @@ Logs do not require the database, a cluster connection or a successful login. Fa
 4. Set up a confidential client with Standard flow, client authentication, PKCE S256, the `openid` scope and the exact redirect URI displayed on **Single sign-on**. Save and try signing in through a private browser window. Check the identity provider's signed `sub` for this client against the administrator subject or an enabled member’s link.
 5. Search Logs using the reference. For DNS or timeout errors, check routing from the manager to the provider. For an issuer mismatch, compare the discovery issuer exactly, including scheme, public hostname, realm and trailing slash. For callback failures, check the registered redirect, [reverse proxy](REVERSE-PROXY.md), clock, browser cookies and client credentials. Avoid sharing callback URLs, headers or tokens.
 
+### Discovery succeeds but the browser stays on the sign-in page
+
+When discovery advertises pushed authorization requests (PAR), the manager sends an HTTPS POST before redirecting the browser. A failed POST can occur before any user signs in. Check the reverse proxy and provider HTTP access logs for the same UTC time and the path from the discovery field `pushed_authorization_request_endpoint`. Compare the proxy status with the upstream status. Avoid logging request bodies, cookies or authorization headers.
+
+The manager records the HTTP status and recognized OAuth error codes. For `invalid_client`, check the client ID, current secret and client authentication method in the configured realm. For `invalid_request`, check the exact redirect URI, PKCE policy and provider logs. For a 403 or 404 without an OAuth code, check whether the proxy routes POST requests on this endpoint to the provider. Keep TLS verification and PAR enabled.
+
 ## Live view and retention
 
 The viewer shows the latest 500 recorded events since startup, newest first. Use **Pause** to read without movement and **Resume** to catch up within that window. The last sync time shows viewer freshness. Older events may still be in the files. Click a reference to see related entries. The support ZIP contains the entire recent window, regardless of filters, plus manager, runtime, tool versions and logging settings. It excludes the database, raw exceptions, credentials, request bodies and tool output. Review before sharing. The separate per-cluster bundle remains under deployment diagnostics.

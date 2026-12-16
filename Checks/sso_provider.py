@@ -10,7 +10,7 @@ import time
 
 
 @contextmanager
-def provider(root):
+def provider(root, par=False):
     def openssl(*args):
         return subprocess.run(["openssl", *args], cwd=root, capture_output=True, check=True).stdout
 
@@ -31,6 +31,17 @@ def provider(root):
         def log_message(self, *args):
             pass
 
+        def do_POST(self):
+            from urllib.parse import parse_qs
+            form = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            if (self.path == "/par" and form.get("client_secret") == ["sensitive-test-client-secret"]
+                    and form.get("code_challenge_method") == ["S256"]):
+                observed.append("par")
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": "invalid_client", "error_description": "private-detail"}).encode())
+
         def do_GET(self):
             observed.append(self.path)
             if self.headers.get("Authorization") or self.headers.get("Cookie") or self.headers.get("Content-Length"):
@@ -49,6 +60,8 @@ def provider(root):
                 body = {"issuer": url, "authorization_endpoint": url + "/auth",
                         "token_endpoint": url + "/token", "jwks_uri": url + "/keys",
                         "response_types_supported": ["code"]}
+                if par:
+                    body["pushed_authorization_request_endpoint"] = url + "/par"
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

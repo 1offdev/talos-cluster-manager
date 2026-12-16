@@ -17,6 +17,15 @@ static class TlsChecks
         }
         Console.WriteLine("PASS proxy trust boundaries and forwarding limits");
 
+        foreach (var body in new[] { "<html>private</html>", """{"error":"private"}""", """{"error":123}""",
+            """{"error":"invalid_client"}""" + new string(' ', 8192) })
+        {
+            using var rejected = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            if (await SsoConnection.OAuthError(rejected, default) != null)
+                throw new Exception("Unexpected provider error content accepted.");
+        }
+        Console.WriteLine("PASS malformed, unknown and oversized OIDC errors suppressed");
+
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(1));

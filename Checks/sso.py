@@ -32,7 +32,7 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
     enter('confirm',password)
     click('Create administrator')
     browser.get(base+'/security')
-    with provider(root) as (url, ca, observed):
+    with provider(root, par="--par" in sys.argv) as (url, ca, observed):
         if "--challenge" in sys.argv:
             # Run separately in a fresh fixture to respect normal sign-in rate limits.
             for trust in [False, True]:
@@ -56,6 +56,15 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
                     assert 'sensitive-test-client-secret' not in logs and url not in logs
                     enter('password', password)
                     click('Sign in')
+                elif "--par" in sys.argv:
+                    click('Sign in with SSO')
+                    ref = browser.find_element("css selector", "[role=alert] code").text
+                    logs = (root / 'logs' / 'manager.jsonl').read_text()
+                    assert observed.count("par") == 1 and ref in logs
+                    assert "Pushed authorization request (PAR) HTTP 401. invalid_client" in logs
+                    assert all(value not in logs for value in [url, "private-detail", "sensitive-test-client-secret"])
+                    assert "invalid_client" not in browser.find_element("tag name", "body").text
+                    print("PASS PAR rejection, client authentication, PKCE, redaction and login reference")
                 else:
                     # Stop at redirect. The browser should never need to trust this test CA.
                     assert browser.execute_async_script("""
@@ -87,7 +96,7 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         test(url + "/wrong", ca, "advertised issuer differs")
         test(url + "/redirect", ca, "redirected")
         test(url + "/delay", ca, "timed out")
-        test(url, ca, "signing keys verified")
+        test(url, ca, "advertises PAR" if "--par" in sys.argv else "signing keys verified")
         with sqlite3.connect(root/'manager.db') as db:
             assert db.execute("SELECT count(*) FROM Sso").fetchone()[0] == 0
         assert browser.execute_async_script("""

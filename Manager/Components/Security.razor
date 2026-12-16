@@ -24,6 +24,15 @@
                 <a class="button" href="@($"/users?id={LinkId}#sso-link")" data-enhance-nav="false">Return to user</a>
             }
         </div>
+        @if (Config.Current is { } current)
+        {
+            <div class="row well">
+                <div><strong>Directory search</strong>
+                    <p>@(current.Directory == null ? "Find users with SCIM, Keycloak or Microsoft Entra ID." : "Enabled. Changing the issuer, client ID or trusted CA clears directory settings.")</p>
+                </div>
+                <a href="/security/directory" class="button" data-enhance-nav="false">Configure directory</a>
+            </div>
+        }
         <form method="post" action="/security/sso" class="stack">
             <AntiforgeryToken />
             <input type="hidden" name="link" value="@LinkId" />

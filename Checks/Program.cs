@@ -44,6 +44,7 @@ try
     await OperationsChecks.Run(root);
     await BackupChecks.Run(root);
     await TlsChecks.Run();
+    await DirectoryChecks.Run();
     await TaskChecks.Run();
     await VipChecks.Run(root);
     await KeychainChecks.Run();

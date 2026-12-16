@@ -406,3 +406,13 @@ a.identity:hover { text-decoration: underline; }
     .releases td { display: grid; grid-template-columns: 38% minmax(0,1fr); gap: .25rem; }
     .releases td::before { content: attr(data-label); color: var(--text); }
 }
+
+#directory-search .user-search select { width: auto; }
+#directory-search .user-search input { flex: 1 1 15rem; min-width: 0; }
+.directory-results { list-style: none; margin: 0; padding: 0; }
+.directory-results li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .75rem; border-top: 1px solid var(--line); }
+.directory-results li div { min-width: 0; overflow-wrap: anywhere; }
+.directory-results li p { margin: .125rem 0 0; }
+#discover { margin-bottom: 1rem; }
+#discover form { margin-top: 1rem; }
+#directory-settings [hidden] { display: none; }

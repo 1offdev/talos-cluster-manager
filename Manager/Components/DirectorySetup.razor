@@ -1,0 +1,109 @@
+@page "/security/directory"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator")]
+@inject SingleSignOn Sso
+
+<PageTitle>Directory search · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack">
+    <div class="user-heading">
+        <a href="/security" data-enhance-nav="false">Single sign-on</a>
+        <h1>Directory search</h1>
+    </div>
+    @if (Sso.Current is not { } provider)
+    {
+        <p><a href="/security" data-enhance-nav="false">Configure single sign-on</a> before connecting a directory.</p>
+    }
+    else
+    {
+        var current = provider.Directory;
+        var kind = current?.Kind ?? (DirectoryClient.Tenant(provider.Issuer) != null ? "entra" :
+            provider.Issuer.Contains("/realms/") ? "keycloak" : "scim");
+        <div class="directory user-editor stack">
+            @if (Status != null)
+            {
+                <div class="@(Status is "saved" or "disabled" ? "success" : "error")" role="status">@Message</div>
+            }
+            <p>Only the manager administrator can search. Selecting a result fills the user editor. You approve each account and its permissions separately.</p>
+            <form action="/security/directory/save" method="post" class="stack" id="directory-settings">
+                <AntiforgeryToken />
+                <input type="hidden" name="provider" value="@provider.Revision" />
+                <input type="hidden" name="revision" value="@current?.Revision" />
+                <section class="stack">
+                    <h2>Connection</h2>
+                    <div>
+                        <label for="directory-kind">Directory</label>
+                        <select id="directory-kind" name="kind">
+                            <option value="scim" selected="@(kind == "scim")">SCIM 2.0</option>
+                            <option value="keycloak" selected="@(kind == "keycloak")">Keycloak</option>
+                            <option value="entra" selected="@(kind == "entra")">Microsoft Entra ID</option>
+                        </select>
+                        <p>Sign-in issuer <strong>@provider.Issuer</strong>. Directory requests use the same trusted CA settings.</p>
+                    </div>
+                    <div data-kind="scim" hidden="@(kind != "scim")" class="stack">
+                        <p>Use a read-only bearer token with permission to search Users. The directory must support SCIM starts-with filters.</p>
+                        <div>
+                            <label for="directory-url">SCIM base URL</label>
+                            <input type="url" id="directory-url" name="endpoint" placeholder="https://directory.example.org/scim/v2" value="@current?.Endpoint" maxlength="1024" />
+                            <p>Omit the final /Users. Verify the host before entering credentials.</p>
+                        </div>
+                        <div>
+                            <label for="directory-mapping">Attribute matching the signed OIDC subject (sub)</label>
+                            <select id="directory-mapping" name="mapping">
+                                <option value="">Choose an immutable identifier</option>
+                                <option value="id" selected="@(current?.Mapping == "id")">id</option>
+                                <option value="externalId" selected="@(current?.Mapping == "externalId")">externalId</option>
+                            </select>
+                            <p>Compare with a known user's ID token first. If neither attribute matches, keep manual linking.</p>
+                        </div>
+                    </div>
+                    <div data-kind="keycloak" hidden="@(kind != "keycloak")">
+                        <p>In the issuer realm, create a separate confidential client. Enable client authentication and service accounts only. Grant its service account the <code>realm-management</code> client role <code>view-users</code>. Use the default user ID as the OIDC subject. Pairwise subjects require manual linking.</p>
+                    </div>
+                    <div data-kind="entra" hidden="@(kind != "entra")">
+                        <p>Use a tenant-specific v2 issuer on login.microsoftonline.com with the tenant GUID. Register a separate app in the same tenant. Grant Microsoft Graph <code>User.Read.All</code> application permission with admin consent. The sign-in app needs <code>profile</code> for object IDs. Links use the verified tenant and object IDs.</p>
+                    </div>
+                </section>
+                <section class="stack">
+                    <h2>Read-only access</h2>
+                    <div data-kind="keycloak entra" hidden="@(kind == "scim")">
+                        <label for="directory-client">Directory client ID</label>
+                        <input id="directory-client" name="client" maxlength="512" value="@current?.Client" autocomplete="off" />
+                    </div>
+                    <div>
+                        <label for="directory-secret">@(kind == "scim" ? "Bearer token" : "Directory client secret")</label>
+                        <input id="directory-secret" type="password" name="secret" maxlength="4096" required autocomplete="new-password" />
+                        <p>Use separate credentials from sign-in. Re-enter the credential to replace settings.</p>
+                    </div>
+                    <label><input type="checkbox" name="confirmed" required /> I verified the directory belongs to this issuer and the identity mapping is correct.</label>
+                    <div>
+                        <label for="directory-password">Current administrator password</label>
+                        <input type="password" name="admin-password" id="directory-password" required autocomplete="current-password" />
+                        <p>Saving tests a username search for “directory-check” first. The test cannot verify identity mapping.</p>
+                    </div>
+                </section>
+                <div class="actions">
+                    @if (current != null)
+                    {
+                        <button class="danger" name="action" value="disable" formnovalidate>Disable discovery</button>
+                    }
+                    <a href="/users" data-enhance-nav="false">Users</a>
+                    <button class="primary" name="action" value="save">Test and save</button>
+                </div>
+            </form>
+        </div>
+        <script type="module" src="@Assets["directory.js"]"></script>
+    }
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+    private string Message => Status switch
+    {
+        "saved" => "Directory search enabled. Open Users to discover accounts.",
+        "disabled" => "Directory search disabled. Existing links remain active.",
+        "password" => "Check the current administrator password.",
+        "stale" => "Sign-in or directory settings changed. Review the current configuration.",
+        "test" => "Directory test failed. Check Administration → Logs for details. Previous settings are unchanged.",
+        _ => "Check the issuer, mapping and directory credentials. Use a separate client and secret."
+    };
+}

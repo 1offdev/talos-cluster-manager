@@ -14,7 +14,9 @@ assert root.name.startswith("manager-check-") and (root / "setup-token").is_file
 base = "http://localhost:5097"
 admin = secrets.token_hex(16)
 password = secrets.token_hex(16)
-issuer = "https://identity.example.invalid"
+entra = "--entra" in sys.argv or "--wrong-tenant" in sys.argv
+issuer = "https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0" if entra else "https://identity.example.invalid"
+subject = "entra-oid:22222222-2222-4222-8222-222222222222" if entra else "approved"
 
 
 def browser():
@@ -43,7 +45,7 @@ def submit(driver, form):
 def check_credentials(local):
     with sqlite3.connect(root / "manager.db") as db:
         stored = db.execute("SELECT Hash, Issuer, Subject FROM Accounts WHERE Name='reviewer'").fetchone()
-        assert stored is not None and stored[1:] == (issuer, "approved")
+        assert stored is not None and stored[1:] == (issuer, subject)
         assert bool(stored[0]) == local
         if not local:
             assert db.execute("SELECT count(*) FROM MemberPasskeys").fetchone()[0] == 0
@@ -72,7 +74,7 @@ with browser() as owner, browser() as member:
     owner.get(base + "/users?id=new")
     find(owner, "#sso-link a").click()
     assert not owner.find_elements("id", "passkey-register")
-    for field, value in [("issuer", issuer), ("client", "test"), ("secret", "test"),
+    for field, value in [("issuer", issuer), ("client", "test"), ("secret", "wrong-tenant" if "--wrong-tenant" in sys.argv else "test"),
                          ("subject", "admin-only"), ("sso-password", admin)]:
         find(owner, "#" + field).send_keys(value)
     submit(owner, "/security/sso")
@@ -90,14 +92,14 @@ with browser() as owner, browser() as member:
         choice.click()
     assert not any(field.is_displayed() for field in owner.find_elements("id", "member-password"))
     assert find(owner, "#member-subject").get_property("required")
-    find(owner, "#member-subject").send_keys("Approved" if "--case" in sys.argv else "approved")
+    find(owner, "#member-subject").send_keys("Approved" if "--case" in sys.argv else subject)
     find(owner, "details summary").click()
     find(owner, 'input[name=grant-1][value=View]').click()
     save()
-    if "--case" in sys.argv:
+    if "--case" in sys.argv or "--wrong-tenant" in sys.argv:
         submit(member, "/sso")
         wait(member, "SSO failed")
-        print("PASS SSO subject differing only by case denied")
+        print("PASS mismatched tenant or subject denied")
         sys.exit(0)
     assert find(owner, "#sso-only").is_selected()
     check_credentials(False)
@@ -120,7 +122,12 @@ with browser() as owner, browser() as member:
                 __RequestVerificationToken:document.querySelector('[name=__RequestVerificationToken]').value})
         }).then(r => done(r.status))
     """, password) == 409
-    for route in ["/users", "/security", "/sessions", "/logs"]:
+    for route in ["/security/directory/save", "/security/directory/search"]:
+        assert member.execute_async_script("""
+            const [route, done] = arguments;
+            fetch(route, {method: "POST"}).then(r => done(r.status));
+        """, route) == 403
+    for route in ["/security/directory", "/users", "/security", "/sessions", "/logs"]:
         assert member.execute_async_script("""
             const [route, done] = arguments;
             fetch(route, {redirect: 'manual'}).then(r => done(r.status));

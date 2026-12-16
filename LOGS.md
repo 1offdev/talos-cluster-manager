@@ -52,7 +52,7 @@ Logs do not require the database, a cluster connection or a successful login. Fa
 
 When discovery advertises pushed authorization requests (PAR), the manager sends an HTTPS POST before redirecting the browser. A failed POST can occur before any user signs in. Check the reverse proxy and provider HTTP access logs for the same UTC time and the path from the discovery field `pushed_authorization_request_endpoint`. Compare the proxy status with the upstream status. Avoid logging request bodies, cookies or authorization headers.
 
-The manager records the HTTP status and recognized OAuth error codes. For `invalid_client`, check the client ID, current secret and client authentication method in the configured realm. For `invalid_request`, check the exact redirect URI, PKCE policy and provider logs. For a 403 or 404 without an OAuth code, check whether the proxy routes POST requests on this endpoint to the provider. Keep TLS verification and PAR enabled.
+The manager records the HTTP status and recognized OAuth error codes. For `invalid_client`, check the client ID, current secret and client authentication method in the configured realm. For PAR with HTTP 401 and `invalid_request`, Keycloak can reject client authentication before validating the redirect. Check that the client is enabled in the issuer realm, uses **Client ID and Secret**, and has its current secret saved in the manager. For HTTP 400 and `invalid_request`, check the exact redirect URI, PKCE policy and provider logs. For a 403 or 404 without an OAuth code, check whether the proxy routes POST requests on this endpoint to the provider. Keep TLS verification and PAR enabled.
 
 ## Live view and retention
 

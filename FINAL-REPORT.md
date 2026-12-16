@@ -1,5 +1,11 @@
 # Talos Cluster Manager · 16 December 2026
 
+## Preview 14 · Administrator directory search
+
+Added optional Keycloak, Microsoft Entra ID and SCIM 2.0 directory search with separate protected credentials, explicit account approval and audited lookups. Corrected guidance for Keycloak PAR HTTP 401 responses.
+
+Release build, formatting, privacy scan and 52 isolated checks passed. Chromium exercised read-only Keycloak and SCIM fixtures, mobile results, account creation, disabled and linked entries, permission denial, PAR diagnostics and signed OIDC sign-in. Graph request checks used an isolated HTTP handler. Signed Entra fixtures verified matching and mismatched tenants. No live directory, tenant or cluster was accessed.
+
 ## Preview 13 · SSO diagnostics
 
 Administrator logs identify failed OIDC requests by stage, HTTP status and recognized OAuth error code. Test SSO connection reports advertised PAR support. Authentication settings and TLS verification are unchanged.

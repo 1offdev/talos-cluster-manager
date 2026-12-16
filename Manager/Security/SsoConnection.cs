@@ -49,7 +49,7 @@ internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
         catch (System.Security.Cryptography.CryptographicException) { return false; }
     }
 
-    private static SocketsHttpHandler Handler(string? ca)
+    internal static SocketsHttpHandler Handler(string? ca)
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false };
         if (ca != null)
@@ -86,7 +86,7 @@ internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
         var post = request.Method == HttpMethod.Post;
         var stage = post ? "" : request.RequestUri.AbsolutePath.EndsWith("/.well-known/openid-configuration", StringComparison.Ordinal)
             ? "Discovery " : "Signing keys ";
-        var detail = post && status is >= 400 and < 500 ? await OAuthError(response.Content, ct) : null;
+        var detail = post && status is >= 400 and < 500 ? await OAuthError(response.Content, response.StatusCode, ct) : null;
         var guidance = detail ?? (status switch
         {
             >= 300 and < 400 => "The provider redirected a backchannel request. Configure its final HTTPS issuer and endpoints.",
@@ -100,7 +100,7 @@ internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
     }
 
     // Only fixed messages can reach the logs. A proxy may return HTML or echo request data.
-    internal static async Task<string?> OAuthError(HttpContent content, CancellationToken ct)
+    internal static async Task<string?> OAuthError(HttpContent content, System.Net.HttpStatusCode status, CancellationToken ct)
     {
         if (content.Headers.ContentType?.MediaType != "application/json") return null;
         try
@@ -114,6 +114,8 @@ internal sealed class SsoConnection(string? ca) : DelegatingHandler(Handler(ca))
             {
                 "invalid_client" => "invalid_client. Verify the client ID, secret and client authentication method in this realm.",
                 "unauthorized_client" => "unauthorized_client. Check client permissions and authorization code flow.",
+                "invalid_request" when status == System.Net.HttpStatusCode.Unauthorized =>
+                    "invalid_request. Check client authentication first. Verify the issuer realm, client ID, current secret and client authentication method.",
                 "invalid_request" => "invalid_request. Check the exact redirect URI, PKCE S256 and provider request policy.",
                 "invalid_grant" => "invalid_grant. Restart sign-in and verify the redirect URI and clock.",
                 "invalid_scope" => "invalid_scope. Verify the client can request openid.",

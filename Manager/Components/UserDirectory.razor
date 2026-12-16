@@ -10,6 +10,14 @@
     <div class="actions">
         <a class="button" href="/sessions" data-enhance-nav="false"><Icon Name="computer-desktop" /> <span>Active sessions</span></a>
         <a class="button" href="/groups" data-enhance-nav="false"><Icon Name="user-group" /> <span>Groups</span></a>
+        @if (Sso.Current?.Directory != null)
+        {
+            <a class="button" href="/users?id=new#discover" data-enhance-nav="false"><Icon Name="magnifying-glass" /> <span>Discover users</span></a>
+        }
+        else if (Sso.Current != null)
+        {
+            <a class="button" href="/security/directory" data-enhance-nav="false">Set up discovery</a>
+        }
         <a class="button primary" href="/users?id=new" data-enhance-nav="false"><Icon Name="plus" /> <span>Add user</span></a>
     </div>
 </div>

@@ -96,6 +96,8 @@ internal static class Accounts
             account.Revision = Guid.NewGuid().ToString("N");
             var oldLink = (account.Issuer, account.Subject);
             var subject = form["subject"].ToString();
+            if (form["directory-revision"].ToString() is { Length: > 0 } selected &&
+                selected != sso.Current?.Directory?.Revision) return Return(id, "stale");
             if (subject == "") account.Issuer = account.Subject = null;
             else if (subject != account.Subject || form["issuer"].ToString() != account.Issuer)
             {

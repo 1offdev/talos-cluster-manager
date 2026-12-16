@@ -4,6 +4,24 @@
 
 Sign in as the original administrator and open **Users**. Search by username or filter by account status. The directory shows local group memberships. Provider group mappings apply at sign-in. Select **Add user** to create a member or **Edit** to disable an account or change its cluster permissions. Confirm changes with the administrator password. Any permission includes viewing the cluster and activity. Log access also grants monitoring. New clusters start with no member grants.
 
+### Discover users
+
+After saving **Single sign-on**, open **Users → Set up discovery** or **Single sign-on → Configure directory** as the original administrator. OIDC sign-in does not grant directory access. Choose one read-only connector for this issuer, verify the identity mapping, enter the administrator password and select **Test and save**. The test searches for a synthetic username. A successful response verifies access to the endpoint, but cannot prove that the directory identifiers match the signed tokens.
+
+| Connector | Setup | Identity used for sign-in |
+|---|---|---|
+| Keycloak | In the same realm as the sign-in app, create a separate confidential client with client authentication and service accounts enabled. Disable interactive flows and direct grants on this directory client. Under **Service account roles**, assign the `realm-management` client role `view-users`. Enter the directory client ID and secret. | Default Keycloak user ID matching the exact signed `sub`. Use manual linking with pairwise or custom subjects. |
+| SCIM 2.0 | Supply the HTTPS base URL without `/Users` and a read-only bearer token for [SCIM filtering](https://www.rfc-editor.org/rfc/rfc7644#section-3.4.2.2). The directory needs to support GET and `sw` on the chosen search field. | Choose `id` or `externalId` only if it is immutable, unique and matches this client’s signed `sub` exactly. An outbound provisioning service alone does not provide a searchable directory. |
+| Microsoft Entra ID | Use the public cloud tenant-specific v2 issuer with a tenant GUID. Register a separate application in that tenant and grant [Microsoft Graph application permission User.Read.All](https://learn.microsoft.com/en-us/graph/api/user-list) with admin consent. Enter its application ID and secret value. | The sign-in app requests `profile` alongside `openid`. The manager checks the signed tenant ID and [object ID](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference) against the issuer and Graph result. These links display as `entra-oid:` followed by the object ID. Existing manual links still use the app-specific `sub`. |
+
+Directory credentials are encrypted with the SSO configuration. Requests use the SSO trusted CA settings and never follow redirects. Changing the issuer, sign-in client ID or trusted CA clears the connection. Disabling discovery leaves approved accounts and their links intact.
+
+1. Choose **Users → Discover users**, or open **Discover users** in an existing account editor. Search by username, email, first name or last name. Enter at least two characters. Refine broad searches to narrow the first 20 results.
+2. Verify the identity, then select the person. New accounts default to SSO only. Review the suggested username, sign-in method and cluster permissions. Selecting a result does not create an account, change the directory or grant access.
+3. Confirm with the administrator password and save. Use a private window to verify sign-in. Avoid linking the same Entra user twice through different identifiers. Ambiguous member matches are denied.
+
+Search events record the connector and field in the audit log. The manager excludes search terms and results from the audit entry. Directory servers may record search filters in their own access logs. This is an on-demand lookup with manual approval. To revoke access immediately, disable the member in the manager.
+
 ### Cluster administrators
 
 Only the original manager administrator can assign **Users → Add user or Edit → Cluster administrator**. Confirm with the original administrator password. Existing members keep their current permissions on upgrade. The role works with local and SSO-only accounts.

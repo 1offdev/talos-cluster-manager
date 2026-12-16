@@ -110,6 +110,7 @@ public static class ManagerHost
         {
             o.RejectionStatusCode = 429;
             o.AddFixedWindowLimiter("terminal", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 90; });
+            o.AddFixedWindowLimiter("directory-search", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 30; });
             o.AddFixedWindowLimiter("account-changes", l => { l.Window = TimeSpan.FromMinutes(1); l.PermitLimit = 15; });
             o.AddPolicy("password-change", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.User.Identity?.Name ?? "anonymous:login",

@@ -27,6 +27,10 @@
             }
         </div>
         <div class="directory user-editor">
+            @if (Sso.Current?.Directory is { } directory)
+            {
+                <DirectoryPicker Revision="@directory.Revision" NewUser="@(account == null)" />
+            }
             <form action="/security/accounts" method="post" class="stack">
                 <AntiforgeryToken />
                 <input type="hidden" name="id" value="@account?.Id" />
@@ -64,13 +68,21 @@
                     @if (Sso.Current is { } provider)
                     {
                         <input type="hidden" name="issuer" value="@provider.Issuer" />
-                        <p>Enter the exact, case-sensitive <code>sub</code> claim from <strong>@provider.Issuer</strong>. With local sign-in enabled, leave blank to remove the SSO link.</p>
+                        <input type="hidden" name="directory-revision" />
+                        @if (DirectoryClient.Tenant(provider.Issuer) != null)
+                        {
+                            <p>Discovery uses <code>entra-oid:</code> followed by the object ID in this tenant. For manual links, enter the exact signed <code>sub</code> value.</p>
+                        }
+                        else
+                        {
+                            <p>Enter the exact, case-sensitive <code>sub</code> claim from <strong>@provider.Issuer</strong>. With local sign-in enabled, leave blank to remove the SSO link.</p>
+                        }
                         @if (account?.Issuer != null && account.Issuer != provider.Issuer)
                         {
                             <p class="warning">This account is linked to a different issuer. Saving replaces or clears the old link.</p>
                         }
                         <div>
-                            <label for="member-subject">Provider subject (sub)</label>
+                            <label for="member-subject">@(DirectoryClient.Tenant(provider.Issuer) == null ? "Provider subject (sub)" : "Provider identity")</label>
                             <input id="member-subject" name="subject" autocapitalize="none" spellcheck="false" required="@(account?.SsoOnly == true)" maxlength="512" autocomplete="off"
                                    value="@(account?.Issuer == provider.Issuer ? account?.Subject : null)" />
                         </div>
@@ -156,7 +168,7 @@
         "name" => "Choose a valid username beginning with a letter or number. The name admin is reserved.",
         "duplicate" => "The username or provider identity is already assigned.",
         "expiry" => "Enter a future UTC expiration for each changed grant, or leave the time blank for ongoing access.",
-        "stale" => "The account changed in another session. Review the latest settings before saving.",
+        "stale" => "The account or directory changed in another session. Review the latest settings before saving.",
         "sso-only" => "SSO only requires a linked provider subject and no local password. Check the provider and try again.",
         "link" => "Check the issuer and subject. The administrator identity cannot be assigned.",
         _ => null

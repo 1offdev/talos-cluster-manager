@@ -1,0 +1,25 @@
+<details class="well" id="discover">
+    <summary>Discover users</summary>
+    <form method="post" action="/security/directory/search" id="directory-search" class="stack" data-new="@(NewUser ? "yes" : "no")">
+        <AntiforgeryToken />
+        <input type="hidden" name="revision" value="@Revision" />
+        <p>Search the connected directory. Selecting a person fills the identity below. Review the account before saving.</p>
+        <div class="user-search">
+            <select aria-label="Search directory by" name="field">
+                <option value="username">Username</option>
+                <option value="email">Email</option>
+                <option value="firstName">First name</option>
+                <option value="lastName">Last name</option>
+            </select>
+            <input type="search" name="term" aria-label="Directory search" placeholder="Enter at least two characters" required minlength="2" maxlength="128" autocomplete="off" />
+            <button type="submit" disabled><Icon Name="magnifying-glass" /> Search</button>
+        </div>
+        <p role="status"></p>
+        <ul class="directory-results"></ul>
+    </form>
+</details>
+<script type="module" src="@Assets["directory.js"]"></script>
+@code {
+    [Parameter, EditorRequired] public string Revision { get; set; } = "";
+    [Parameter] public bool NewUser { get; set; }
+}

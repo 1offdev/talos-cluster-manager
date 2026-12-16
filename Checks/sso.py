@@ -61,9 +61,9 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
                     ref = browser.find_element("css selector", "[role=alert] code").text
                     logs = (root / 'logs' / 'manager.jsonl').read_text()
                     assert observed.count("par") == 1 and ref in logs
-                    assert "Pushed authorization request (PAR) HTTP 401. invalid_client" in logs
+                    assert "Pushed authorization request (PAR) HTTP 401. invalid_request. Check client authentication first" in logs
                     assert all(value not in logs for value in [url, "private-detail", "sensitive-test-client-secret"])
-                    assert "invalid_client" not in browser.find_element("tag name", "body").text
+                    assert "invalid_request" not in browser.find_element("tag name", "body").text
                     print("PASS PAR rejection, client authentication, PKCE, redaction and login reference")
                 else:
                     # Stop at redirect. The browser should never need to trust this test CA.

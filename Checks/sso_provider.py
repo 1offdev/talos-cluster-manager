@@ -34,16 +34,41 @@ def provider(root, par=False):
         def do_POST(self):
             from urllib.parse import parse_qs
             form = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            if self.path == "/realms/example/protocol/openid-connect/token":
+                if form.get("grant_type") == ["client_credentials"] and form.get("client_id") == ["directory"] and form.get("client_secret") == ["directory-fixture"]:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b'{"access_token":"lookup-fixture"}')
+                else:
+                    self.send_error(401)
+                return
             if (self.path == "/par" and form.get("client_secret") == ["sensitive-test-client-secret"]
                     and form.get("code_challenge_method") == ["S256"]):
                 observed.append("par")
             self.send_response(401)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"error": "invalid_client", "error_description": "private-detail"}).encode())
+            self.wfile.write(json.dumps({"error": "invalid_request", "error_description": "private-detail"}).encode())
 
         def do_GET(self):
             observed.append(self.path)
+            if self.path.startswith(("/admin/realms/example/users?", "/scim/v2/Users?")):
+                scim = self.path.startswith("/scim")
+                expected = "directory-fixture" if scim else "lookup-fixture"
+                if self.headers.get("Authorization") != "Bearer " + expected:
+                    self.send_error(403)
+                    return
+                if scim:
+                    body = {"Resources": [{"userName": "example", "displayName": "<b>Example</b>",
+                                           "id": "other", "externalId": "fixture-user", "active": True},
+                                          {"userName": "disabled", "active": False}]}
+                else:
+                    body = [{"username": "example", "id": "fixture-user", "enabled": True},
+                            {"username": "disabled", "id": "second", "enabled": False}]
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+                return
             if self.headers.get("Authorization") or self.headers.get("Cookie") or self.headers.get("Content-Length"):
                 observed.append("credential")
             if self.path == "/keys":

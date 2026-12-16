@@ -11,6 +11,7 @@ namespace Manager;
 
 internal record Provider(string Issuer, string Client, string Secret, string Subject, string Origin, string Revision, string? Ca = null)
 {
+    public DirectorySettings? Directory { get; init; }
     public override string ToString() => "OpenID Connect configuration (redacted)";
     public bool Matches(HttpRequest request) => Origin == request.Scheme + "://" + request.Host.Value;
     public bool Allowed(string? issuer, string? subject, string? revision) =>
@@ -81,6 +82,9 @@ internal sealed class SingleSignOn(Sessions sessions, Vault vault, OperationLog 
             {
                 if (await db.Accounts.AnyAsync(a => a.Issuer == provider.Issuer && a.Subject == provider.Subject))
                     return Return("linked");
+                if (Current is { } previous && previous.Issuer == provider.Issuer &&
+                    previous.Client == provider.Client && previous.Ca == provider.Ca)
+                    provider = provider with { Directory = previous.Directory };
                 var data = vault.Seal("oidc", JsonSerializer.Serialize(provider));
                 await db.Database.ExecuteSqlAsync($"INSERT OR REPLACE INTO Sso (Id,Protected) VALUES (1,{data})");
             }
@@ -124,6 +128,7 @@ internal static class SsoEndpoints
             o.MapInboundClaims = false;
             o.Scope.Clear();
             o.Scope.Add("openid");
+            if (provider != null && DirectoryClient.Tenant(provider.Issuer) != null) o.Scope.Add("profile");
             o.SaveTokens = false;
             o.DisableTelemetry = true;
             o.BackchannelHttpHandler = new SsoConnection(provider?.Ca);
@@ -182,8 +187,16 @@ internal static class SsoEndpoints
                         if (!provider!.Allowed(provider.Issuer, subject, ctx.Properties.Items["revision"]))
                         {
                             var db = ctx.HttpContext.RequestServices.GetRequiredService<Store>();
-                            member = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a =>
-                                a.Enabled && a.Issuer == provider.Issuer && a.Subject == subject);
+                            // Graph IDs and pairwise OIDC subjects occupy separate namespaces.
+                            // Resolve both only after the signed token and exact issuer have been verified.
+                            var entra = DirectoryClient.Tenant(provider.Issuer) != null;
+                            var objectLink = entra && ctx.HttpContext.Items[tokenKey] is System.IdentityModel.Tokens.Jwt.JwtSecurityToken signed
+                                ? DirectoryClient.ObjectLink(provider.Issuer, signed.Claims.FirstOrDefault(c => c.Type == "tid")?.Value,
+                                    signed.Claims.FirstOrDefault(c => c.Type == "oid")?.Value) : null;
+                            var raw = entra && subject.StartsWith(DirectoryClient.ObjectPrefix, StringComparison.Ordinal) ? null : subject;
+                            var matches = await db.Accounts.AsNoTracking().Where(a => a.Issuer == provider.Issuer && a.Subject != null &&
+                                (a.Subject == raw || a.Subject == objectLink)).Take(2).ToListAsync();
+                            if (matches is [{ Enabled: true } match]) member = match;
                             if (member == null)
                             {
                                 await Audit.Write(db, "anonymous:login", "Session", "Denied unmapped OpenID Connect sign-in");
@@ -228,6 +241,10 @@ internal static class SsoEndpoints
             .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("signin");
         app.MapPost("/security/sso/test", SsoConnection.Test)
             .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
+        app.MapPost("/security/directory/save", DirectorySearch.Save)
+            .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
+        app.MapPost("/security/directory/search", DirectorySearch.Search)
+            .RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("directory-search");
         app.MapPost("/sso", async (HttpContext ctx, SingleSignOn config, IAntiforgery csrf, OperationLog log) =>
         {
             if (config.Current is not { } provider || !provider.Matches(ctx.Request) || !await csrf.IsRequestValidAsync(ctx))

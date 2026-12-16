@@ -21,10 +21,17 @@ static class TlsChecks
             """{"error":"invalid_client"}""" + new string(' ', 8192) })
         {
             using var rejected = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
-            if (await SsoConnection.OAuthError(rejected, default) != null)
+            if (await SsoConnection.OAuthError(rejected, System.Net.HttpStatusCode.BadRequest, default) != null)
                 throw new Exception("Unexpected provider error content accepted.");
         }
         Console.WriteLine("PASS malformed, unknown and oversized OIDC errors suppressed");
+
+        using var invalidRequest = new StringContent("""{"error":"invalid_request"}""", System.Text.Encoding.UTF8, "application/json");
+        var unauthorized = await SsoConnection.OAuthError(invalidRequest, System.Net.HttpStatusCode.Unauthorized, default);
+        var badRequest = await SsoConnection.OAuthError(invalidRequest, System.Net.HttpStatusCode.BadRequest, default);
+        if (unauthorized?.Contains("client authentication first") != true || badRequest?.Contains("redirect URI") != true)
+            throw new Exception("OIDC guidance did not distinguish client authentication from request validation.");
+        Console.WriteLine("PASS OIDC invalid_request guidance for HTTP 401 and 400");
 
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

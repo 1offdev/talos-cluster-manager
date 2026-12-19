@@ -36,7 +36,7 @@ public static class ClusterAccess
         (ClusterAction.Upgrade, "Upgrade Talos or Kubernetes"),
         (ClusterAction.Rollback, "Roll back Talos"),
         (ClusterAction.Maintain, "Maintain nodes"),
-        (ClusterAction.Scale, "Scale cluster"),
+        (ClusterAction.Scale, "Add or remove workers"),
         (ClusterAction.Replace, "Replace nodes"),
         (ClusterAction.Destroy, "Tear down cluster")
     ];

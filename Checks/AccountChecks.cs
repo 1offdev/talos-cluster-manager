@@ -80,6 +80,9 @@ internal static class AccountChecks
         await Denied(() => service.InspectMachine(selected, "", default));
         await Denied(() => service.InspectRestore(selected.Id, default));
         await Denied(() => service.Saved());
+        await Denied(() => service.WorkerInventory(selected.Id, default));
+        await Denied(() => service.WorkerPolicies(selected.Id, default));
+        await Denied(() => service.SetWorkerPolicy(selected, "", 3, 15, selected.Name, null, default));
         await Denied(() => service.ReviewImport(1));
         await Denied(() => service.ReviewRemoval("https://example.invalid/"));
         await Denied(() => service.RemoveConnection(null!, ""));

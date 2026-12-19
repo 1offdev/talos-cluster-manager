@@ -1,0 +1,90 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<div class="stack">
+    <div class="pair">
+        <div>
+            <FieldTitle For="scale-group" Title="Worker group">Also called a node pool. These VMs share hardware and scheduling settings. A vCenter resource pool manages CPU and memory allocation independently.</FieldTitle>
+            <select id="scale-group" @bind="selection" @bind:after="Update">
+                <option value="">Default · @Job.Plan.WorkerCount workers</option>
+                @foreach (var group in Job.Plan.Groups ?? [])
+                {
+                    <option @key="group.Name" value="@group.Name" disabled="@group.SeparateHosts">@group.Name · @group.Count workers@(group.SeparateHosts ? " · fixed by DRS" : "")</option>
+                }
+                @if (Administrator && (Job.Plan.Groups?.Length ?? 0) < 12)
+                {
+                    <option value="+">Create a named group…</option>
+                }
+            </select>
+        </div>
+        <div>
+            <FieldTitle For="scale-count" Title="Workers to add">Scale out by adding VMs. To scale in, use Remove worker and select the exact VM to retire.</FieldTitle>
+            <input type="number" id="scale-count" min="1" max="@(25 - Job.Nodes.Length)" @bind="input.Count" @bind:event="oninput" @bind:after="Update" />
+        </div>
+    </div>
+    @if (selection == "+")
+    {
+        <p>A named group gives similar workloads their own capacity. For example, GitHub Actions Runner Controller (ARC) scales runner pods. This group supplies the VMs those pods run on.</p>
+        <div class="pair">
+            <label>Group name<input maxlength="15" placeholder="runner" @bind="input.Name" @bind:event="oninput" @bind:after="Update" /></label>
+            <label>vCPUs per worker<input type="number" min="2" max="64" @bind="input.Cpu" @bind:event="oninput" @bind:after="Update" /></label>
+            <label>RAM per worker (GiB)<input type="number" min="4" max="256" @bind="input.Ram" @bind:event="oninput" @bind:after="Update" /></label>
+            <label>OS disk per worker (GiB)<input type="number" min="50" max="2048" @bind="input.Disk" @bind:event="oninput" @bind:after="Update" /></label>
+            <div>
+                <FieldTitle For="scale-labels" Title="Node labels">A pod can target a group with a node selector. TCM adds workload=GROUP unless you override it. Separate extra labels with commas.</FieldTitle>
+                <input id="scale-labels" maxlength="256" placeholder="team=build" @bind="input.Labels" @bind:event="oninput" @bind:after="Update" />
+            </div>
+            <div>
+                <FieldTitle For="scale-taints" Title="Node taints">NoSchedule keeps new pods off unless they have a matching toleration. A toleration grants permission. Use a selector to direct pods here.</FieldTitle>
+                <input id="scale-taints" maxlength="256" placeholder="workload=runner:NoSchedule" @bind="input.Taints" @bind:event="oninput" @bind:after="Update" />
+            </div>
+        </div>
+        @if (inventory == null)
+        {
+            <div class="actions">
+                <p>Uses the cluster’s vCenter placement.</p>
+                <button type="button" disabled="@loading" @onclick="Discover">@(loading ? "Reading inventory…" : "Override placement")</button>
+            </div>
+            @if (error != null) { <p role="alert">@error</p> }
+        }
+        else
+        {
+            <p>The network must provide DHCP and reach the control planes and API VIP.</p>
+            <div class="pair">
+                <GroupPlacement Title="Resource pool" Options="inventory.Pools" @bind-Value="input.Pool" @bind-Value:after="Update" />
+                <GroupPlacement Title="Datastore" Options="inventory.Datastores" @bind-Value="input.Datastore" @bind-Value:after="Update" />
+                <GroupPlacement Title="Network" Options="inventory.Networks" @bind-Value="input.Network" @bind-Value:after="Update" />
+                <GroupPlacement Title="VM folder" Options="inventory.Folders" @bind-Value="input.Folder" @bind-Value:after="Update" />
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    [Parameter] public bool Administrator { get; set; }
+    [Parameter] public EventCallback<WorkerScale> Changed { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private readonly GroupInput input = new() { Count = 1 };
+    private string selection = "";
+    private Inventory? inventory;
+    private string? error;
+    private bool loading;
+
+    private Task Update()
+    {
+        var definition = selection == "+" ? input.ToGroup() : null;
+        return Changed.InvokeAsync(new(definition?.Name ?? (selection == "" ? null : selection), input.Count, definition));
+    }
+
+    private async Task Discover()
+    {
+        loading = true;
+        error = null;
+        try { inventory = await Service.WorkerInventory(Job.Id, stop.Token); }
+        catch (Exception ex) { error = ex is SafeError ? ex.Message : "Cannot load placement. Check access and connectivity."; }
+        finally { loading = false; }
+    }
+
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

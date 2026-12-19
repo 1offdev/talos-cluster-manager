@@ -45,7 +45,7 @@ internal static class MaintenanceChecks
 
     public static async Task Run(string root)
     {
-        foreach (var scenario in new[] { "success", "rotate", "unchanged", "lost", "dry", "verify", "restart", "stop", "add", "remove", "replace", "offline", "timeout", "absent", "delete", "destroy" })
+        foreach (var scenario in new[] { "success", "rotate", "unchanged", "lost", "dry", "verify", "restart", "stop", "batch", "add", "remove", "replace", "offline", "timeout", "absent", "delete", "destroy" })
             await Case(Directory.CreateDirectory(Path.Combine(root, "maint-" + scenario)).FullName, scenario);
         Console.WriteLine("PASS scheduling, reboot identity, cancellation, restart, Kubernetes patch verification, credential rotation, scale, replacement and redaction");
     }
@@ -84,16 +84,16 @@ internal static class MaintenanceChecks
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         Task<Job> Read() => db.Jobs.AsNoTracking().SingleAsync();
-        async Task Queue(MaintenanceAction action)
+        async Task Queue(MaintenanceAction action, WorkerScale? scale = null)
         {
             var job = await db.Jobs.SingleAsync();
             var vm = action is MaintenanceAction.UpgradeKubernetes or MaintenanceAction.AddWorker or MaintenanceAction.RotateClients ? null : "node-5";
             var confirm = action is MaintenanceAction.ReplaceWorker or MaintenanceAction.RemoveWorker ? $"DELETE {vm}" : vm ?? job.Name;
             var reviewed = await Read();
-            ConsoleService.PrepareMaintenance(job, reviewed, action, vm, confirm, true);
+            ConsoleService.PrepareMaintenance(job, reviewed, action, vm, confirm, true, scale: scale);
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
-            try { ConsoleService.PrepareMaintenance(await Read(), reviewed, action, vm, confirm, true); }
+            try { ConsoleService.PrepareMaintenance(await Read(), reviewed, action, vm, confirm, true, scale: scale); }
             catch (SafeError) { return; }
             throw new Exception("Stale request was accepted");
         }
@@ -103,6 +103,51 @@ internal static class MaintenanceChecks
             Check(await Worker().Next(default));
             var current = await Read();
             Check(current.Status == "Complete" && current.Plan.Maintenance == null);
+        }
+        if (scenario == "batch")
+        {
+            foreach (var n in nodes) fixture.Vms[n.Name] = n.Id!;
+            fixture.Imports = nodes.Length;
+            var runner = new WorkerGroup("runner", 3, 8, 16, 100, Taints: "workload=runner:NoSchedule", Pool: "ResourcePool:build");
+            foreach (var invalid in new WorkerScale[] { new("missing", 1), new(null, 0), new(null, 21),
+                new("runner", 3, runner with { SeparateHosts = true }), new("runner", 1, runner) })
+            {
+                try { await Queue(MaintenanceAction.AddWorker, invalid); }
+                catch (SafeError) { continue; }
+                throw new Exception("Invalid group accepted");
+            }
+            await Queue(MaintenanceAction.AddWorker, new("runner", 3, runner));
+            var batch = (await Read()).Plan.Maintenance!.Worker!;
+            var names = new[] { batch.New!.Name }.Concat(batch.Remaining!.Select(n => n.Name)).ToArray();
+            Check(names.Distinct().Count() == 3);
+            await Worker().Next(default);
+            var batchPaused = await Read();
+            Check(batchPaused.Status == "Maintenance paused" && batchPaused.Plan.Groups!.Single().Count == 1 &&
+                batchPaused.Nodes.Last().Name == names[0] && batchPaused.Plan.Maintenance?.Worker?.New?.Name == names[1] &&
+                batchPaused.Plan.Maintenance?.Worker?.Completed == 1 && batchPaused.Plan.Maintenance.Phase == MaintenancePhase.Importing &&
+                !batchPaused.Error!.Contains("sensitive-value"));
+            await Queue(MaintenanceAction.AddWorker);
+            await Worker().Next(default);
+            var result = await Read();
+            Check(result.Status == "Complete" && fixture.Imports == 8 && fixture.BatchSizes.SequenceEqual([3, 2, 1]));
+            Check(result.Nodes.Take(nodes.Length).Select(n => n.Id).SequenceEqual(nodes.Select(n => n.Id)));
+            Check(result.Plan.Groups!.Single() == runner && result.Plan.WorkerCount == 2 &&
+                result.Nodes.Where(n => n.Group == "runner").Select(n => n.Name).SequenceEqual(names));
+            Check(result.Secrets == seed.Secrets && fixture.Generations == 0 && fixture.Bootstraps == 0);
+            await Queue(MaintenanceAction.AddWorker, new("runner", 2));
+            await Worker().Next(default);
+            var resized = await Read();
+            Check(resized.Status == "Complete" && resized.Plan.Groups!.Single().Count == 5 && resized.Plan.WorkerCount == 2);
+            var victim = resized.Nodes.Last();
+            var current = await db.Jobs.SingleAsync();
+            ConsoleService.PrepareMaintenance(current, resized, MaintenanceAction.RemoveWorker, victim.Name, $"DELETE {victim.Name}", true);
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+            await Worker().Next(default);
+            var smaller = await Read();
+            Check(smaller.Status == "Complete" && smaller.Plan.Groups!.Single().Count == 4 && !fixture.Vms.ContainsKey(victim.Name));
+            Console.WriteLine("PASS worker group creation, sizing, placement, batch capacity, ambiguous second import, restart, resize and targeted removal");
+            return;
         }
         if (scenario is "rotate" or "unchanged")
         {

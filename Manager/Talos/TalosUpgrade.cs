@@ -98,9 +98,9 @@ public sealed partial class TalosEngine : ITalosUpgrade
         return ["--talosconfig", "talosconfig", "-e", controls, "-n", node.Ip!];
     }
 
-    private static void ValidateTopology(Node[] nodes)
+    private static void ValidateTopology(Node[] nodes, bool transition = false)
     {
-        if (nodes.Length is < 1 or > 25 || nodes.Count(n => n.Control) is not (1 or 3) ||
+        if (nodes.Length is < 1 or > 25 || nodes.Count(n => n.Control) is not (1 or 3) && !(transition && nodes.Count(n => n.Control) == 2) ||
             nodes.Select(n => n.Ip).Distinct().Count() != nodes.Length || nodes.Select(n => n.Name).Distinct().Count() != nodes.Length ||
             nodes.Any(n => n.Removing || n.Removed || !IPAddress.TryParse(n.Ip, out var ip) ||
                 ip.GetAddressBytes().Length != 4 || ip.ToString() != n.Ip ||

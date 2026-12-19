@@ -1,0 +1,82 @@
+@inject ConsoleService Service
+
+<section class="stack" aria-labelledby="worker-auto-title">
+    <div class="row">
+        <h3 id="worker-auto-title">Automatic scale-out</h3>
+        @if (!editing && Job.Status == "Complete" && Available.Length > 0 && Job.Nodes.Length < 25 && Toolchain.Current.Ready)
+        {
+            <button type="button" disabled="@(busy || policies == null)" @onclick="Begin">Configure scale-out</button>
+        }
+    </div>
+    <p>TCM can add worker VMs when Kubernetes cannot place pods for lack of CPU or memory. A pod autoscaler changes how many pods run. Removing a VM always requires manual approval.</p>
+    @if (policies == null && error == null)
+    {
+        <p role="status">Loading worker policies…</p>
+    }
+    else if (policies is { Length: 0 } && !editing)
+    {
+        <p>Off · @(Job.Nodes.Length >= 25 ? "Cluster limit reached." : Available.Length == 0 ? "Add a worker outside host separation rules with a unique workload label, or a default worker." : "No policies enabled.")</p>
+    }
+    else if (policies is { Length: > 0 })
+    {
+        @foreach (var policy in policies)
+        {
+            var stamp = DateTimeOffset.FromUnixTimeSeconds(policy.CheckedAt);
+            var stale = policy.CheckedAt > 0 && stamp < DateTimeOffset.UtcNow.AddMinutes(-2);
+            <div @key="policy.Revision" class="well">
+                <div class="row">
+                    <strong>@WorkerPolicy.Label(policy.Pool) · limit @policy.Ceiling · @policy.Cooldown min cooldown</strong>
+                    <button type="button" disabled="@busy" aria-label="Disable scale-out for @WorkerPolicy.Label(policy.Pool)"
+                            @onclick="() => Save(policy)">Disable</button>
+                </div>
+                <p>@policy.State @if (policy.CheckedAt > 0) { <span>· @stamp.ToString("MMM d HH:mm:ss") UTC @(stale ? "· Stale" : "")</span> }</p>
+            </div>
+        }
+        <p>@(Job.Status == "Complete" ? "Checks run about every 45 seconds." : "Checks paused during maintenance.") Disabling stops future requests. Use Stop maintenance for work already queued.</p>
+    }
+    @if (editing && Selected is { } group)
+    {
+        var extra = ceiling is >= 1 and <= 24 ? ceiling - group.Count : 0;
+        var valid = extra > 0 && extra + Job.Nodes.Length <= 25 && cooldown is >= 5 and <= 1440;
+        <div class="pair">
+            <label>Worker group
+                <select @bind="pool" @bind:after="ResetLimit" disabled="@busy">
+                    @foreach (var g in Available)
+                    {
+                        <option @key="g.Name" value="@g.Name">@WorkerPolicy.Label(g.Name) · @g.Count now</option>
+                    }
+                </select>
+            </label>
+            <label>Maximum workers in group
+                <input type="number" min="@(group.Count + 1)" max="@(group.Count + 25 - Job.Nodes.Length)" disabled="@busy"
+                       @bind="ceiling" @bind:event="oninput" @bind:after="ClearConfirmation" />
+            </label>
+            <div>
+                <FieldTitle Title="Cooldown (minutes)" For="auto-cooldown">Minimum wait between requests for this group. Allow time for a new VM to join and pods to start.</FieldTitle>
+                <input id="auto-cooldown" type="number" min="5" max="1440" disabled="@busy"
+                       @bind="cooldown" @bind:event="oninput" @bind:after="ClearConfirmation" />
+            </div>
+        </div>
+        <p>@(pool == "" ? "Targets pods without node selectors." : $"Targets pods with node selector workload={group.EffectiveLabels()["workload"]} and compatible tolerations.")
+            TCM checks twice after two minutes of unschedulable demand and adds one VM at a time. Complex scheduling rules may need manual review.</p>
+        @if (valid)
+        {
+            <p><strong>@group.Count → @ceiling workers</strong> · Up to @extra more DHCP leases, @(extra * group.Cpu) vCPU, @(extra * group.Ram) GiB RAM and @(extra * group.Disk) GiB disk at current size.</p>
+        }
+        else
+        {
+            <p class="warning">Choose a higher count within 25 total cluster VMs and a cooldown of 5–1440 minutes.</p>
+        }
+        <p class="warning">Anyone who can create matching pods can trigger VM creation up to this limit, even outside maintenance windows. Removing a worker disables this group’s policy.</p>
+        <div>
+            <ConfirmationLabel For="auto-confirm" Value="@Job.Name" Purpose="authorize automatic worker creation" />
+            <input id="auto-confirm" autocomplete="off" disabled="@busy" @bind="confirmation" @bind:event="oninput" />
+        </div>
+        <div class="actions">
+            <button type="button" class="primary" disabled="@(busy || !valid || confirmation != Job.Name)" @onclick="() => Save(null)">Enable scale-out</button>
+            <button type="button" disabled="@busy" @onclick="Cancel">Cancel</button>
+        </div>
+    }
+    @if (error != null) { <p role="alert" class="warning">@error</p> }
+    @if (notice != null) { <p role="status">@notice</p> }
+</section>

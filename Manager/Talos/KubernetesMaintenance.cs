@@ -21,7 +21,7 @@ public sealed partial class TalosEngine : IMaintenance
 {
     public async Task<MaintenanceReport> Inspect(string dir, Plan plan, Node[] nodes, CancellationToken ct, OfflineWorker? offline = null)
     {
-        ValidateTopology(nodes);
+        ValidateTopology(nodes, transition: plan.Maintenance?.ControlPlane != null);
         VipPool.Validate(plan.Vip);
         if ((await KubernetesCommand(dir, plan, ["get", "--raw=/readyz"], 30, ct)).Trim() != "ok")
             throw new SafeError("Kubernetes API readiness failed at the VIP.");

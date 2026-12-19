@@ -34,6 +34,7 @@ try
     if (args is ["--check-s3", var port, var ca]) { await S3Checks.Run(root, int.Parse(port), ca); return; }
     if (args is ["--check-terminal-clients"]) { await TerminalChecks.Clients(root); return; }
     if (args is ["--check-machine"]) { await MachineChecks.Run(root); return; }
+    if (args is ["--check-autoscaling"]) { await AutoscalingChecks.Run(root); return; }
     if (args is ["--check-access"]) { await AccountChecks.Run(root); return; }
     if (args is ["--check-ova", var imageDir, var imageVersion]) { await ImageChecks.VerifyCache(imageDir, false, imageVersion); return; }
     if (args is ["--check-ova", var cache]) { await ImageChecks.VerifyCache(cache, false); return; }
@@ -82,6 +83,8 @@ try
     await MachineChecks.Run(root);
     await RolloutChecks.Run(root);
     await MaintenanceChecks.Run(root);
+    await AutoscalingChecks.Run(root);
+    await ControlPlaneChecks.Run(root);
     await TopologyChecks.Run(root);
     await TalosUpgradeChecks.Run(root);
     foreach (var failure in new[] { "", "folder", "timeout", "absent", "bootstrap", "wait", "shutdown" })

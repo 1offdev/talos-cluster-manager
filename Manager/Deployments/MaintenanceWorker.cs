@@ -21,10 +21,13 @@ public sealed partial class Dispatcher
 
     private static string MaintenanceRecovery(Job job) => job.Plan.Maintenance switch
     {
+        { Phase: MaintenancePhase.Review, Worker.Completed: > 0 } => " Verified additions remain. Resume or cancel the remaining workers.",
         { Phase: MaintenancePhase.Review } => " No change was submitted. Review preflight or cancel.",
         { Phase: MaintenancePhase.Rebooting } => " Inspect the console and boot ID. Resume checks the reboot and will never repeat it.",
         { Phase: MaintenancePhase.Importing } => " Inspect the import in vCenter. Resume can only adopt the verified VM.",
         { Phase: MaintenancePhase.DeletingVm or MaintenancePhase.DeletingNode } => " Verify deletion in vCenter and Kubernetes. Resume checks the pending deletion without repeating it.",
+        { Phase: MaintenancePhase.ResettingControl } => " Verify the VM is powered off and etcd lists only surviving members. Resume never repeats reset.",
+        { ControlPlane: not null } => " Check vCenter tasks, Kubernetes and etcd. With two voting members both must stay online. Resume from the recorded checkpoint.",
         { Worker: not null } => " Inspect both VM and Kubernetes inventory before resuming. No resources will be automatically cleaned up.",
         { Action: MaintenanceAction.UpgradeKubernetes } => " Inspect control-plane pods, proxy and kubelets. Wait for ongoing changes to settle before confirming recovery.",
         _ => " Verify scheduling, workloads and any drain in progress before confirming recovery."
@@ -84,6 +87,10 @@ public sealed partial class Dispatcher
                 var nodes = await UpgradeNodes(job, connection, ct);
                 await RotateClients(job, dir, nodes, ct);
                 job.Step = "Client credentials rotated · download both new configuration files";
+            }
+            else if (intent.Action is MaintenanceAction.ExpandControlPlane or MaintenanceAction.ShrinkControlPlane)
+            {
+                plan = await ChangeControls(db, job, connection, dir, ct);
             }
             else if (intent.Worker != null)
             {

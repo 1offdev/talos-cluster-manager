@@ -79,6 +79,8 @@ The default has three control planes and two workers. **Advanced settings** also
 
 Add named worker groups for application, database, storage, gateway, monitoring or GitHub Actions Runner Controller (ARC) workloads. Up to 12 groups and 25 total VMs are supported. Each group can override CPU, memory, OS disk, pool, datastore, network and existing VM folder. All selected networks need DHCP and node-to-node connectivity. Save reusable layouts as [environment profiles](ENVIRONMENTS.md).
 
+After deployment, open **Maintenance** to [resize worker groups or change control-plane membership](MAINTENANCE.md). The local administrator can enable [automatic scale-out](AUTOSCALING.md) per worker group. Removing VMs always requires confirmation.
+
 Worker labels and taints apply in Kubernetes. Select nodes with a label such as `workload=runner` and add a matching toleration for a tainted group. ARC needs a separate installation and scales runner pods within available capacity. Use a dedicated cluster for untrusted builds. Storage groups need separate durable storage. Use pod anti-affinity for replicas.
 
 Optional mandatory DRS anti-affinity separates control planes or members of a worker group across ESXi hosts. It needs DRS and cluster-wide `Host.Inventory.EditCluster` authority. Leave it off for a tightly scoped account. Insufficient surviving hosts can prevent power-on. The manager does not explicitly remove rules during teardown. Review remaining rules in vCenter.

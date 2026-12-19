@@ -46,7 +46,11 @@
         }
         else if (Pending != null)
         {
-            <p>@Pending.Description · @Pending.Phase</p>
+            <p role="status">@Pending.Description · @Pending.Phase</p>
+            @if (Pending.Worker is { } batch && (batch.Completed > 0 || batch.Remaining?.Length > 0))
+            {
+                <p>@batch.Completed verified · @(batch.Remaining?.Length ?? 0) waiting after the current worker</p>
+            }
         }
         @if (Job.Status is "Maintaining" or "Maintenance queued")
         {
@@ -69,17 +73,69 @@
                             }
                         </select>
                     </label>
-                    @if (!Upgrade && !Adding && !Rotation)
+                    @if (!Upgrade && !Adding && !Rotation && !Controls)
                     {
                         <label>Virtual machine
                             <select @bind="vm" @bind:after="Reset" disabled="@busy">
                                 <option value="">Select a node</option>
                                 @foreach (var node in Job.Nodes.Where(n => !Retiring || !n.Control && Job.Plan.Group(n)?.SeparateHosts != true))
                                 {
-                                    <option value="@node.Name">@node.Name · @(node.Control ? "control plane" : "worker")</option>
+                                    <option value="@node.Name">@node.Name · @(node.Control ? "control plane" : node.Group ?? "default worker")</option>
                                 }
                             </select>
                         </label>
+                    }
+                </div>
+            }
+            @if (Adding)
+            {
+                @if (Pending == null)
+                {
+                    <WorkerScaleForm Job="Job" Administrator="Administrator" Changed="ScaleChanged" />
+                }
+                @if (ScaleError is { } problem)
+                {
+                    <p class="warning" role="alert">@problem</p>
+                }
+                else
+                {
+                    var request = Request;
+                    var group = request.Definition ?? Job.Plan.Groups?.FirstOrDefault(g => g.Name == request.Group);
+                    var before = request.Definition != null ? 0 : group?.Count ?? Job.Plan.WorkerCount;
+                    var cpu = group?.Cpu ?? Job.Plan.WorkerCpu;
+                    var ram = group?.Ram ?? Job.Plan.WorkerRam;
+                    var disk = group?.Disk ?? Job.Plan.Disk;
+                    <div class="well" role="status">
+                        <strong>@(request.Group ?? "Default") · @before → @(before + request.Count) workers</strong>
+                        <p>Each VM · @cpu vCPU · @ram GiB RAM · @disk GiB OS disk</p>
+                        <p>Additional capacity · @(cpu * request.Count) vCPU · @(ram * request.Count) GiB RAM · @(disk * request.Count) GiB disk · @request.Count DHCP @(request.Count == 1 ? "lease" : "leases")</p>
+                        @if (group != null)
+                        {
+                            <p>Labels · @string.Join(", ", group.EffectiveLabels().Select(x => $"{x.Key}={x.Value}"))</p>
+                            <p>Taints · @(group.Taints ?? "None")</p>
+                            @if (group.Pool != null || group.Folder != null || group.Datastore != null || group.Network != null)
+                            {
+                                var location = Job.Plan.Target().Placement;
+                                <p>Pool · @(group.Pool ?? location.Pool) · Folder · @(group.Folder ?? location.Folder)</p>
+                                <p>Datastore · @(group.Datastore ?? location.Datastore) · Network · @(group.Network ?? location.Network)</p>
+                            }
+                        }
+                    </div>
+                }
+            }
+            @if (Controls)
+            {
+                <div class="well">
+                    <strong>etcd quorum · the majority needed to save cluster state</strong>
+                    <p>Three voters need two online. During the two-member transition, both must stay online. One voter has no redundancy.</p>
+                    <p>Before starting, take a verified etcd snapshot in Backups within 24 hours. Back up application data separately.</p>
+                    @if (action == MaintenanceAction.ShrinkControlPlane)
+                    {
+                        <p>Keep @Job.Nodes.First(n => n.Control).Name. Retire @string.Join(", ", Job.Nodes.Where(n => n.Control).Skip(1).Reverse().Select(n => n.Name)).</p>
+                    }
+                    else
+                    {
+                        <p>Reserve @(Job.Plan.ControlCpu * 2) vCPU, @(Job.Plan.ControlRam * 2) GiB RAM, @(Job.Plan.Disk * 2) GiB disk and two DHCP leases.</p>
                     }
                 </div>
             }
@@ -96,16 +152,25 @@
             @if (Retiring)
             {
                 <p>Only workers outside host separation rules are eligible. Control planes cannot be removed here.</p>
+                @if (Job.Nodes.FirstOrDefault(n => n.Name == vm) is { Control: false } selected)
+                {
+                    var size = Job.Plan.Group(selected)?.Count ?? Job.Plan.WorkerCount;
+                    <p>@(selected.Group ?? "Default") · @size → @(action == MaintenanceAction.RemoveWorker ? size - 1 : size) workers</p>
+                    @if (selected.Group != null && size == 1 && action == MaintenanceAction.RemoveWorker)
+                    {
+                        <p class="warning">Removing the last worker also removes this group. Pods targeting its labels may remain pending.</p>
+                    }
+                }
             }
             <div>
-                @if (!Adding && !Retiring && !Rotation)
+                @if (!Adding && !Retiring && !Rotation && !Controls)
                 {
                     <p>The readiness check inspects VM identities, Kubernetes nodes and etcd without changing the cluster.</p>
                     <button disabled="@(busy || string.IsNullOrEmpty(Name))" @onclick="Review">Check maintenance readiness</button>
                 }
                 @if (Pending?.Phase == MaintenancePhase.Review)
                 {
-                    <button disabled="@busy" @onclick="() => Change(() => Service.DiscardMaintenance(Job))">Cancel unstarted maintenance</button>
+                    <button disabled="@busy" @onclick="() => Change(() => Service.DiscardMaintenance(Job))">@(Pending.Worker?.Completed > 0 ? "Cancel remaining workers" : "Cancel unstarted maintenance")</button>
                 }
             </div>
             @if (report != null)
@@ -123,9 +188,9 @@
                     </table>
                 </div>
             }
-            @if (report != null || Rotation || Adding || Retiring && Job.Nodes.Any(n => !n.Control && n.Name == vm))
+            @if (report != null || Rotation || Controls || Adding && ScaleError == null || Retiring && Job.Nodes.Any(n => !n.Control && n.Name == vm))
             {
-                @if (Adding || Retiring || Rotation)
+                @if (Adding || Retiring || Rotation || Controls)
                 {
                     <p>The manager checks prerequisites when the job starts. Closing this page leaves the job running.</p>
                 }
@@ -136,18 +201,22 @@
                     <input id="maintenance-confirm" autocomplete="off" @bind="confirmation" @bind:event="oninput" />
                 </div>
                 <div><button class="primary" disabled="@(busy || !accepted || confirmation != Name)" @onclick="Start">
-                    @(Pending != null ? "Resume maintenance" : Upgrade || Rotation || Adding || Retiring ? Label(action) : $"{action} node")
+                    @(Pending != null ? "Resume maintenance" : Adding && scale.Count > 1 ? $"Add {scale.Count} workers" : Upgrade || Rotation || Adding || Retiring || Controls ? Label(action) : $"{action} node")
                 </button></div>
             }
         }
         else if (Pending == null)
         {
-            <p>No newer verified Kubernetes patch in this release.</p>
+            <p>No eligible maintenance operations for this account and cluster.</p>
         }
         @if (busy) { <p role="status">Checking operation…</p> }
         @if (error != null) { <p role="alert" class="warning">@error</p> }
     </div>
 </section>
+@if (Administrator)
+{
+    <WorkerAutoscaling Job="Job" />
+}
 
 @code {
     private WindowPicker? window;
@@ -165,13 +234,43 @@
     private string? Target => MaintenanceIntent.NextKubernetes(Job.Plan.KubernetesVersion);
     private bool Upgrade => action == MaintenanceAction.UpgradeKubernetes;
     private bool Rotation => action == MaintenanceAction.RotateClients;
+    private bool Controls => action is MaintenanceAction.ExpandControlPlane or MaintenanceAction.ShrinkControlPlane;
+    private WorkerScale scale = new(null, 1);
+    private WorkerScale Request => Pending?.Worker is { } batch
+        ? new(batch.New?.Group, 1 + (batch.Remaining?.Length ?? 0), batch.Definition)
+        : scale;
+
+    private string? ScaleError
+    {
+        get
+        {
+            if (Pending != null) return null;
+            if (scale.Count < 1 || scale.Count + (long)Job.Nodes.Length > 25)
+                return "Add at least one worker and stay within the 25 VM cluster limit.";
+            if (scale.Definition is { } group)
+            {
+                try { Topology.Validate(Job.Plan with { Groups = [.. Job.Plan.Groups ?? [], group] }); }
+                catch (SafeError ex) { return ex.Message; }
+            }
+            return null;
+        }
+    }
+
+    private void ScaleChanged(WorkerScale value)
+    {
+        scale = value;
+        Reset();
+    }
+
     private bool Adding => action == MaintenanceAction.AddWorker;
     private bool Retiring => action is MaintenanceAction.RemoveWorker or MaintenanceAction.ReplaceWorker;
-    private string? Name => Upgrade || Adding || Rotation ? Job.Name : Retiring ? $"DELETE {vm}" : vm;
+    private string? Name => Controls ? ControlPlaneChange.Confirmation(Job, action) : Upgrade || Adding || Rotation ? Job.Name : Retiring ? $"DELETE {vm}" : vm;
     private string Label(MaintenanceAction choice) => choice switch
     {
         MaintenanceAction.UpgradeKubernetes => $"Upgrade Kubernetes to {Target}",
         MaintenanceAction.RotateClients => "Rotate client credentials",
+        MaintenanceAction.ExpandControlPlane => "Expand control plane to three",
+        MaintenanceAction.ShrinkControlPlane => "Reduce control plane to one",
         MaintenanceAction.AddWorker => "Add worker",
         MaintenanceAction.RemoveWorker => "Remove worker",
         MaintenanceAction.ReplaceWorker => "Replace worker",
@@ -199,13 +298,21 @@
             $"Apply the approved Kubernetes patch from {Job.Plan.KubernetesVersion} to {Target}. Talos updates control-plane components, kube-proxy, kubelets and manifests.",
             "Check registry access and backups first. Components restart and workloads may be interrupted.",
             "Verify system pods and workloads. If paused, inspect component versions and wait for changes to settle before resuming."),
+        MaintenanceAction.ExpandControlPlane => (
+            "Add two control planes to a single-node control plane so etcd can tolerate one failure.",
+            "Use independent ESXi hosts where possible. A shared host failure can still take down the cluster.",
+            "Verify all three voters, check placement and download the updated talosconfig."),
+        MaintenanceAction.ShrinkControlPlane => (
+            "Return a lab cluster to one control plane. Clusters using the vSphere CSI storage driver must keep three.",
+            "This drains and permanently wipes two control planes and deletes their VMs. Losing the last node will stop the API.",
+            "Verify the remaining voter and workloads, download talosconfig and take a fresh backup."),
         MaintenanceAction.AddWorker => (
-            $"Increase capacity with one default worker using {Job.Plan.WorkerCpu} vCPU, {Job.Plan.WorkerRam} GiB RAM and a {Job.Plan.Disk} GiB disk.",
-            "Reserve vCenter capacity and a DHCP lease. An interrupted import can leave a VM in vCenter.",
+            "Increase capacity in one worker group (node pool). Each VM must join and pass health checks before the next starts.",
+            "An interrupted import can leave a VM in vCenter. Completed workers stay in the cluster if a later addition fails.",
             "Verify the new worker is Ready, check pending pods and back up the updated manager records."),
         MaintenanceAction.RemoveWorker => (
             "Reduce capacity by draining and retiring a healthy worker. Verify the remaining nodes can run its workloads.",
-            "This permanently deletes the VM, its disk and its Kubernetes node. Move local data first and check disruption budgets.",
+            "This permanently deletes the VM, its disk and its Kubernetes node. Move local data first and check disruption budgets. Removal disables automatic scale-out for this group.",
             "Verify the old VM and node are gone, check workloads and back up the updated manager records."),
         MaintenanceAction.ReplaceWorker => (
             "Replace a failed or retiring worker. A new VM of the same size and group must join before removal. Allow extra capacity and a DHCP lease.",
@@ -220,8 +327,11 @@
 
     private bool Allowed(MaintenanceAction choice) => choice switch
     {
+        MaintenanceAction.ExpandControlPlane => Administrator && (Pending?.Action == choice || Job.Plan.ControlCount == 1 && Job.Nodes.Length <= 23),
+        MaintenanceAction.ShrinkControlPlane => Administrator && (Pending?.Action == choice || Job.Plan.ControlCount == 3 && !Job.Plan.SeparateControls),
         MaintenanceAction.RotateClients => Administrator,
         MaintenanceAction.UpgradeKubernetes => Target != null && Job.Allows(ClusterAction.Upgrade),
+        MaintenanceAction.AddWorker when Pending?.Worker?.Definition != null => Administrator,
         MaintenanceAction.AddWorker or MaintenanceAction.RemoveWorker => Job.Allows(ClusterAction.Scale),
         MaintenanceAction.ReplaceWorker => Job.Allows(ClusterAction.Replace),
         _ => Job.Allows(ClusterAction.Maintain)
@@ -249,7 +359,8 @@
 
     private void Reset()
     {
-        if (Upgrade || Adding || Rotation || Retiring && Job.Nodes.Any(n => n.Name == vm && n.Control)) vm = null;
+        if (!Adding) scale = new(null, 1);
+        if (Controls || Upgrade || Adding || Rotation || Retiring && Job.Nodes.Any(n => n.Name == vm && n.Control)) vm = null;
         report = null;
         error = null;
         confirmation = "";
@@ -262,7 +373,7 @@
         report = await Service.ReviewMaintenance(Job, action, stop.Token);
     }, false);
 
-    private Task Start() => Change(() => Service.QueueMaintenance(Job, action, vm, confirmation, accepted, window?.Selection));
+    private Task Start() => Change(() => Service.QueueMaintenance(Job, action, vm, confirmation, accepted, window?.Selection, Adding && Pending == null ? scale : null));
 
     private async Task Change(Func<Task> operation, bool refresh = true)
     {

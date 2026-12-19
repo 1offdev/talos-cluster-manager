@@ -45,6 +45,12 @@ This checklist tracks source changes separately from lab validation. A checked i
 - [x] [Runner scale set setup](RUNNERS.md) for GitHub.com and GHES
 - [x] [Cilium and Hubble Relay](CILIUM.md) for new lab clusters and read-only network migration review
 
+## Preview 19
+
+- [x] [Worker group creation and batch additions](MAINTENANCE.md) with individual removal and restart recovery
+- [x] [Automatic worker scale-out](AUTOSCALING.md) with per-group limits and cooldowns
+- [x] Verified snapshot and quorum checks for one ↔ three control planes
+
 ## Lab validation
 
 Use a disposable cluster with approved addresses, tested backups and permission to make changes. Start with [the lab checklist](LAB-CHECKS.md).
@@ -64,8 +70,8 @@ Use a disposable cluster with approved addresses, tested backups and permission 
 - [ ] Longer-term audit forwarding, email notifications and integration lifecycle management
 - [ ] Broader verified version paths, reusable maintenance policies and reviewed bulk changes
 - [ ] Recovery of full management for imported clusters with independently verified secrets
-- [ ] Control-plane replacement, quorum-aware scaling, DRS-separated worker changes and failure remediation
-- [ ] Autoscaling, expanded DRS policies, custom Image Factory extensions and offline installation
+- [ ] Control-plane replacement, DRS-separated worker changes and failure remediation
+- [ ] Automatic scale-in, expanded DRS policies, custom Image Factory extensions and offline installation
 - [ ] Additional backup destinations, persistent monitoring storage, PVC and snapshot lifecycle
 - [ ] Route and certificate lifecycle, deeper diagnostics, broader configuration rollback and infrastructure exports
 

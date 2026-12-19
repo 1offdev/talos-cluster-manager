@@ -1,8 +1,11 @@
 namespace Manager;
 
-public record WorkerChange(Node? New, Guid? OfflineVm = null)
+public record WorkerScale(string? Group, int Count, WorkerGroup? Definition = null);
+
+public record WorkerChange(Node? New, Guid? OfflineVm = null, Node[]? Remaining = null,
+    int Completed = 0, WorkerGroup? Definition = null)
 {
-    internal static WorkerChange? Create(Job job, MaintenanceAction action, string? vm)
+    internal static WorkerChange? Create(Job job, MaintenanceAction action, string? vm, WorkerScale? scale = null)
     {
         if (action is not (MaintenanceAction.AddWorker or MaintenanceAction.RemoveWorker or MaintenanceAction.ReplaceWorker))
             return null;
@@ -14,23 +17,46 @@ public record WorkerChange(Node? New, Guid? OfflineVm = null)
             Desired(job.Plan, old, null);
             return new(New: null);
         }
-        if (job.Secrets == null || job.Nodes.Length >= 25)
-            throw new SafeError("Adding or replacing requires saved cluster secrets and room for one more VM within the 25 VM limit.");
+        scale ??= new(old?.Group, 1);
+        if (action != MaintenanceAction.AddWorker && scale != new WorkerScale(old?.Group, 1))
+            throw new SafeError("Replacement must preserve the original worker group.");
+        if (job.Secrets == null || scale.Count is < 1 or > 24 || job.Nodes.Length + scale.Count > 25)
+            throw new SafeError("Adding or replacing requires saved cluster secrets and space for the requested workers within the 25 VM limit.");
+        var existing = job.Plan.Groups?.SingleOrDefault(g => g.Name == scale.Group);
+        if (scale.Definition is { } definition)
+        {
+            if (existing != null || definition.Name != scale.Group || definition.Count != scale.Count || definition.SeparateHosts)
+                throw new SafeError("Choose a new, unique group without host separation.");
+        }
+        else if (scale.Group != null && (existing == null || existing.SeparateHosts))
+            throw new SafeError("Select a recorded worker group without host separation.");
         // Preserve the cluster's random prefix for vCenter discovery. Check
         // for stale VMs under the proposed name before importing.
         var first = job.Nodes.First(n => n.Control).Name;
         var index = first.LastIndexOf("-cp", StringComparison.Ordinal);
         var prefix = index >= 0 ? first[..index] : job.Name + "-" + Guid.NewGuid().ToString("N")[..8];
-        if (old?.Group != null) prefix += "-" + old.Group;
-        var name = Enumerable.Range(1, 99).Select(i => $"{prefix}-w{i}").First(n => job.Nodes.All(x => x.Name != n));
-        var added = new Node(name, false, Group: old?.Group);
-        Desired(job.Plan, old, added);
-        return new(added);
+        if (scale.Group != null) prefix += "-" + scale.Group;
+        var occupied = job.Nodes.Select(n => n.Name).ToHashSet();
+        var additions = Enumerable.Range(1, 99).Select(i => $"{prefix}-w{i}")
+            .Where(name => !occupied.Contains(name)).Take(scale.Count)
+            .Select(name => new Node(name, false, Group: scale.Group)).ToArray();
+        var desired = job.Plan;
+        foreach (var node in additions)
+            desired = Desired(desired, old, node, node == additions[0] ? scale.Definition : null);
+        return new(additions[0], Remaining: additions[1..], Definition: scale.Definition);
     }
 
-    internal static Plan Desired(Plan plan, Node? old, Node? added)
+    internal static Plan Desired(Plan plan, Node? old, Node? added, WorkerGroup? definition = null)
     {
-        if (old == null)
+        if (old == null && definition != null)
+            plan = plan with { Groups = [.. plan.Groups ?? [], definition with { Count = 1 }] };
+        else if (old == null && added?.Group is string name)
+        {
+            if (plan.Group(added) is not { SeparateHosts: false })
+                throw new SafeError("Cannot resize this worker group.");
+            plan = plan with { Groups = plan.Groups!.Select(g => g.Name == name ? g with { Count = g.Count + 1 } : g).ToArray() };
+        }
+        else if (old == null)
             plan = plan with { WorkerCount = plan.WorkerCount + 1 };
         else if (added == null && old.Group == null)
             plan = plan with { WorkerCount = plan.WorkerCount - 1 };
@@ -49,6 +75,25 @@ public sealed partial class Dispatcher
 {
     private async Task<Plan> ChangeWorkers(Store db, Job job, Connection connection, string dir, CancellationToken ct)
     {
+        while (true)
+        {
+            var current = job.Plan.Maintenance!;
+            var verified = await ChangeOneWorker(db, job, connection, dir, ct);
+            if (current.Worker is not { Remaining: { Length: > 0 } remaining } batch) return verified;
+
+            // Commit membership and advance the cursor together. After a restart only
+            // the next VM can be imported, even if its preflight has not started.
+            var next = new WorkerChange(remaining[0], Remaining: remaining[1..], Completed: batch.Completed + 1);
+            job.Plan = verified with { Maintenance = current with { Phase = MaintenancePhase.Review, Worker = next } };
+            job.Record(job.Step);
+            job.Step = "Checking remaining capacity · " + job.Plan.Maintenance!.Description;
+            Audit.Step(db, job, "workers", $"Verified worker {next.Completed} · {batch.New!.Name}");
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    private async Task<Plan> ChangeOneWorker(Store db, Job job, Connection connection, string dir, CancellationToken ct)
+    {
         var plan = job.Plan;
         var intent = plan.Maintenance!;
         var change = intent.Worker!;
@@ -56,8 +101,11 @@ public sealed partial class Dispatcher
         var old = intent.Vm == null ? null : original.Single(n => n.Name == intent.Vm);
         if (old?.Control == true || change.New?.Control == true || old != null && plan.Group(old)?.SeparateHosts == true)
             throw new SafeError("Cannot change this machine through worker maintenance.");
-        var desired = WorkerChange.Desired(plan, old, change.New);
-        var location = plan.Target();
+        var desired = WorkerChange.Desired(plan, old, change.New, change.Definition);
+        // Include a new group during placement checks, but keep a retiring group's
+        // definition available until the old VM is confirmed absent.
+        var inventoryPlan = old == null ? desired : plan;
+        var location = inventoryPlan.Target();
 
         async Task Save(MaintenancePhase phase, string message)
         {
@@ -83,7 +131,7 @@ public sealed partial class Dispatcher
         async Task<Node[]> Refresh(Node[] expected)
         {
             // Keep the committed membership unchanged until the final check.
-            var snapshot = new Job { Name = job.Name, Vip = job.Vip, Plan = plan, Nodes = expected };
+            var snapshot = new Job { Name = job.Name, Vip = job.Vip, Plan = inventoryPlan, Nodes = expected };
             return await UpgradeNodes(snapshot, connection, ct);
         }
 
@@ -94,7 +142,7 @@ public sealed partial class Dispatcher
             var offline = change.OfflineVm is Guid id ? new OfflineWorker(old!.Name, id) : null;
             var live = await Refresh(expected.Where(n => n.Name != offline?.Name).ToArray());
             Node[] all = offline == null ? live : [.. live, old!];
-            var report = await MaintenanceTool.Inspect(dir, plan, all, ct, offline);
+            var report = await MaintenanceTool.Inspect(dir, inventoryPlan, all, ct, offline);
             if (report.Server != plan.KubernetesVersion || report.Nodes.Any(n => n.Kubelet != plan.KubernetesVersion ||
                 n.Cordoned && n.Vm != old?.Name))
                 throw new SafeError("Resolve Kubernetes version drift and scheduling on the other nodes.");
@@ -125,7 +173,7 @@ public sealed partial class Dispatcher
             }
             if (change.New is { } candidate)
             {
-                await vm.Preflight(connection, location, [candidate], ct);
+                await vm.Preflight(connection, location, [candidate, .. change.Remaining ?? []], ct);
                 // Generate from the original secrets at the current releases.
                 // An old deployment's sealed YAML can reference pre-upgrade versions.
                 var staging = Directory.CreateDirectory(Path.Combine(dir, "worker")).FullName;

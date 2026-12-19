@@ -1,5 +1,13 @@
 # Talos Cluster Manager · 19 December 2026
 
+## Preview 19 · Cluster scaling
+
+- **Deployment details → Maintenance** now supports adding multiple workers to the default group or a named node pool. Administrators can create groups with their own sizing, labels, taints and placement. Each successful join is saved before the next import. Scale-in still requires selecting and confirming each VM. See [maintenance](MAINTENANCE.md).
+- [Automatic scale-out](AUTOSCALING.md) is off by default. Administrators can set per-group ceilings and cooldowns. Only sustained, eligible scheduling demand triggers additions. Policies are cleared on manager recovery and for a group after worker removal. No automatic VM deletion.
+- Local administrators can transition between one and three control planes with a matching verified etcd snapshot record less than 24 hours old. Both voters must remain online during the two-member transition. Host separation rules restrict scaling and the vSphere CSI driver blocks reduction to one voter. Keep direct recovery access and download the updated talosconfig afterward.
+- Release build passed without warnings. All 69 isolated check groups passed, including interrupted imports, verified membership, ambiguous retirement, policy limits and restore behavior. Additional access checks, privacy scan and diff checks passed. Chromium exercised the maintenance workflow, scale-out policy enable/disable, group creation, placement, confirmation, two worker joins and targeted removal review. Inspected light desktop and dark mobile layouts.
+- Live vCenter deployment, Talos joins, graceful reset, VM deletion and real Kubernetes scheduling were not exercised. The browser used disposable fixtures. The test host was stopped. Validate on a disposable cluster with independent backups before production use.
+
 ## Preview 18 · GitOps, security and GitHub runners
 
 - [Integration delivery](GITOPS-ADOPTION.md) supports direct installation, downloadable YAML, reviewed draft pull requests to GitHub or GHES, and point-in-time verification of Flux or Argo CD ownership. Use **Sync infrastructure across namespaces** on new infrastructure bootstraps. No existing sync was modified.

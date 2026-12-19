@@ -150,6 +150,7 @@ public static class ManagerHost
         builder.Services.AddSingleton<ClusterMonitor>();
         builder.Services.AddSingleton<ObservationMonitor>();
         if (tools.Ready) builder.Services.AddHostedService<MonitoringWorker>();
+        if (tools.Ready) builder.Services.AddHostedService<WorkerAutoscaler>();
         if (tools.Ready) builder.Services.AddHostedService<IntegrationWorker>();
         if (tools.Ready) builder.Services.AddHostedService<PublicationWorker>();
         builder.Services.AddSingleton<Dispatcher>();
@@ -171,6 +172,7 @@ public static class ManagerHost
             await VipPool.Initialize(db);
             await ObservationMonitor.Initialize(db);
             await IntegrationWorker.Initialize(db);
+            await WorkerPolicy.Initialize(db);
             await Profiles.Initialize(db);
             await SetupEndpoints.Initialize(db);
             await MachineLedger.Initialize(db);

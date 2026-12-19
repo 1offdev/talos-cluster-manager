@@ -89,7 +89,18 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection
         if (Failure == "destroy") throw new TimeoutException("sensitive-value");
         return Task.CompletedTask;
     }
-    public Task Preflight(Connection c, Plan plan, Node[] nodes, CancellationToken ct) => Task.CompletedTask;
+    public List<int> BatchSizes = [];
+    public Task Preflight(Connection c, Plan plan, Node[] nodes, CancellationToken ct)
+    {
+        if (Failure == "batch")
+        {
+            BatchSizes.Add(nodes.Length);
+            if (nodes.Any(n => plan.ForNode(n).Pool != "ResourcePool:build" || plan.Cpu(n) != 8 ||
+                plan.Ram(n) != 16 || plan.DiskSize(n) != 100 || plan.Group(n)?.EffectiveLabels()["workload"] != "runner"))
+                throw new Exception("Batch lost placement or sizing");
+        }
+        return Task.CompletedTask;
+    }
     public Task<string[]> InspectMissingImport(Connection connection, Plan plan, Node node, CancellationToken ct)
     {
         if (Vms.ContainsKey(node.Name)) throw new SafeError("A matching VM exists.");
@@ -108,7 +119,7 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection
         }
         if (Failure == "absent") throw new TimeoutException("sensitive-value");
         Vms.Add(node.Name, "vm-" + (Imports - rejectedImports));
-        if (Failure == "timeout") throw new TimeoutException("sensitive-value");
+        if (Failure == "timeout" || Failure == "batch" && Imports == 7) throw new TimeoutException("sensitive-value");
         if (Failure == "wait") await Task.Delay(Timeout.Infinite, ct);
         if (Failure == "browser")
         {

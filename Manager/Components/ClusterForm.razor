@@ -266,7 +266,8 @@
                     </details>
                     <details>
                         <summary>Named worker groups (@groups.Count)</summary>
-                        <p>Groups add workers to the base topology. Each gets a workload label by default. A taint requires matching tolerations. Use pod anti-affinity to keep replicas on distinct nodes.</p>
+                        <p>A worker group (also called a node pool) adds matching VMs to the base layout. Resize it later in Maintenance. Groups with host separation have a fixed size.</p>
+                        <p>Use a node selector to target a label. A toleration lets a pod pass a matching taint. Pod anti-affinity can keep replicas on different nodes.</p>
                         <div class="actions">
                             <div class="select">
                                 <select aria-label="Worker group preset" id="group-type" @bind="groupType">

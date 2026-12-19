@@ -216,6 +216,8 @@ internal static class RecoveryKit
         await ManagerBackups.Initialize(db);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM EtcdRequests; DELETE FROM KitExports;");
         await IntegrationWorker.PauseRestored(db);
+        await WorkerPolicy.Initialize(db);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM WorkerPolicies;");
         await ManagerBackups.Save(db, vault, settings with
         {
             Stream = Guid.NewGuid().ToString("N"),

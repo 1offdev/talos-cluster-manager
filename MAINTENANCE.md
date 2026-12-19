@@ -19,11 +19,30 @@ A browser disconnect leaves the worker running. **Stop maintenance** prevents fu
 
 ## Workers
 
-**Add worker** adds one default worker. **Remove worker** drains and permanently destroys the specified VM and its disk. **Replace worker** brings up a new VM using the same group and size and checks readiness before retiring the original. Confirm removal by typing `DELETE` followed by one space and the exact old VM name. Move local data and verify independent persistent-volume backups first. New machines use the current recorded versions and the original cluster secrets. Reapply individual machine edits manually.
+**Add worker** scales out the default or a named group by one or more VMs. Enter the number to **add**. For example, adding two to three leaves five. Review the per-VM settings, total extra capacity and DHCP leases. The manager checks the entire remaining batch before each import and records each successful join. Cancelling at a later review keeps verified members.
+
+A **worker group** (also called a **node pool**) is a set of Kubernetes worker VMs with the same sizing, placement and scheduling settings. A vCenter **resource pool** governs CPU and memory allocation. Several worker groups can share one resource pool.
+
+The local administrator can select **Create a named group** and optionally override placement. For example, name a group `runner`, use the default `workload=runner` label and give the runner pods a matching node selector. A `workload=runner:NoSchedule` taint keeps new pods without a matching toleration off those nodes. The toleration permits scheduling, while the selector directs pods there. [Automatic scale-out](AUTOSCALING.md) adds VMs when eligible pods cannot fit. GitHub ARC independently scales runner pods.
+
+Scale in one VM at a time. Removing the last worker in a named group drops its definition, and removing any worker disables automatic expansion for that group. Check workloads that use its labels first. A change in VM membership can invalidate a previous Talos rollback.
+
+**Remove worker** drains and permanently destroys the specified VM and its disk. **Replace worker** brings up a new VM using the same group and size and checks readiness before retiring the original. Confirm removal by typing `DELETE` followed by one space and the exact old VM name. Move local data and verify independent persistent-volume backups first. New machines use the current recorded versions and the original cluster secrets. Reapply individual machine edits manually.
 
 Adding and replacement require enough space for the extra VM, including a DHCP lease and room under the 25-machine limit. Host-separated groups and control-plane replacement are excluded. For a failed worker, first fence it in vCenter. Its powered-off VM, disk, original lease, BIOS UUID and corresponding non-ready Kubernetes node must still be identifiable. Resolve storage ownership and remaining regular pods independently. Uncertain ownership blocks replacement.
 
 After an interrupted import, verify the named VM's import task, placement and ownership. Resume only adopts the matching VM. After uncertain deletion, verify the old VM ID and Kubernetes UID and resolve the original request before resuming. The manager never repeats the pending deletion. The committed machine list changes after final checks. During recovery consult Activity for newly acquired VM IDs. Preserve manager database backups after scaling because discovery from VM names alone can report the original machine count.
+
+## Control planes
+
+The control plane runs the Kubernetes API and stores cluster state in **etcd**. A **quorum** is the majority of etcd voters needed to accept changes. Three voters can lose one. During the temporary two-voter stage, both must stay online. Avoid concurrent host or network maintenance. Spread the VMs across ESXi hosts for independent failure protection.
+
+1. As the local administrator, take a verified **etcd snapshot** in **Backups**. The manager requires a matching snapshot record under 24 hours old when work starts. Verify independent access to that backup and back up workload data separately.
+2. Choose **Expand control plane to three** to add two VMs using the current release, original secrets and control-plane sizing. Allow two DHCP leases. Talos joins the existing cluster without bootstrapping again.
+3. For a lab that can tolerate downtime, **Reduce control plane to one** keeps the first control plane. Review the two VM names carefully. Each is drained, gracefully reset to leave etcd and wipe its system disk, then deleted after shutdown and membership checks. Ensure workloads fit on the survivors. Host-separated control planes and clusters with the vSphere CSI driver cannot shrink.
+4. After either change, download the updated **talosconfig**, verify the API VIP and workload readiness, then take fresh cluster and manager backups.
+
+If interrupted, use Activity to identify the current target. The committed inventory stays at its previous size until both steps pass. Check membership on every surviving control plane and inspect vCenter tasks and console power state. Resume checks uncertain imports, resets and deletions without repeating those requests. If a reset did not finish, establish the current voting membership and VM identity before independent recovery. Never force a second removal while quorum is in doubt.
 
 ## Verification
 

@@ -52,6 +52,16 @@ var setup = new VCenterSetup(tools, connection, ct);
 var layout = new SetupRequest(p, SetupTemplate.Default, "svc-example", false);
 var strict = new VCenterSetup(new StrictCollector(tools), connection, ct);
 var preview = await strict.Review(layout);
+var reader = new VCenterSetup(new InventoryReader(tools), connection, ct);
+await Reject(() => reader.ExportLayout(layout, "bad/domain"), "SSO domain");
+await Reject(() => reader.ExportLayout(layout with { Account = "admin" }, preview.Domain), "dedicated");
+var export = await reader.ExportLayout(layout, preview.Domain);
+if (!export.Browse.SequenceEqual(preview.Browse) || !export.Targets.SequenceEqual(preview.Targets))
+    throw new Exception("Inventory-only plan diverged from attended setup.");
+var scripts = await reader.Scripts(export, readOnlyReview: true);
+await ScriptChecks.Validate(scripts, export, null);
+await Reject(() => reader.Scripts(export with { Labels = [.. export.Labels.Take(2), "/unexpected", .. export.Labels.Skip(3)] }), "Parent paths changed");
+await Reject(() => reader.VerifyExisting(layout), "service account");
 var noDrs = new VCenterSetup(new StrictCollector(tools, true), connection, ct);
 await Reject(() => noDrs.Review(layout), "compute resource lookup (configurationEx)");
 await noDrs.Review(layout with { Template = layout.Template with { CreatePools = false } });
@@ -63,7 +73,11 @@ standalone = standalone with
     Network = hostInventory.Networks.First().Id,
     Datastore = hostInventory.Datastores.First().Id
 };
-await noDrs.Review(layout with { Parent = standalone });
+var single = await noDrs.Review(layout with { Parent = standalone });
+if (single.Browse.Any(id => id.StartsWith("HostSystem:"))) throw new Exception("Standalone host has a direct grant.");
+var rootPool = (await new Govc(tools, connection, ct).Read(p.Compute, "resourcePool")).Ref("resourcePool");
+await Reject(() => reader.ExportLayout(layout with { Parent = p with { Pool = rootPool },
+    Template = layout.Template with { CreatePools = false } }, preview.Domain), "root resource pool");
 Console.WriteLine("PASS strict property collector, standalone compute and existing pool without DRS queries");
 await Reject(() => setup.Review(layout with { Template = layout.Template with { Environments = ["Test", "test"] } }), "distinct");
 await Reject(() => setup.Review(layout with { Template = layout.Template with { Folder = "../other" } }), "distinct");
@@ -75,6 +89,15 @@ if (paused.Root == null || paused.Targets[0].Folder == null || paused.Targets.An
 var profiles = await setup.Apply(paused, "Test!1234-secret<&", step => Task.CompletedTask);
 if (profiles.Length != 3 || profiles.Select(x => x.Placement.Folder).Distinct().Count() != 3 ||
     profiles.Select(x => x.Placement.Pool).Distinct().Count() != 3) throw new Exception("Wrong layout");
+var serviceLogin = connection with { Username = preview.Principal, Password = "Test!1234-secret<&" };
+var serviceReview = new VCenterSetup(new InventoryReader(tools, true), serviceLogin, ct);
+if (!(await serviceReview.VerifyExisting(layout)).SequenceEqual(profiles))
+    throw new Exception("Independent profile verification returned different destinations.");
+await Reject(() => new VCenterSetup(new InventoryReader(new WithoutDelete(tools), true), serviceLogin, ct)
+    .VerifyExisting(layout), "Missing privileges");
+await Reject(() => serviceReview.VerifyExisting(layout with { Template = layout.Template with { Folder = "Missing" } }),
+    "Managed folder missing");
+Console.WriteLine("PASS inventory-only scripts, standalone grants, limited verification and denied rights");
 await Reject(() => setup.Review(layout), "already exists");
 var resumed = await setup.Review(layout with { Resume = true });
 if (resumed.NewRoles.Length != 0 || resumed.Targets.Any(x => x.Folder == null || x.Pool == null)) throw new Exception("Lost setup state");
@@ -119,6 +142,7 @@ if (cleanup.Items.Any(i => i.Id == unrelated.Id) ||
     !cleanup.Items.Any(i => i.Id == childId && i.Remove && i.InventoryPath!.EndsWith("/Talos-Development/Nested")) ||
     !cleanup.Items.Any(i => i.Id == occupied.Id && i.InventoryPath!.EndsWith("/Talos Managed/Development/Occupied")))
     throw new Exception("Incorrect folder or pool scope");
+await ScriptChecks.Validate(await setup.Scripts(cleanup.Layout, cleanup), cleanup.Layout, cleanup);
 var mover = new Govc(tools, connection, ct);
 foreach (var item in cleanup.Items.Where(i => i.Remove))
 {

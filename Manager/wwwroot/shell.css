@@ -514,3 +514,36 @@ a.identity:hover { text-decoration: underline; }
     .masthead:has(.activity-toggle) .brand span { display: none; }
     .utilities .activity-toggle { padding-inline: .375rem; }
 }
+
+.vc-setup .setup-tabs {
+    display: flex;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+}
+.setup-tabs button {
+    flex: none;
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--muted);
+}
+.setup-tabs button[aria-selected="true"] { color: var(--link); border-color: var(--link); }
+.setup-tabs button:focus-visible { outline-offset: -3px; }
+#panel-script .command-block { margin: 0; }
+#panel-script .command-bar { flex-wrap: wrap; }
+#panel-script .command-bar strong { margin-right: auto; }
+#download-script { min-height: 2rem; padding: .25rem .5rem; }
+@media (max-width: 38rem) {
+    #panel-script .command-bar strong { flex-basis: 100%; }
+    #panel-script .command-bar { justify-content: start; }
+    #panel-script .command-bar :is(.button, button) { min-height: 3rem; }
+}
+#panel-script .command-block[data-value] pre {
+    max-height: 50vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    background: var(--canvas);
+    border-top: 1px solid var(--line);
+}
+#panel-script #setup-script { border: none; user-select: text; }

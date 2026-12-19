@@ -65,7 +65,8 @@ internal static partial class SetupEndpoints
         if (!applying)
         {
             await Audit.Write(db, "admin", "Inventory", $"Reviewed vCenter cleanup · {principal}");
-            return Results.Json(new { cleanup, endpoint = admin.Url, local, state.Profiles, ticket = protector.Protect(snapshot, TimeSpan.FromMinutes(10)) });
+            var (scripts, scriptsError) = await setup.TryScripts(cleanup.Layout, cleanup);
+            return Results.Json(new { cleanup, scripts, scriptsError, endpoint = admin.Url, local, state.Profiles, ticket = protector.Protect(snapshot, TimeSpan.FromMinutes(10)) });
         }
         if (form["confirmation"].ToString() != principal || !form.ContainsKey("exclusive") ||
             !Matches(protector, form["ticket"].ToString(), snapshot))

@@ -71,10 +71,15 @@ internal sealed partial class VCenterSetup(ITools tools, Connection privileged, 
         return ids;
     }
 
-    private async Task<(string Domain, bool Exists)> Account(string name)
+    private static void ValidateAccount(string name)
     {
         if (!Regex.IsMatch(name, @"\Asvc-[a-z0-9][a-z0-9_-]{1,43}\z"))
             throw new SafeError("Enter a dedicated local SSO name starting with svc- and lowercase letters, digits, underscores or hyphens.");
+    }
+
+    private async Task<(string Domain, bool Exists)> Account(string name)
+    {
+        ValidateAccount(name);
         var users = JsonSerializer.Deserialize<JsonElement>(await vc.Run(["sso.user.ls", "-json"]));
         var ids = users.EnumerateArray().Select(x => x.GetProperty("Id")).ToArray();
         var domains = ids.Select(x => x.GetProperty("Domain").GetString()!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -99,9 +104,7 @@ internal sealed partial class VCenterSetup(ITools tools, Connection privileged, 
 
     public async Task<SetupPlan> Review(SetupRequest request, bool cleanup = false)
     {
-        var p = request.Parent;
-        var template = request.Template;
-        template.Validate();
+        request.Template.Validate();
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TALOS_MANAGER_VM_ROOT")))
             throw new SafeError("An existing VM root restriction is configured. Use manual setup within the restricted parent.");
         if (privileged.Username.Split('\\').Last().Split('@')[0].Equals(request.Account, StringComparison.OrdinalIgnoreCase))
@@ -112,6 +115,50 @@ internal sealed partial class VCenterSetup(ITools tools, Connection privileged, 
             ? "That account already exists. Choose another name or explicitly finish a previous setup using the existing service password."
             : "The local service account was not found. Clear the resume option to create it.");
         if (exists) await CheckIdentity(principal);
+        var plan = await InspectLayout(request with { Resume = exists }, domain, cleanup ? LayoutCheck.Cleanup : LayoutCheck.Prepare);
+        var roles = await CheckRoles();
+        if (exists && !cleanup)
+        {
+            var p = request.Parent;
+            foreach (var id in plan.Browse) await Assigned(id, principal, roles["ReadOnly"], false);
+            if (plan.Root != null) await Assigned(plan.Root, principal, roles["ReadOnly"], false);
+            foreach (var target in plan.Targets)
+            {
+                if (target.Folder != null) await Assigned(target.Folder, principal, roles.GetValueOrDefault("TCM-VMs", int.MinValue), true);
+                if (target.Pool != null) await Assigned(target.Pool, principal, roles.GetValueOrDefault("TCM-Compute", int.MinValue), false);
+            }
+            await Assigned(p.Datastore, principal, roles.GetValueOrDefault("TCM-Storage", int.MinValue), false);
+            await Assigned(p.Network, principal, roles.GetValueOrDefault("TCM-Network", int.MinValue), false);
+        }
+        return plan with { NewRoles = Roles.Keys.Where(x => !roles.ContainsKey(x)).ToArray() };
+    }
+
+    // Inventory-only reviews cannot issue an Apply ticket. SSO and role checks run independently on the administrator's machine.
+    private static void ValidateReadOnlyRequest(SetupRequest request, string domain)
+    {
+        ValidateAccount(request.Account);
+        request.Template.Validate();
+        if (!Regex.IsMatch(domain, @"\A[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}\z") ||
+            domain.Split('.').Any(label => label.Length is < 1 or > 63 || label.StartsWith('-') || label.EndsWith('-')))
+            throw new SafeError("Enter the local vCenter SSO domain, for example sso.example.invalid.");
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TALOS_MANAGER_VM_ROOT")))
+            throw new SafeError("An existing VM root restriction is configured. Use manual setup within the restricted parent.");
+    }
+
+    internal Task<SetupPlan> ExportLayout(SetupRequest request, string domain)
+    {
+        ValidateReadOnlyRequest(request, domain);
+        return InspectLayout(request, domain, LayoutCheck.Prepare);
+    }
+
+    private enum LayoutCheck { Prepare, Cleanup, Verify }
+
+    private async Task<SetupPlan> InspectLayout(SetupRequest request, string domain, LayoutCheck check)
+    {
+        var cleanup = check == LayoutCheck.Cleanup;
+        var preparing = check == LayoutCheck.Prepare;
+        var p = request.Parent;
+        var template = request.Template;
         var current = await vm.Discover(privileged, p, ct);
         static string Label(Resource[] items, string id) => items.SingleOrDefault(i => i.Id == id)?.Name ??
             throw new SafeError("Select a visible resource in each field and reload inventory if needed.");
@@ -119,7 +166,7 @@ internal sealed partial class VCenterSetup(ITools tools, Connection privileged, 
             Label(current.Pools, p.Pool), Label(current.Datastores, p.Datastore), Label(current.Networks, p.Network)];
         var dc = p.Datacenter.Split('/').Last();
         var compute = await vc.Read(p.Compute, "resourcePool", "host");
-        if (!cleanup && template.CreatePools && p.Compute.StartsWith("ClusterComputeResource:", StringComparison.Ordinal) &&
+        if (preparing && template.CreatePools && p.Compute.StartsWith("ClusterComputeResource:", StringComparison.Ordinal) &&
             !(await vc.Read(p.Compute, "configurationEx")).DrsEnabled())
             throw new SafeError("Child pools require DRS on a compute cluster. Clear Create resource pools to use the selected pool.");
         var folders = await vc.List("f", dc, "name", "parent", "childEntity");
@@ -157,15 +204,19 @@ internal sealed partial class VCenterSetup(ITools tools, Connection privileged, 
             var folder = Child(folders, root?.Id, env);
             var pool = template.CreatePools ? Child(pools, p.Pool, template.PoolName(env)) : null;
             if (pool != null && (pool.Ref("owner") != p.Compute || !pool.Id.StartsWith("ResourcePool:")) ||
-                !cleanup && (folder?.Items("childEntity").Any() == true || pool?.Items("vm").Any() == true ||
+                preparing && (folder?.Items("childEntity").Any() == true || pool?.Items("vm").Any() == true ||
                     pool?.Items("resourcePool").Any() == true))
                 throw new SafeError($"The target for {env} is occupied or incompatible. Choose an empty target.");
             targets.Add(new(env, folder?.Id, template.CreatePools ? pool?.Id : p.Pool));
         }
-        if (root != null && root.Refs("childEntity").Any(id => !targets.Any(t => t.Folder == id)))
+        if (check != LayoutCheck.Verify && root != null && root.Refs("childEntity").Any(id => !targets.Any(t => t.Folder == id)))
             throw new SafeError("The managed root contains unrelated objects. Use a new dedicated root.");
         var browse = new HashSet<string> { dc, p.Compute };
-        foreach (var host in compute.Refs("host")) browse.Add(host);
+        // SetEntityPermissions rejects direct grants on standalone hosts and root pools.
+        if (p.Compute.StartsWith("ClusterComputeResource:", StringComparison.Ordinal))
+            foreach (var host in compute.Refs("host")) browse.Add(host);
+        if (preparing && !template.CreatePools && compute.Ref("resourcePool") == p.Pool)
+            throw new SafeError("vCenter does not allow direct grants on the root resource pool. Select a child pool or enable Create resource pools.");
         var center = await vc.Read(dc, "vmFolder");
         if (p.Folder != center.Ref("vmFolder")) browse.Add(p.Folder);
         if (template.CreatePools && compute.Ref("resourcePool") != p.Pool) browse.Add(p.Pool);
@@ -174,21 +225,7 @@ internal sealed partial class VCenterSetup(ITools tools, Connection privileged, 
             var sw = (await vc.Read(p.Network, "config.distributedVirtualSwitch")).Ref("config.distributedVirtualSwitch");
             if (sw != "") browse.Add(sw);
         }
-        var roles = await CheckRoles();
-        if (exists && !cleanup)
-        {
-            foreach (var id in browse) await Assigned(id, principal, roles["ReadOnly"], false);
-            if (root != null) await Assigned(root.Id, principal, roles["ReadOnly"], false);
-            foreach (var target in targets)
-            {
-                if (target.Folder != null) await Assigned(target.Folder, principal, roles.GetValueOrDefault("TCM-VMs", int.MinValue), true);
-                if (target.Pool != null) await Assigned(target.Pool, principal, roles.GetValueOrDefault("TCM-Compute", int.MinValue), false);
-            }
-            await Assigned(p.Datastore, principal, roles.GetValueOrDefault("TCM-Storage", int.MinValue), false);
-            await Assigned(p.Network, principal, roles.GetValueOrDefault("TCM-Network", int.MinValue), false);
-        }
-        return new(request with { Resume = exists }, principal, domain, root?.Id, targets.ToArray(), browse.Order().ToArray(),
-            Roles.Keys.Where(x => !roles.ContainsKey(x)).ToArray(), labels,
-            p.Folder == center.Ref("vmFolder"), p.Pool == compute.Ref("resourcePool"));
+        return new(request, request.Account + "@" + domain, domain, root?.Id, targets.ToArray(), browse.Order().ToArray(),
+            [], labels, p.Folder == center.Ref("vmFolder"), p.Pool == compute.Ref("resourcePool"));
     }
 }

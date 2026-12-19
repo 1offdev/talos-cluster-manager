@@ -1,5 +1,14 @@
 # Talos Cluster Manager · 19 December 2026
 
+## Unreleased · Independent vCenter setup and cleanup
+
+**vCenter settings → Prepare vCenter, export scripts or verify access** adds read-only setup export and limited-account verification. The review tabs offer copyable and downloadable Bash/govc and PowerCLI programs. These reproduce the reviewed inventory work independently. TCM still uses its own implementation when applying through the wizard. [Operator steps and prerequisites](ACCESS-AND-CONFIGURATION.md#run-setup-independently) cover dry runs, credential prompts, confirmations, verification and cleanup.
+
+- Export requires inventory visibility and a known SSO domain. Create or verify the local user in vSphere before running a script. Cleanup exports still require the privileged TCM review. PowerCLI leaves local SSO removal to the administrator. Independent runs cannot write manager settings, update ownership records or see later deployment changes.
+- Verification checks required placement privileges using the service account. It does not prove least privilege. vSphere rejects direct permissions on the compute root pool and standalone host. Setup requires child pools or an existing non-root pool and relies on the compute resource for standalone host visibility.
+- Release build, privacy scan, 58 application checks and 14 loopback simulator checks passed. Chromium tested read-only export, clipboard, exact download contents, keyboard navigation, mobile and desktop layouts, service verification, guided setup and cleanup with and without prior ownership records.
+- Both script variants ran against isolated TLS vSphere simulators, including repeat setup and cleanup. The PowerCLI test used PowerShell 7.7.1, VMware.VimAutomation.Core 13.5.2, fixture role definitions, synthetic prompts and simulated directory responses. Real SSO directory behavior and production permissions remain lab checks. No live infrastructure changes or cluster deployment were performed.
+
 ## Unreleased · Software sources and cache transfers
 
 [Administration → Software sources](OPERATIONS.md#software-sources-and-cache) adds mirror settings, reachability checks, manual uploads, digest verification and optional S3 caching. Migration previews include per-object sizes, local and approved remote totals, additional space and projected usage. The local limit defaults to 4 GiB with a 1 GiB disk reserve. Moves verify S3 contents before local removal. Restores keep S3 objects. After interruption, preview again to continue.

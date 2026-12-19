@@ -28,6 +28,7 @@ internal static partial class SetupEndpoints
     public static async Task<IResult> Handle(HttpContext ctx, Sessions sessions, Store db, IAntiforgery csrf,
         ITools tools, Vault vault, IDataProtectionProvider protection, OperationLog log)
     {
+        ctx.Response.Headers.CacheControl = "no-store";
         if (ctx.Request.ContentType?.Split(';')[0] != "application/x-www-form-urlencoded" ||
             ctx.Request.ContentLength is null or > 128000 || !sessions.Valid(ctx.User) || !await csrf.IsRequestValidAsync(ctx)) return Results.BadRequest();
         if (!SingleSignOn.ValidOrigin(ctx.Request.Scheme + "://" + ctx.Request.Host.Value))
@@ -70,18 +71,31 @@ internal static partial class SetupEndpoints
                     : null;
                 return Results.Json(new { inventory, state, suggested });
             }
-            if (action != "review" && !applying) return Results.BadRequest();
+            var setup = new VCenterSetup(tools, admin, ct);
+            var request = new SetupRequest(placement, template, Field("account"), form.ContainsKey("resume"));
+            if (action == "export" && Field("mode") == "export")
+            {
+                var layout = await setup.ExportLayout(request, Field("domain"));
+                var export = await setup.Scripts(layout, readOnlyReview: true);
+                await Audit.Write(db, "admin", "Inventory", $"Generated vCenter setup scripts from read-only inventory · {layout.Principal}");
+                return Results.Json(new { plan = layout, permissions = VCenterSetup.Roles, scripts = export });
+            }
+            if (action == "verify" && Field("mode") == "verify")
+            {
+                var verified = await setup.VerifyExisting(request);
+                await Audit.Write(db, "admin", "Inventory", $"Verified vCenter placement privileges · {request.Account}");
+                return Results.Json(new { verified = true, profiles = verified, principal = admin.Username });
+            }
+            if (Field("mode") is "export" or "verify" || action != "review" && !applying) return Results.BadRequest();
             if (Field("mode") == "cleanup")
             {
                 var cleanup = new SetupRequest(placement, template, Field("account"), true);
                 return await Cleanup(ctx, sessions, db, tools, vault, protection, admin, state, cleanup, applying, ct);
             }
-            var request = new SetupRequest(placement, template, Field("account"), form.ContainsKey("resume"));
             var handoff = Field("handoff");
             state.Validate(handoff);
             if (handoff != "keep" && Field("revision") != state.Revision)
                 throw new SafeError("Settings changed. Read inventory again.");
-            var setup = new VCenterSetup(tools, admin, ct);
             var plan = await setup.Review(request);
             var protector = protection.CreateProtector("vcenter-setup-review-v1").ToTimeLimitedDataProtector();
             // Free space is advisory and fluctuates independently of the reviewed inventory IDs.
@@ -89,7 +103,8 @@ internal static partial class SetupEndpoints
             if (!applying)
             {
                 await Audit.Write(db, "admin", "Inventory", "Reviewed vCenter service account and environment layout");
-                return Results.Json(new { plan, permissions = VCenterSetup.Roles, ticket = protector.Protect(snapshot, TimeSpan.FromMinutes(10)) });
+                var (scripts, scriptsError) = await setup.TryScripts(plan);
+                return Results.Json(new { plan, scripts, scriptsError, permissions = VCenterSetup.Roles, ticket = protector.Protect(snapshot, TimeSpan.FromMinutes(10)) });
             }
             if (Field("confirmation") != plan.Principal || !Matches(protector, Field("ticket"), snapshot))
                 throw new SafeError("Review expired, confirmation mismatched or inventory changed. Review again.");

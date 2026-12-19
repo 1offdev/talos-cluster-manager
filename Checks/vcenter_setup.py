@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.support.ui import WebDriverWait, Select
+from selenium.webdriver.common.keys import Keys
 
 base = "http://127.0.0.1:" + str(int(sys.argv[1]))
 endpoint = "https://127.0.0.1:" + str(int(sys.argv[2])) + "/"
@@ -49,11 +50,51 @@ with webdriver.Chrome(options=options, service=webdriver.ChromeService("/usr/bin
     pool_label = "Resources ·" if legacy else "RP1"
     find("#url")
     assert not driver.find_elements("css selector", "a[href='/vcenter-setup?mode=cleanup']")
-    def prepare(cleanup=False):
+    def scripts(cleanup=False, export=False):
+        submit = find("#vc-setup button[type=submit]")
+        summary = find("#tab-summary")
+        assert summary.get_attribute("aria-selected") == "true"
+        assert submit.is_displayed() != export
+        summary.send_keys(Keys.ARROW_RIGHT)
+        for tab, extension in [("govc", "sh"), ("powercli", "ps1")]:
+            selected = find("#tab-" + tab)
+            assert selected.get_attribute("aria-selected") == "true"
+            assert not submit.is_displayed() and not find("#setup-confirm").is_displayed()
+            filename = "tcm-" + ("cleanup" if cleanup else "prepare") + "." + extension
+            script = find("#setup-script").get_property("textContent")
+            assert endpoint.rstrip("/") in script and "TCM-Compute" in script
+            assert "temporary-fixture" not in script and "BEGIN CERTIFICATE" not in script
+            assert filename in find("#setup-check code").text
+            link = find("#download-script")
+            assert link.get_attribute("download") == filename
+            assert link.get_attribute("href").startswith("blob:" + base + "/")
+            if export:
+                assert driver.execute_async_script("""
+                    const done = arguments[1];
+                    fetch(arguments[0].href).then(response => response.text()).then(done);
+                """, link) == script
+                find("#panel-script button[aria-label='Copy script']").click()
+                wait(lambda: "copied" in find("#panel-script [role=status]").text)
+                for width, theme in [(390, "dark"), (1360, "light")]:
+                    driver.set_window_size(width, 980)
+                    Select(find("#appearance")).select_by_value(theme)
+                    driver.execute_script("arguments[0].scrollIntoView({block:'start'})", selected)
+                    assert driver.execute_script("return document.documentElement.scrollWidth <= window.innerWidth")
+                    if "--inspect" in sys.argv:
+                        driver.save_screenshot(f"/tmp/vc-export-{tab}-{width}.png")
+            selected.send_keys(Keys.ARROW_RIGHT)
+        assert summary.get_attribute("aria-selected") == "true"
+        assert find("#setup-script").get_property("textContent") == ""
+        assert submit.is_displayed() != export
+
+    def prepare(cleanup=False, mode="prepare", username="temporary-fixture", credential="temporary-fixture-password"):
         find("a[href='/vcenter-setup?mode=cleanup']" if cleanup else "a[href='/vcenter-setup']").click()
+        if mode != "prepare":
+            Select(find("#setup-mode")).select_by_value(mode)
+            assert find("#setup-temp").get_property("value") == ""
         find("#setup-endpoint").send_keys(endpoint)
-        find("#setup-operator").send_keys("temporary-fixture")
-        find("#setup-temp").send_keys("temporary-fixture-password")
+        find("#setup-operator").send_keys(username)
+        find("#setup-temp").send_keys(credential)
         driver.execute_script("arguments[0].value=arguments[1]", find("#setup-ca"), (root / "root.pem").read_text())
         assert driver.execute_async_script("""
             fetch('/vcenter-setup/run',{method:'POST',body:new URLSearchParams({step:'template'})})
@@ -79,6 +120,9 @@ with webdriver.Chrome(options=options, service=webdriver.ChromeService("/usr/bin
         pick("pool", pool_label)
         pick("network", "DistributedVirtualPortgroup:")
         step("Environment template")
+        if mode != "prepare":
+            assert not find("#setup-handoff").is_displayed()
+            return
         for width in [390, 1360]:
             driver.set_window_size(width, 1050)
             assert driver.execute_script("""
@@ -91,6 +135,7 @@ with webdriver.Chrome(options=options, service=webdriver.ChromeService("/usr/bin
 
     def apply(account):
         step("Review vCenter changes")
+        scripts()
         find("#setup-review summary").click()
         pool = next(row for row in find("#setup-review details").text.splitlines() if "TCM-Compute" in row)
         assert all(key in pool for key in ["Resource.AssignVMToPool", "VApp.Import", "VirtualMachine.Config.AddNewDisk", "VirtualMachine.Config.AdvancedConfig"])
@@ -111,6 +156,21 @@ with webdriver.Chrome(options=options, service=webdriver.ChromeService("/usr/bin
         for key in ["temp", "operator", "service", "repeat"]:
             assert find("#setup-" + key).get_property("value") == ""
         return principal, secret
+
+    if os.getenv("CHECK_EXPORT") == "1":
+        prepare(mode="export")
+        find("#setup-domain").send_keys("sso.example.invalid")
+        step("Review vCenter changes")
+        assert "Create or verify" in find("#setup-review").get_property("textContent")
+        assert not find("#setup-service").is_displayed()
+        scripts(export=True)
+        find("#setup-back").click()
+        assert not find("#download-script").get_attribute("href")
+        with sqlite3.connect(root / "data/manager.db") as db:
+            assert db.execute("SELECT Credentials FROM Admins").fetchone()[0] is None
+            assert db.execute("SELECT count(*) FROM EnvironmentProfiles").fetchone()[0] == 0
+        print("PASS read-only workflow, keyboard tabs, govc and PowerCLI previews, clipboard, exact download contents, mobile and desktop")
+        sys.exit(0)
 
     handoff = prepare()
     assert handoff.first_selected_option.get_attribute("value") == "create"
@@ -135,6 +195,15 @@ with webdriver.Chrome(options=options, service=webdriver.ChromeService("/usr/bin
     print("PASS admin setup, CSRF, layout, placement, mobile review, service-only connection, encrypted credentials and profiles")
     with sqlite3.connect(root/"data/manager.db") as db:
         snapshot = db.execute("SELECT * FROM EnvironmentProfiles ORDER BY Name").fetchall()
+    if os.getenv("CHECK_VERIFY") == "1":
+        prepare(mode="verify", username=principal, credential=secret)
+        assert find("#setup-account").get_property("readOnly")
+        step("Required access verified")
+        assert find("#setup-temp").get_property("value") == ""
+        with sqlite3.connect(root / "data/manager.db") as db:
+            assert db.execute("SELECT * FROM EnvironmentProfiles ORDER BY Name").fetchall() == snapshot
+        print("PASS independent service account verification")
+        sys.exit(0)
     if os.getenv("CHECK_CLEANUP") == "1" or legacy:
         if legacy:
             # Reproduce an older setup without saved profiles or creation records in the disposable fixture.
@@ -145,6 +214,7 @@ with webdriver.Chrome(options=options, service=webdriver.ChromeService("/usr/bin
         for item in ["access", "folders", "pools", "roles", "account"]:
             find(f"input[name=remove-{item}]").click()
         step("Review vCenter changes")
+        scripts(cleanup=True)
         review = find("#setup-review").text
         assert "Remove saved connection" in review and "Remove role" in review and ("Unverified" in review) == legacy
         paths = driver.find_elements("css selector", "#setup-review .cleanup-path")

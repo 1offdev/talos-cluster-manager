@@ -106,7 +106,7 @@ internal sealed partial class VCenterSetup
                 pool = await vm.InspectPool(privileged, parent, child, ct) ?? throw new SafeError("Pool creation was not confirmed.");
                 await Record(pool, target.Pool == null);
             }
-            profiles.Add(new(target.Name, parent with { Folder = folder, Pool = pool }, 2, 4, 4, 8, 50));
+            profiles.Add(Profile(target.Name, parent, folder, pool));
         }
         foreach (var id in plan.Browse.Append(root)) await Grant(id, "ReadOnly");
         await Grant(parent.Datastore, "TCM-Storage");
@@ -120,13 +120,7 @@ internal sealed partial class VCenterSetup
             await Grant(folder.Id, "TCM-VMs", true);
         }
         await checkpoint("Verify limited account inventory and placement privileges");
-        var inventory = await vm.Discover(service, parent, ct);
-        foreach (var profile in profiles)
-        {
-            profile.Validate(inventory);
-            await Vmware.VerifySetupPrivileges(limited, profile.Placement);
-        }
-        return profiles.ToArray();
+        return await VerifyProfiles(service, parent, profiles);
     }
 }
 

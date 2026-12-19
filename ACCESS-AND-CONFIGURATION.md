@@ -2,11 +2,15 @@
 
 ## Prepare vCenter
 
-The original manager administrator opens **vCenter settings → Prepare vCenter with temporary administrator access**. Have the vCenter administrator complete this attended setup in a trusted browser. Only the manager host needs govc. Use the manual account guide for an external directory account, a restricted VM root or a site that disallows local SSO administration.
+The original manager administrator opens **vCenter settings → Prepare vCenter, export scripts or verify access**. To keep privileged credentials outside TCM, [run setup independently](#run-setup-independently). To inspect a handoff, choose [Verify an existing service account](#verify-an-existing-service-account).
+
+### Review and apply through TCM
+
+Have the vCenter administrator complete this attended setup in a trusted browser. Only the manager host needs govc. Use the manual account guide for an external directory account, a restricted VM root or a site that disallows local SSO administration.
 
 1. Open the manager over HTTPS or localhost. Verify the vCenter address and CA before entering temporary credentials. The administrator needs local SSO user administration, inventory visibility, role and permission management, and rights to create folders and any requested resource pools.
 2. Choose a datacenter, compute resource, parent VM folder and parent resource pool. The environments share the chosen network and datastore.
-3. Choose a new local SSO username and edit the layout. The default creates **Talos Managed** with **Development**, **Test** and **Production** subfolders. In the separate compute tree it creates sibling pools such as **Talos-Development**. These use default shares and require DRS on a cluster. Clear the pool option to reuse the selected pool. **Save layout as default** stores only layout names and the pool choice.
+3. Choose a new local SSO username and edit the layout. The default creates **Talos Managed** with **Development**, **Test** and **Production** subfolders. In the separate compute tree it creates sibling pools such as **Talos-Development**. These use default shares and require DRS on a cluster. Clear the pool option to reuse a selected child pool. The implicit root pool can be a parent but cannot receive direct permissions. [vSphere permission rules](https://developer.broadcom.com/xapis/vsphere-web-services-api/latest/vim.AuthorizationManager.html) also give standalone hosts the permissions of their compute resource. **Save layout as default** stores only layout names and the pool choice.
 4. Under **Manager connection**, choose what TCM should do after verification. The wizard detects the endpoint from the URL you entered.
 5. Review the roles, targets and handoff. Use a distinct service password, store it securely and type the full service identity to confirm. Setup creates no VMs.
 
@@ -23,6 +27,52 @@ The manager processes the privileged username and password during setup without 
 **Check effective access before handoff.** VM rights propagate inside each environment folder, including deletion of any VM placed there. Keep unrelated workloads outside. Compute, network and storage grants apply directly to the selected resources. Check inherited permissions and group membership separately in vCenter.
 
 If interrupted, inspect **Audit log** and vCenter. Completed changes remain. If the service account was created, choose **Resume setup** with its current password and the same layout. Resolve occupied targets, role differences or permission conflicts before continuing. Setup never resets an existing password or automatically removes resources.
+
+### Run setup independently
+
+1. Choose **Export scripts with read-only access**. Use an account that can see the target inventory, including parent folders, pools, hosts, datastore and network. Select the placement, specify the local vCenter SSO domain and choose the service account name and layout. A read-only review cannot confirm directory membership or role definitions.
+2. Review **Summary**, then choose **govc** or **PowerCLI**. Download one script. Both implement the same inventory plan. Applying through TCM runs its own operations and can create the account directly via SSO. The standalone scripts do not call TCM, write manager profiles or report results back.
+3. Treat the file as sensitive executable infrastructure data. It contains the endpoint, instance UUID, principal, names, IDs, paths and privileges. Review it before running. Keep it out of public repositories. Supply the trusted CA separately. Never disable TLS checks.
+4. In **vSphere Client → Administration → Single Sign On → Users and Groups**, create or verify the dedicated local user in the specified domain. Check group memberships, inherited privileges and any other consumers. Use your approved password manager. Neither script needs the service password.
+5. Run a dry run on a trusted administrator workstation with full inventory and permission visibility. Stop concurrent changes. Review the results before using the separate apply command. Type the requested confirmation at the prompt. Use only one execution method.
+
+**Bash** requires Python 3.9 or newer and govc 0.56.2 on the executable search path. Trust the issuing CA on the workstation or set `GOVC_TLS_CA_CERTS` to the PEM path. Run from the download directory. To inspect the plan offline without signing in, use the following command.
+
+```bash
+bash ./tcm-prepare.sh --plan
+```
+
+For a read-only check against vCenter, run the script without arguments.
+
+```bash
+bash ./tcm-prepare.sh
+```
+
+Only after checking the targets and privileges, apply the setup.
+
+```bash
+bash ./tcm-prepare.sh --apply
+```
+
+**PowerCLI** requires PowerShell 7.4 or newer, VMware.VimAutomation.Core and a locally trusted vCenter certificate. Run from the download directory. Start with a read-only check.
+
+```powershell
+pwsh -NoProfile -File ./tcm-prepare.ps1
+```
+
+Only after checking the targets and privileges, apply the setup.
+
+```powershell
+pwsh -NoProfile -File ./tcm-prepare.ps1 -Apply
+```
+
+An interruption may leave earlier changes in place. Check vCenter tasks, assignments and inventory before retrying. Matching empty resources can be reused. Scripts have no persistent ownership records and cannot roll back changes automatically.
+
+### Verify an existing service account
+
+Sign in to the wizard with the limited account in `svc-name@domain` form. Choose the original parent folder, parent pool, network, datastore and template. TCM resolves each environment under those parents and checks the same effective placement privileges used for guided setup, including VM deletion and power-off. Verification makes no vCenter changes and saves no credentials or profiles. It cannot establish that the account has no additional privileges. Review group membership and unrelated access separately.
+
+After verification, use **vCenter settings** to save the limited connection and configure placement profiles as needed. Keep the original template and execution records for review and future cleanup.
 
 ### Update an existing TCM-Compute role
 
@@ -55,6 +105,34 @@ For a clean setup test, **keep the saved connection and permissions in place unt
 Cleanup removes the matching local connection and profiles first. It revokes eligible direct grants before removing selected empty folders and pools, unused custom roles and the dedicated local SSO account. It checks destroyed deployment records for child folders and pools. Unexpected contents block cleanup. It preserves layout defaults, VIPs, deployment history and audit events.
 
 If interrupted, inspect **Audit log** and vCenter tasks before starting a fresh review. If the connection is gone but setup records remain, use **Review remaining vCenter setup resources** in vCenter settings. Completed changes remain. Do not assume that closing the browser cancels an operation already submitted to vCenter.
+
+### Run reviewed cleanup independently
+
+The **govc** and **PowerCLI** tabs on cleanup review use the same selected removals and retained items as the summary. Generating a cleanup plan still requires a privileged review in TCM to check SSO, all direct grants, dependencies and ownership. Independently created resources may lack ownership records. Never approve unverified items without independent evidence.
+
+Download one script and follow the same workstation requirements as setup. Finish teardown and check for any new or unrelated consumers immediately before execution. Scripts cannot check changes in TCM after export. Remove the matching local connection and profiles separately. Keep credentials available for recovery until access has been verified.
+
+Run a dry run from the download directory with your chosen tool.
+
+```bash
+bash ./tcm-cleanup.sh
+```
+
+```powershell
+pwsh -NoProfile -File ./tcm-cleanup.ps1
+```
+
+**Destructive step.** Only after verifying the removal list, ownership and exclusive access, run the corresponding command and confirm the requested identity. The govc script can delete a selected SSO account. With PowerCLI, finish any approved account removal manually in vSphere after checking remaining access.
+
+```bash
+bash ./tcm-cleanup.sh --apply
+```
+
+```powershell
+pwsh -NoProfile -File ./tcm-cleanup.ps1 -Apply
+```
+
+If cleanup stops, generate a fresh review of remaining resources. Never assume all removals succeeded.
 
 ### Remove an unused connection
 

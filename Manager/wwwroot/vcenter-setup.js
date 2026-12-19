@@ -19,7 +19,130 @@ const names = ["Read inventory", "Continue", cleanup ? "Review removals" : "Revi
 let page = 0, ticket = "", busy = false, timer;
 form.noValidate = true;
 
+const workflow = document.getElementById("setup-mode");
+let mode = form.dataset.mode;
+const initialHelp = new Map(["setup-intro", "setup-parents", "setup-pools-label", "setup-pool-help", "setup-shared", "setup-env-help"]
+    .map(id => [id, document.getElementById(id)?.textContent]));
+function configure() {
+    if (cleanup) return;
+    const verify = mode === "verify";
+    const exporting = mode === "export";
+    const title = verify ? "Verify service account access" : exporting ? "Export vCenter setup scripts" : "Prepare vCenter";
+    document.querySelector(".vc-setup h1").textContent = title;
+    document.title = title + " · Talos Cluster Manager";
+    const operatorLabel = verify ? "Service account" : exporting ? "Inventory reader" : "Temporary administrator";
+    form.querySelector("label[for=setup-operator]").textContent = operatorLabel;
+    form.querySelector("label[for=setup-temp]").textContent = operatorLabel + " password";
+    fields.operator.placeholder = verify ? "svc-talos-manager@sso.example.invalid" : "";
+    document.getElementById("setup-intent").textContent = {
+        prepare: "Use an account with local SSO user administration, inventory, role and permission management rights. Review the plan before applying it.",
+        export: "Sign in with read access to the target inventory. A vCenter administrator can review and run the exported script independently. No administrator password is needed here.",
+        verify: "Sign in with the limited account, including its local SSO domain. TCM checks inventory visibility and required permissions without changing vCenter or saving the connection."
+    }[mode];
+    const verifyHelp = {
+        "setup-intro": "Check access after independent setup or a permissions change. This check cannot rule out extra privileges.",
+        "setup-parents": "Select the original placement. The account must see the folder above the managed folder and the pool above the environment pools.",
+        "setup-pools-label": "Setup used dedicated child pools",
+        "setup-pool-help": "Clear this option if all environments use the selected pool.",
+        "setup-shared": "Use the original network and datastore. No VMs will be created.",
+        "setup-env-help": "Enter the existing environment names, separated by commas."
+    };
+    for (const [id, text] of initialHelp)
+        document.getElementById(id).textContent = verify ? verifyHelp[id] : text;
+    document.getElementById("setup-template-options").hidden = verify;
+    form.querySelectorAll("[data-apply]").forEach(node => node.hidden = mode !== "prepare");
+    document.getElementById("setup-sso").hidden = !exporting;
+    fields.domain.required = exporting;
+    fields.account.readOnly = verify;
+    document.getElementById("setup-identity").textContent = verify
+        ? "Use the original template below to check access to each environment."
+        : exporting ? "An administrator must create this dedicated user in vSphere before applying the script."
+        : "The local SSO domain is detected from vCenter. Use a dedicated account outside administrative groups.";
+    document.getElementById("setup-export-note").hidden = !exporting;
+    document.getElementById("setup-approval").hidden = exporting;
+    steps[3].textContent = verify ? "4. Results" : exporting ? "4. Export" : "4. Review";
+    names[2] = verify ? "Verify access" : exporting ? "Review scripts" : "Review changes";
+}
+if (workflow) {
+    workflow.value = mode;
+    configure();
+    workflow.addEventListener("change", () => {
+        clearCredentials();
+        fields.account.value = fields.account.defaultValue;
+        fields.resume.checked = false;
+        mode = workflow.value;
+        configure();
+        message("");
+    });
+}
+
+const tabs = Array.from(form.querySelectorAll('[role="tab"]'));
+const summaryPanel = document.getElementById("panel-summary");
+const scriptPanel = document.getElementById("panel-script");
+const scriptCode = document.getElementById("setup-script");
+const download = document.getElementById("download-script");
+let scripts;
+
+function selectTab(tab) {
+    for (const option of tabs) {
+        option.setAttribute("aria-selected", String(option === tab));
+        option.tabIndex = option === tab ? 0 : -1;
+    }
+    const summary = tab === tabs[0];
+    summaryPanel.hidden = !summary;
+    scriptPanel.hidden = summary;
+    next.hidden = !summary || mode === "export";
+    if (download.hasAttribute("href")) URL.revokeObjectURL(download.href);
+    download.removeAttribute("href");
+    scriptCode.textContent = "";
+    scriptPanel.querySelectorAll('[role="status"]').forEach(status => status.textContent = "");
+    if (summary) return;
+
+    scriptPanel.setAttribute("aria-labelledby", tab.id);
+    const bash = tab.id === "tab-govc";
+    const filename = "tcm-" + (cleanup ? "cleanup" : "prepare") + (bash ? ".sh" : ".ps1");
+    document.getElementById("setup-script-name").textContent = filename;
+    document.getElementById("setup-script-guide").textContent = bash
+        ? "Use a trusted workstation with Bash, Python 3.9 or later and govc 0.56.2. Trust the vCenter CA locally or set GOVC_TLS_CA_CERTS to the PEM file path."
+        : "Use a fresh PowerShell 7.4 or newer session with VMware.VimAutomation.Core and a trusted vCenter certificate.";
+    document.querySelector("#setup-check code").textContent = (bash ? "bash ./" : "pwsh -NoProfile -File ./") + filename;
+    scriptCode.textContent = bash ? scripts.govc : scripts.powercli;
+    scriptCode.parentElement.scrollTop = scriptCode.parentElement.scrollLeft = 0;
+    download.href = URL.createObjectURL(new Blob([scriptCode.textContent], {type: "text/plain;charset=utf-8"}));
+    download.download = filename;
+}
+
+for (const [index, tab] of tabs.entries()) {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", event => {
+        const target = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1}[event.key];
+        if (target === undefined) return;
+        event.preventDefault();
+        const selected = tabs[(target + tabs.length) % tabs.length];
+        selectTab(selected);
+        selected.focus();
+    });
+}
+
+function reviewScripts(result) {
+    scripts = result.scripts;
+    const available = !!(scripts?.govc && scripts?.powercli);
+    tabs[0].parentElement.hidden = !available;
+    const warning = document.getElementById("setup-scripts-error");
+    warning.textContent = result.scriptsError || "Scripts are unavailable for this plan.";
+    warning.hidden = available;
+    document.getElementById("setup-export-note").hidden = !available || mode !== "export";
+    selectTab(tabs[0]);
+}
+
+function clearScripts() {
+    scripts = null;
+    selectTab(tabs[0]);
+    next.hidden = false;
+}
+
 function show(index) {
+    if (index !== 3) clearScripts();
     page = index;
     panels.forEach((panel, i) => {
         panel.hidden = i !== index;
@@ -39,6 +162,7 @@ function clearCredentials() {
     clearTimeout(timer);
     for (const name of ["operator", "temporary", "service-password", "repeat", "confirmation"]) fields[name].value = "";
     ticket = "";
+    clearScripts();
 }
 function touch() {
     clearTimeout(timer);
@@ -106,7 +230,7 @@ function review({plan, permissions}) {
     const node = document.getElementById("setup-review");
     const {template, resume} = plan.request;
     node.replaceChildren();
-    line(node, resume ? "Verify existing account" : "Create local SSO account", plan.principal);
+    line(node, mode === "export" ? "Required local SSO account" : resume ? "Verify existing account" : "Create local SSO account", plan.principal);
     line(node, fields.endpoint.value, plan.labels.join(" · "));
     line(node, template.folder, plan.root ? "Reuse " + plan.root : "Create managed folder");
     for (const target of plan.targets) {
@@ -122,10 +246,10 @@ function review({plan, permissions}) {
     const scopes = { "TCM-VMs": "Environment folders and descendants", "TCM-Compute": "Target pools only",
         "TCM-Storage": "Selected datastore only", "TCM-Network": "Selected network only" };
     for (const [role, privileges] of Object.entries(permissions)) {
-        line(details, (plan.newRoles.includes(role) ? "Create " : "Reuse ") + role, scopes[role] + " · " + privileges.join(", "));
+        line(details, (mode === "export" ? "Create or verify " : plan.newRoles.includes(role) ? "Create " : "Reuse ") + role, scopes[role] + " · " + privileges.join(", "));
     }
     node.append(details);
-    line(node, fields.handoff.selectedOptions[0].text, effects[fields.handoff.value]);
+    if (mode !== "export") line(node, fields.handoff.selectedOptions[0].text, effects[fields.handoff.value]);
     document.getElementById("setup-principal").textContent = plan.principal;
 }
 
@@ -312,6 +436,8 @@ async function send(step) {
         keys.push("remove-access", "remove-folders", "remove-pools", "remove-roles", "remove-account", "exclusive");
     }
     if (step !== "template") keys.push("endpoint", "operator", "temporary", "ca", "datacenter", "compute", "pool", "folder", "datastore", "network", "account", "resume", "handoff");
+    if (!cleanup) body.set("mode", mode);
+    if (step === "export") keys.push("domain");
     if (step === "review" || step === "apply") body.set("revision", revision);
     if (step === "apply") {
         keys.push("service-password", "repeat", "confirmation");
@@ -393,7 +519,7 @@ async function run(label, task, applying = false) {
     } finally {
         spinner.remove();
         if (applying) clearCredentials();
-        else touch();
+        else if (!form.hidden) touch();
         busy = inputs.disabled = next.disabled = back.disabled = false;
         if (!form.hidden && !status.textContent) panels[page].querySelector("h2").focus();
     }
@@ -415,42 +541,60 @@ back.addEventListener("click", () => {
 });
 form.addEventListener("submit", event => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || next.hidden) return;
     for (const input of panels[page].querySelectorAll("input, select, textarea")) if (!input.reportValidity()) return;
     if (page === 0) {
+        if (mode === "verify" && !/^svc-[a-z0-9][a-z0-9_-]{1,43}@[^@\\\s]+$/i.test(fields.operator.value.trim()))
+            return message("Use the dedicated account in svc-name@domain format.", true);
         fill("datacenter", []);
         resetChildren(true);
         return run("Reading inventory…", inventory);
     }
-    if (page === 1) return show(2);
-    if (page === 2) return run("Checking account, roles and target locations…", async () => {
-        const result = await send("review");
+    if (page === 1) {
+        if (mode === "verify") fields.account.value = fields.operator.value.trim().split("@")[0].toLowerCase();
+        return show(2);
+    }
+    if (page === 2 && mode === "verify") return run("Checking service account access…", async () => {
+        const result = await send("verify");
+        if (!result.verified) throw new Error("Could not confirm service account access.");
+        complete(result);
+        clearCredentials();
+    });
+    if (page === 2) return run(mode === "export" ? "Preparing scripts…" : "Checking account, roles and target locations…", async () => {
+        const result = await send(mode === "export" ? "export" : "review");
         ticket = result.ticket;
         if (cleanup) reviewCleanup(result); else review(result);
+        reviewScripts(result);
         show(3);
     });
+    if (!ticket || mode === "export" || mode === "verify") return;
     if (fields["service-password"].value !== fields.repeat.value) return message("Service passwords must match.", true);
     if (fields.confirmation.value !== document.getElementById("setup-principal").textContent)
         return message("Enter the complete account name, including the domain.", true);
     run(cleanup ? "Rechecking inventory and removing reviewed resources. Keep this page open…" : "Applying and verifying setup. Keep this page open…", async () => {
-        const result = await send("apply");
-        const done = document.getElementById("setup-complete");
-        const info = done.querySelector("div");
-        if (cleanup) {
-            for (const item of result.removed) line(info, "Removed", item);
-        } else {
-            line(info, result.principal, {
-                create: "Limited connection and profiles saved.",
-                replace: "Credentials and certificate trust updated. Existing profiles retained.",
-                keep: "Manager settings unchanged. Share the service credentials securely."
-            }[result.handoff]);
-            for (const profile of result.profiles) line(info, profile.name, profile.placement.folder + " · " + profile.placement.pool);
-        }
-        form.hidden = true;
-        document.querySelector(".setup-progress").hidden = true;
-        if (cleanup) document.getElementById("cleanup-warning").hidden = true;
-        done.hidden = false;
-        done.querySelector("h2").focus();
+        complete(await send("apply"));
     }, true);
 });
+
+function complete(result) {
+    const done = document.getElementById("setup-complete");
+    const info = done.querySelector("div");
+    if (cleanup) {
+        for (const item of result.removed) line(info, "Removed", item);
+    } else {
+        if (result.verified) {
+            line(info, result.principal, "Required access verified. This check cannot rule out additional privileges. Save the connection separately in vCenter settings.");
+        } else line(info, result.principal, {
+            create: "Limited connection and profiles saved.",
+            replace: "Credentials and certificate trust updated. Existing profiles retained.",
+            keep: "Manager settings unchanged. Share the service credentials securely."
+        }[result.handoff]);
+        for (const profile of result.profiles) line(info, profile.name, profile.placement.folder + " · " + profile.placement.pool);
+    }
+    form.hidden = true;
+    document.querySelector(".setup-progress").hidden = true;
+    if (cleanup) document.getElementById("cleanup-warning").hidden = true;
+    done.hidden = false;
+    done.querySelector("h2").focus();
+}
 next.disabled = false;

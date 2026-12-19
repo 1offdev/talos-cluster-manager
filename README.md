@@ -44,7 +44,7 @@ Open [the local dashboard](http://localhost:5080/) and, on first run only, read 
 cat ~/.local/share/talos-manager/setup-token
 ```
 
-Create an administrator, then open **vCenter settings → [Prepare vCenter with temporary administrator access](ACCESS-AND-CONFIGURATION.md#prepare-vcenter)** to create a limited account, VM folders and optional resource pools. If you already have a limited account, enter it directly in vCenter settings. The network must provide DHCP and a reserved Kubernetes VIP outside the DHCP pool.
+Create an administrator, then open **vCenter settings → [Prepare vCenter, export scripts or verify access](ACCESS-AND-CONFIGURATION.md#prepare-vcenter)**. Use guided setup or [export a govc or PowerCLI script](ACCESS-AND-CONFIGURATION.md#run-setup-independently) with read-only inventory access. A vCenter administrator can review and run the script on a trusted workstation. If you already have a limited account, verify its placement privileges or enter it directly in vCenter settings. The network must provide DHCP and a reserved Kubernetes VIP outside the DHCP pool.
 
 Keep the dashboard on loopback. The data directory and encryption keys must stay private and outside the repository. See [operation and verification](FINAL-REPORT.md) for backups, teardown risks and limitations.
 

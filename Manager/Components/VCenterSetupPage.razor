@@ -21,17 +21,28 @@
         }
         else
         {
-            <p>Create a local vCenter SSO service account and prepare dedicated locations for clusters. The manager supplies the VMware tools.</p>
+            <p id="setup-intro">Set up a dedicated service account and cluster locations. You can also give your vCenter administrator a standalone script.</p>
         }
         <ol class="setup-progress" aria-label="Preparation steps">
             <li aria-current="step">1. Sign in</li><li>2. Placement</li><li>3. Layout</li><li>4. Review</li>
         </ol>
-        <form id="vc-setup" data-mode="@(Cleanup ? "cleanup" : "prepare")" class="stack" method="post" action="/vcenter-setup/run" autocomplete="off">
+        <form id="vc-setup" data-mode="@(Cleanup ? "cleanup" : Mode is "verify" or "export" ? Mode : "prepare")" class="stack" method="post" action="/vcenter-setup/run" autocomplete="off">
             <AntiforgeryToken />
             <fieldset class="stack" id="setup-fields">
                 <section class="stack" data-panel>
-                    <h2 tabindex="-1">Temporary administrator access</h2>
-                    <p>Use an account with local SSO user administration, inventory, role and permission management rights. These credentials stay in this page during setup and are cleared after applying, leaving or 10 minutes of inactivity. Decline any browser prompt to save them.</p>
+                    <h2 tabindex="-1">@(Cleanup ? "Temporary administrator access" : "Choose how to prepare vCenter")</h2>
+                    @if (!Cleanup)
+                    {
+                        <div>
+                            <label for="setup-mode">Workflow</label>
+                            <select id="setup-mode" aria-describedby="setup-intent">
+                                <option value="prepare">Review and apply through TCM</option>
+                                <option value="export">Export scripts with read-only access</option>
+                                <option value="verify">Verify an existing service account</option>
+                            </select>
+                        </div>
+                    }
+                    <p id="setup-intent" aria-live="polite">Use an account with local SSO user administration, inventory, role and permission management rights.</p>
                     <div>
                         <label for="setup-endpoint">vCenter URL</label>
                         <input required id="setup-endpoint" type="url" name="endpoint" maxlength="512" placeholder="https://vcenter.example.com/" />
@@ -46,6 +57,7 @@
                             <input required type="password" id="setup-temp" name="temporary" maxlength="512" autocomplete="off" />
                         </div>
                     </div>
+                    <p>TCM clears these temporary credentials when you finish, leave or spend 10 minutes inactive. Decline any browser prompt to save them.</p>
                     <details>
                         <summary>Certificate trust</summary>
                         <label for="setup-ca">Trusted CA certificates (PEM)</label>
@@ -62,7 +74,7 @@
                     }
                     else
                     {
-                        <p>Select the existing parents for the new layout. The VM folder controls where permissions apply. The resource pool determines how VMs share CPU and memory.</p>
+                        <p id="setup-parents">Select the existing parents for the new layout. The VM folder controls where permissions apply. The resource pool determines how VMs share CPU and memory.</p>
                     }
                     <div class="pair">
                         @foreach (var (key, label) in Choices)
@@ -73,21 +85,26 @@
                             </div>
                         }
                     </div>
-                    <p hidden="@Cleanup">All environments will share the selected network and datastore. No VMs will be created.</p>
+                    <p hidden="@Cleanup" id="setup-shared">All environments will share the selected network and datastore. No VMs will be created.</p>
                 </section>
                 <section class="stack" data-panel hidden>
                     <h2 tabindex="-1">Service account</h2>
                     <div>
                         <label for="setup-account">Local SSO username</label>
                         <input id="setup-account" name="account" value="svc-talos-manager" maxlength="48" pattern="svc-[a-z0-9][a-z0-9_\-]{1,43}" required />
-                        <p>The local SSO domain is detected from vCenter. Use a dedicated account outside administrative groups.</p>
+                        <p id="setup-identity">The local SSO domain is detected from vCenter. Use a dedicated account outside administrative groups.</p>
                     </div>
-                    <label hidden="@Cleanup"><input type="checkbox" name="resume" /> Resume setup for an existing service account using its current password</label>
+                    <div hidden id="setup-sso">
+                        <label for="setup-domain">Local SSO domain</label>
+                        <input id="setup-domain" name="domain" maxlength="253" placeholder="sso.example.invalid" spellcheck="false" />
+                        <p>Ask the administrator for the local vCenter sign-in domain. It can differ from the server’s DNS domain.</p>
+                    </div>
+                    <label hidden="@Cleanup" data-apply><input type="checkbox" name="resume" /> Resume setup for an existing service account using its current password</label>
                     <h2>@(Cleanup ? "Original environment layout" : "Environment template")</h2>
                     <div>
                         <label for="setup-env">Environment names</label>
                         <input name="environments" id="setup-env" required maxlength="400" value="@string.Join(", ", defaults.Environments)" />
-                        <p hidden="@Cleanup">Enter up to eight comma-separated names. Each gets its own VM folder and, optionally, a matching pool.</p>
+                        <p hidden="@Cleanup" id="setup-env-help">Enter up to eight comma-separated names. Each gets its own VM folder and, optionally, a matching pool.</p>
                     </div>
                     <div class="pair">
                         <div>
@@ -99,8 +116,8 @@
                             <input id="setup-prefix" name="prefix" required maxlength="48" value="@defaults.PoolPrefix" />
                         </div>
                     </div>
-                    <label><input type="checkbox" name="pools" checked="@defaults.CreatePools" /> @(Cleanup ? "Setup used dedicated child pools" : "Create resource pools under the selected parent")</label>
-                    <p hidden="@Cleanup">Child pools use vSphere defaults. On a compute cluster, DRS must already be enabled. Adding pools can change resource shares. Clear this option to use one existing pool.</p>
+                    <label><input type="checkbox" name="pools" checked="@defaults.CreatePools" /> <span id="setup-pools-label">@(Cleanup ? "Setup used dedicated child pools" : "Create resource pools under the selected parent")</span></label>
+                    <p hidden="@Cleanup" id="setup-pool-help">Child pools use vSphere defaults. On a compute cluster, DRS must already be enabled. Adding pools can change resource shares. To reuse one pool, clear this option and select an existing child pool. vCenter does not allow direct grants on the implicit root pool.</p>
                     <div class="well stack" id="setup-tree" aria-live="polite"></div>
                     @if (Cleanup)
                     {
@@ -114,11 +131,11 @@
                             <label><input type="checkbox" name="remove-account" /> Dedicated local SSO service account</label>
                         </div>
                     }
-                    <div class="row" hidden="@Cleanup">
+                    <div class="row" hidden="@Cleanup" id="setup-template-options">
                         <button type="button" id="setup-template">Save layout as default</button>
                         <span>Only names and the pool option are saved.</span>
                     </div>
-                    <div class="stack" hidden="@Cleanup">
+                    <div class="stack" hidden="@Cleanup" data-apply>
                         <div>
                             <h2>Manager connection</h2>
                             <p id="setup-current"></p>
@@ -132,33 +149,77 @@
                 </section>
                 <section class="stack" data-panel hidden>
                     <h2 tabindex="-1">Review vCenter changes</h2>
-                    <div class="well stack" id="setup-review"></div>
-                    @if (Cleanup)
-                    {
-                        <p class="warning">This cannot be undone. Older setups lack creation records. Confirm ownership of each unverified item and check for other consumers, including linked vCenters. Stop other administrators and automation from placing resources here while cleanup runs.</p>
-                        <label><input type="checkbox" name="exclusive" required /> I verified that every removal is dedicated to this setup, including any unverified items. I have full inventory visibility and exclusive access during cleanup.</label>
-                    }
-                    <p hidden="@Cleanup" class="warning">The VM role allows deleting any VM placed in an environment folder. Keep unrelated workloads outside these folders. This setup never grants cluster configuration or role management rights.</p>
-                    <div class="pair" hidden="@Cleanup">
+                    <div role="tablist" class="setup-tabs" aria-label="Review format" hidden>
+                        <button type="button" role="tab" id="tab-summary" aria-controls="panel-summary" aria-selected="true">Summary</button>
+                        <button type="button" role="tab" id="tab-govc" aria-controls="panel-script" tabindex="-1" aria-selected="false">govc</button>
+                        <button type="button" role="tab" id="tab-powercli" aria-controls="panel-script" tabindex="-1" aria-selected="false">PowerCLI</button>
+                    </div>
+                    <p id="setup-scripts-error" class="warning" hidden></p>
+                    <div id="panel-script" class="stack" role="tabpanel" tabindex="0" hidden>
                         <div>
-                            <label for="setup-service">Service account password</label>
-                            <input type="password" id="setup-service" name="service-password" required="@(!Cleanup)" minlength="16" maxlength="127" autocomplete="new-password" />
+                            <h3>Run independently</h3>
+                            <p id="setup-script-guide"></p>
+                            <p>TCM does not execute this script. It changes vCenter independently and leaves TCM settings untouched. Protect the inventory details in this file.</p>
                         </div>
-                        <div>
-                            <label for="setup-repeat">Confirm service password</label>
-                            <input type="password" id="setup-repeat" name="repeat" required="@(!Cleanup)" minlength="16" maxlength="127" autocomplete="new-password" />
+                        @if (Cleanup)
+                        {
+                            <p class="warning">Confirm ownership and exclusive access before running cleanup. Check that no deployments depend on these resources. Remove the matching connection and profiles separately in vCenter settings. If requested, finish removing the local SSO user in vSphere when the script directs you to.</p>
+                        }
+                        else
+                        {
+                            <p>First, create or confirm the dedicated local SSO user in vSphere and check its groups. After setup, <a href="/vcenter-setup?mode=verify" data-enhance-nav="false">verify service account access</a> with the same placement and layout.</p>
+                        }
+                        <div class="command-block" data-value="true">
+                            <div class="command-bar">
+                                <strong id="setup-script-name"></strong>
+                                <a class="button" id="download-script" download><Icon Name="arrow-down-tray" />Download</a>
+                                <button type="button" aria-label="Copy script"><Icon Name="document-duplicate" />Copy</button>
+                            </div>
+                            <span role="status"></span>
+                            <pre tabindex="0" aria-labelledby="setup-script-name"><code id="setup-script"></code></pre>
+                        </div>
+                        <div class="command-block" id="setup-check">
+                            <div class="command-bar">
+                                <strong>Dry run</strong>
+                                <button type="button" aria-label="Copy dry run command"><Icon Name="document-duplicate" />Copy</button>
+                            </div>
+                            <p>From the download directory, run this read-only check. Follow the script’s instructions to apply changes separately.</p>
+                            <pre><code></code></pre>
+                            <span role="status"></span>
                         </div>
                     </div>
-                    <p hidden="@Cleanup">Keep the service password in your password manager. It must differ from the administrator password. Resuming never resets a password.</p>
-                    <div>
-                        <div class="actions confirmation-name">
-                            <label for="setup-confirm">Enter <strong id="setup-principal"></strong> to confirm</label>
-                            <button type="button" class="copy" id="copy-principal" aria-label="Copy service account"><Icon Name="document-duplicate" /></button>
-                            <span id="copy-result" role="status"></span>
+                    <div id="panel-summary" class="stack" role="tabpanel" aria-labelledby="tab-summary" tabindex="0">
+                        <p id="setup-export-note" hidden>Choose govc or PowerCLI above to download a script. The administrator must confirm the account, roles and placement in vCenter. TCM has made no vCenter changes.</p>
+                        <div class="well stack" id="setup-review"></div>
+                        @if (Cleanup)
+                        {
+                            <p class="warning">This cannot be undone. Older setups lack creation records. Confirm ownership of each unverified item and check for other consumers, including linked vCenters. Stop other administrators and automation from placing resources here while cleanup runs.</p>
+                            <label><input type="checkbox" name="exclusive" required /> I verified that every removal is dedicated to this setup, including any unverified items. I have full inventory visibility and exclusive access during cleanup.</label>
+                        }
+                        <p hidden="@Cleanup" class="warning">The VM role allows deleting any VM placed in an environment folder. Keep unrelated workloads outside these folders. This setup never grants cluster configuration or role management rights.</p>
+                        <div class="stack" id="setup-approval">
+                            <div class="pair" hidden="@Cleanup">
+                                <div>
+                                    <label for="setup-service">Service account password</label>
+                                    <input type="password" id="setup-service" name="service-password" required="@(!Cleanup)" minlength="16" maxlength="127" autocomplete="new-password" />
+                                </div>
+                                <div>
+                                    <label for="setup-repeat">Confirm service password</label>
+                                    <input type="password" id="setup-repeat" name="repeat" required="@(!Cleanup)" minlength="16" maxlength="127" autocomplete="new-password" />
+                                </div>
+                            </div>
+                            <p hidden="@Cleanup">Keep the service password in your password manager. It must differ from the administrator password. Resuming never resets a password.</p>
+                            <div>
+                                <div class="actions confirmation-name">
+                                    <label for="setup-confirm">Enter <strong id="setup-principal"></strong> to confirm</label>
+                                    <button type="button" class="copy" id="copy-principal" aria-label="Copy service account"><Icon Name="document-duplicate" /></button>
+                                    <span id="copy-result" role="status"></span>
+                                </div>
+                                <input id="setup-confirm" name="confirmation" required autocomplete="off" spellcheck="false" />
+                            </div>
+                            <p>Keep this page open. If interrupted, inspect vCenter and the audit log before resuming. Completed changes remain in place.</p>
                         </div>
-                        <input id="setup-confirm" name="confirmation" required autocomplete="off" spellcheck="false" />
                     </div>
-                    <p>Keep this page open. If interrupted, inspect vCenter and the audit log before resuming. Completed changes remain in place.</p>
                 </section>
             </fieldset>
             <div id="setup-status" role="status" tabindex="-1"></div>

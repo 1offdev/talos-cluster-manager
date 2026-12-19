@@ -5,7 +5,7 @@
         <div>
             <StepTitle>Connect to vCenter</StepTitle>
             <p>Use a dedicated vSphere account with VM permissions limited to the folder managed by Talos.</p>
-            <a href="/vcenter-setup" data-enhance-nav="false">Prepare vCenter with temporary administrator access</a>
+            <a href="/vcenter-setup" data-enhance-nav="false">Prepare vCenter, export scripts or verify access</a>
             @if (Saved != null || cleanupRecords)
             {
                 <p><a href="/vcenter-setup?mode=cleanup" data-enhance-nav="false">@(Saved != null ? "Remove managed vCenter environment" : "Review remaining vCenter setup resources")</a></p>

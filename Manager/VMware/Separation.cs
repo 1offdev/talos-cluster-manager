@@ -13,7 +13,7 @@ public sealed partial class Vmware : ISeparation
     private static async Task CheckDrs(Govc vc, Placement placement)
     {
         if (!placement.Compute.StartsWith("ClusterComputeResource:") ||
-            (await vc.Read(placement.Compute, "configurationEx.drsConfig.enabled")).Text("configurationEx.drsConfig.enabled") != "True")
+            !(await vc.Read(placement.Compute, "configurationEx")).DrsEnabled())
             throw new SafeError("Host separation requires a vSphere cluster with DRS enabled.");
         await Require(vc, await Roles(vc), placement.Compute, "Host.Inventory.EditCluster");
     }

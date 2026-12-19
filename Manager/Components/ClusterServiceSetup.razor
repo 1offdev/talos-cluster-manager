@@ -40,9 +40,10 @@
                 <p>Policy · @review.Scope</p>
                 <p>Explicit selection only. Binding waits for a consumer. Data and storage costs can persist after claims are removed. This action creates no volume.</p>
             }
-            <label>Type @Job.Name to approve these changes
+            <div>
+                <ConfirmationLabel For="service-confirm" Value="@Job.Name" Purpose="approve these changes" />
                 <input id="service-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" disabled="@busy" />
-            </label>
+            </div>
             <div class="actions">
                 <button type="button" disabled="@busy" @onclick="Back">Back</button>
                 <button type="button" disabled="@(busy || confirmation != Job.Name)" class="primary" @onclick="Create">

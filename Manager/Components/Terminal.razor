@@ -19,6 +19,8 @@
                 </button>
             }
         </div>
+        <button type="button" id="wrap-terminal" aria-pressed="false" title="Wrap long lines in all panes">Wrap lines</button>
+        <button type="button" id="terminal-sidebar" aria-controls="navigation" aria-expanded="true">Hide sidebar</button>
         <button type="button" id="expand-terminal" aria-pressed="false">Expand</button>
     </div>
     <div class="term-tabs" role="group" aria-label="Terminal sessions">
@@ -39,7 +41,7 @@
     <template id="term-pane">
         <section class="term-pane">
             <div class="term-tools">
-                <select aria-label="Target">
+                <select aria-label="Target" data-cluster="@SelectedCluster">
                     <option value="0">Local tools</option>
                     @foreach (var cluster in clusters)
                     {
@@ -71,6 +73,7 @@
 </main>
 
 @code {
+    [SupplyParameterFromQuery(Name = "cluster")] public string? SelectedCluster { get; set; }
     private (int Id, string Name, bool Flux, bool Argo)[] clusters = [];
     private string[] centers = [];
     private static readonly (string Mode, string Label, string Path)[] Layouts = [

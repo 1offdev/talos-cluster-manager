@@ -117,6 +117,14 @@ internal static class OperationsChecks
         if (FleetReview.For(job, history) is not { Good: 1, Issues: 1, Unknown: 1, TalosTarget: "v1.14.8", KubernetesTarget: "1.37.1" })
             throw new Exception("Health counts or upgrade path incorrect");
         await CheckDetails(db, job, sample, stamp);
+        const string fault = """{"Fault":{"Detail":{"Fault":{"privilegeId":"VApp.Import","missingPrivileges":[{"privilegeIds":["Network.Assign","private-value"]}]}}}}""";
+        var failure = ImportAccess.Failure(fault);
+        if (failure == null || !failure.Contains("VApp.Import") || !failure.Contains("Network.Assign") || failure.Contains("private") ||
+            !ImportAccess.RecentPrivileges("""{"tasks":[{"state":"error","error":""" + fault + "}]}").SequenceEqual(["Network.Assign", "VApp.Import"]) ||
+            ImportAccess.Failure("open private-path: permission denied")?.Contains("manager host") != true)
+            throw new Exception("Unsafe import diagnostics.");
+        job.Importing = node.Name;
+        job.Error = failure + " sensitive-value";
         var data = await SupportBundle.Build(db, job, default);
         using var zip = new ZipArchive(new MemoryStream(data));
         if (zip.Entries.Count != 4) throw new Exception("Missing diagnostics");
@@ -125,6 +133,9 @@ internal static class OperationsChecks
             using var reader = new StreamReader(file.Open());
             var text = await reader.ReadToEndAsync();
             using var json = JsonDocument.Parse(text);
+            if (file.Name == "deployment.json" && (!json.RootElement.GetProperty("importAccessDenied").GetBoolean() ||
+                json.RootElement.GetProperty("missingImportPrivileges").GetArrayLength() != 2))
+                throw new Exception("Missing import diagnostics.");
             if (new[] { "private", "operator", "sensitive", "192.0.2", "vm-99" }.Any(x => text.Contains(x, StringComparison.OrdinalIgnoreCase)))
                 throw new Exception("Sensitive data in diagnostics");
         }

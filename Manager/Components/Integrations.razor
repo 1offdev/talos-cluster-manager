@@ -7,6 +7,21 @@
         @if (Attention > 0) { <span class="warning"> · Needs attention (@Attention)</span> }
     </h2>
     <div class="stack">
+        @if (busy || Active)
+        {
+            var pending = history.FirstOrDefault(x => x.Status is "Queued" or "Running");
+            <div class="work-status" role="status">
+                <i class="work-spinner" aria-hidden="true"></i>
+                <div>
+                    @if (pending == null) { <strong>Submitting installation…</strong> }
+                    else
+                    {
+                        <strong>@(AddOn.Catalog.FirstOrDefault(a => a.Id == pending.App)?.Label ?? "Integration") · @pending.Status</strong>
+                        <p>Work continues if you leave. Open Activity in the header to return.</p>
+                    }
+                </div>
+            </div>
+        }
         @if (unavailable && error == null) { <p role="status">Loading installation history…</p> }
         @if (ShowInstall)
         {
@@ -52,10 +67,6 @@
             </div>
         }
         @if (error != null) { <p class="warning" role="alert">@error</p> }
-        @if (Controller != null && Active)
-        {
-            <p role="status">An integration is queued or running. Wait for it to finish before starting another operation.</p>
-        }
         @if (ShowInstall)
         {
             <fieldset class="stack" disabled="@(busy || Active || unavailable)">
@@ -130,7 +141,13 @@
                     {
                         <p class="warning">Confirm only after inspecting and clearing the earlier partial installation. An existing release cannot be adopted.</p>
                     }
-                    <label>Type @Job.Name to authorize installation<input id="integration-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" /></label>
+                    <div>
+                        <div class="actions confirmation-name">
+                            <label for="integration-confirm">Enter <strong>@Job.Name</strong> to authorize installation</label>
+                            <CopyValue Value="@Job.Name" Label="cluster name" />
+                        </div>
+                        <input id="integration-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" spellcheck="false" />
+                    </div>
                     <div class="actions">
                         <button type="button" @onclick="Cancel">Cancel</button>
                         <button type="button" disabled="@(confirmation != Job.Name)" class="primary" @onclick="Install">Install integration</button>
@@ -203,7 +220,7 @@
     {
         if (!firstRender) return;
         var ct = stop.Token;
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
         try
         {
             while (await timer.WaitForNextTickAsync(ct))

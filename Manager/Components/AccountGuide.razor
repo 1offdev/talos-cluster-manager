@@ -1,7 +1,7 @@
 <details class="account-guide">
     <summary>Set up a limited vCenter account</summary>
     <div class="stack">
-        <p>Use an administrator in the vSphere Client for this one-time setup. Enter only the service account in this form.</p>
+        <p>For manual setup, use an administrator in the vSphere Client. Enter only the limited account in the connection form.</p>
         <h3>1. Reserve a VM folder</h3>
         <p>Under <strong>VMs and Templates</strong>, right-click the datacenter and choose <strong>New Folder → New VM and Template Folder</strong>. Name it <strong>Talos Managed</strong>. Keep this folder and its subfolders exclusive to this manager.</p>
         <p class="warning">vCenter grants rights by inventory location. The account could delete any VM that inherits its role, including a VM moved into this folder later. It can also read sensitive VM configuration. Keep unrelated workloads outside this tree.</p>
@@ -29,8 +29,8 @@
                 VirtualMachine.Config.Annotation<br />
                 VirtualMachine.Config.AdvancedConfig</code></dd>
             <dt>Talos Cluster Manager · Compute</dt>
-            <dd>On the target resource pool only, allow assigning a VM and importing an appliance. Leave propagation off for existing pools. For optional child pools, grant Resource.CreatePool on a dedicated parent and propagate Resource.AssignVMToPool and VApp.Import to its children.</dd>
-            <dd><code>Resource.AssignVMToPool<br />VApp.Import</code></dd>
+            <dd>Assign directly on each target resource pool. Leave propagation off for existing pools. During import, vCenter checks disk creation and advanced configuration on the pool as well as the VM folder. For optional child pools, grant Resource.CreatePool on a dedicated parent and ensure its children inherit the four privileges below.</dd>
+            <dd><code>Resource.AssignVMToPool<br />VApp.Import<br />VirtualMachine.Config.AddNewDisk<br />VirtualMachine.Config.AdvancedConfig</code></dd>
             <dt>Talos Cluster Manager · Storage</dt>
             <dd>On the target datastore only, allow space allocation. Leave propagation off.</dd>
             <dd><code>Datastore.AllocateSpace</code></dd>

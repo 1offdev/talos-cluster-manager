@@ -77,7 +77,8 @@ input:read-only:not([type="checkbox"], [type="radio"]) { background: var(--subdu
 textarea { resize: vertical; }
 .select { display: grid; grid-template-columns: 1fr 2.25rem; }
 .select svg { pointer-events: none; grid-area: 1 / 2; place-self: center; }
-select { appearance: none; grid-area: 1 / 1 / 2 / 3; padding-right: 2.25rem; text-overflow: ellipsis; }
+select { text-overflow: ellipsis; }
+.select > select { appearance: none; grid-area: 1 / 1 / 2 / 3; padding-right: 2.25rem; }
 button, .button {
     display: inline-flex;
     justify-content: center;

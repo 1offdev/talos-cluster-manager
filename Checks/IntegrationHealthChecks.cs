@@ -161,6 +161,8 @@ internal static class IntegrationHealthChecks
         flux["items"]![0]!["status"]!["conditions"]![0]!["status"] = "True";
         flux["items"]![1]!["status"]!["conditions"]![0]!["reason"] = "BuildFailed";
         Expect("flux-sync", flux.ToJsonString(), "Degraded", "referenced files");
+        flux["items"]![1]!["status"]!["conditions"]![0]!["message"] = "namespace transformation produces ID conflict: " + Sensitive;
+        Expect("flux-sync", flux.ToJsonString(), "Degraded", "Namespace conflict");
         Expect("flux-sync", """{"kind":"List","items":[]}""", "Missing");
         Expect("cpi", Workloads(["daemonset/vsphere-cpi"], 0), "Degraded");
         Expect("cpi", Workloads(["daemonset/other"], 1), "Missing");

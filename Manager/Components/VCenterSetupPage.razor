@@ -1,0 +1,189 @@
+@page "/vcenter-setup"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator")]
+@inject Store Db
+
+<PageTitle>@Title · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack vc-setup">
+    <div class="user-heading">
+        <a href="/?view=Connection" data-enhance-nav="false">vCenter settings</a>
+        <h1>@Title</h1>
+    </div>
+    @if (!SingleSignOn.ValidOrigin(Context.Request.Scheme + "://" + Context.Request.Host.Value))
+    {
+        <p role="alert">Open the manager over HTTPS or on localhost before entering administrator credentials.</p>
+    }
+    else
+    {
+        @if (Cleanup)
+        {
+            <p class="warning" id="cleanup-warning">Finish cluster teardown first. Keep the saved connection for review. Cleanup removes matching direct grants and can remove dedicated setup resources. It never targets VMs, networks or datastores.</p>
+        }
+        else
+        {
+            <p>Create a local vCenter SSO service account and prepare dedicated locations for clusters. The manager supplies the VMware tools.</p>
+        }
+        <ol class="setup-progress" aria-label="Preparation steps">
+            <li aria-current="step">1. Sign in</li><li>2. Placement</li><li>3. Layout</li><li>4. Review</li>
+        </ol>
+        <form id="vc-setup" data-mode="@(Cleanup ? "cleanup" : "prepare")" class="stack" method="post" action="/vcenter-setup/run" autocomplete="off">
+            <AntiforgeryToken />
+            <fieldset class="stack" id="setup-fields">
+                <section class="stack" data-panel>
+                    <h2 tabindex="-1">Temporary administrator access</h2>
+                    <p>Use an account with local SSO user administration, inventory, role and permission management rights. These credentials stay in this page during setup and are cleared after applying, leaving or 10 minutes of inactivity. Decline any browser prompt to save them.</p>
+                    <div>
+                        <label for="setup-endpoint">vCenter URL</label>
+                        <input required id="setup-endpoint" type="url" name="endpoint" maxlength="512" placeholder="https://vcenter.example.com/" />
+                    </div>
+                    <div class="pair">
+                        <div>
+                            <label for="setup-operator">Temporary administrator</label>
+                            <input required id="setup-operator" name="operator" maxlength="256" autocomplete="off" spellcheck="false" />
+                        </div>
+                        <div>
+                            <label for="setup-temp">Temporary administrator password</label>
+                            <input required type="password" id="setup-temp" name="temporary" maxlength="512" autocomplete="off" />
+                        </div>
+                    </div>
+                    <details>
+                        <summary>Certificate trust</summary>
+                        <label for="setup-ca">Trusted CA certificates (PEM)</label>
+                        <textarea id="setup-ca" name="ca" maxlength="20000" rows="5" spellcheck="false"></textarea>
+                        <p>Leave blank to use system trust. The same CA is used for the limited connection. TLS verification is required.</p>
+                    </details>
+                </section>
+                <section class="stack" data-panel hidden>
+                    <h2 tabindex="-1">Placement</h2>
+                    @if (Cleanup)
+                    {
+                        <p id="setup-suggested" role="status" hidden></p>
+                        <p>Select the same parents, datastore and network used during setup. Choose the folder above the managed root and the pool above the environment pools.</p>
+                    }
+                    else
+                    {
+                        <p>Select the existing parents for the new layout. The VM folder controls where permissions apply. The resource pool determines how VMs share CPU and memory.</p>
+                    }
+                    <div class="pair">
+                        @foreach (var (key, label) in Choices)
+                        {
+                            <div>
+                                <label for="@("setup-" + key)">@label</label>
+                                <select name="@key" id="@("setup-" + key)" required></select>
+                            </div>
+                        }
+                    </div>
+                    <p hidden="@Cleanup">All environments will share the selected network and datastore. No VMs will be created.</p>
+                </section>
+                <section class="stack" data-panel hidden>
+                    <h2 tabindex="-1">Service account</h2>
+                    <div>
+                        <label for="setup-account">Local SSO username</label>
+                        <input id="setup-account" name="account" value="svc-talos-manager" maxlength="48" pattern="svc-[a-z0-9][a-z0-9_\-]{1,43}" required />
+                        <p>The local SSO domain is detected from vCenter. Use a dedicated account outside administrative groups.</p>
+                    </div>
+                    <label hidden="@Cleanup"><input type="checkbox" name="resume" /> Resume setup for an existing service account using its current password</label>
+                    <h2>@(Cleanup ? "Original environment layout" : "Environment template")</h2>
+                    <div>
+                        <label for="setup-env">Environment names</label>
+                        <input name="environments" id="setup-env" required maxlength="400" value="@string.Join(", ", defaults.Environments)" />
+                        <p hidden="@Cleanup">Enter up to eight comma-separated names. Each gets its own VM folder and, optionally, a matching pool.</p>
+                    </div>
+                    <div class="pair">
+                        <div>
+                            <label for="setup-root">Managed folder</label>
+                            <input id="setup-root" name="root" required maxlength="48" value="@defaults.Folder" />
+                        </div>
+                        <div>
+                            <label for="setup-prefix">Resource pool prefix</label>
+                            <input id="setup-prefix" name="prefix" required maxlength="48" value="@defaults.PoolPrefix" />
+                        </div>
+                    </div>
+                    <label><input type="checkbox" name="pools" checked="@defaults.CreatePools" /> @(Cleanup ? "Setup used dedicated child pools" : "Create resource pools under the selected parent")</label>
+                    <p hidden="@Cleanup">Child pools use vSphere defaults. On a compute cluster, DRS must already be enabled. Adding pools can change resource shares. Clear this option to use one existing pool.</p>
+                    <div class="well stack" id="setup-tree" aria-live="polite"></div>
+                    @if (Cleanup)
+                    {
+                        <div class="stack">
+                            <h2>Choose what to remove</h2>
+                            <label><input type="checkbox" name="remove-access" required /> Remove the matching saved connection, its profiles and eligible direct permissions (required)</label>
+                            <p>Also remove any selected resources below that pass the safety checks.</p>
+                            <label><input type="checkbox" name="remove-folders" /> Empty managed folders, including verified folders from destroyed clusters</label>
+                            <label><input type="checkbox" name="remove-pools" /> Empty environment pools and matching child pools from destroyed clusters</label>
+                            <label><input type="checkbox" name="remove-roles" /> Unused TCM roles</label>
+                            <label><input type="checkbox" name="remove-account" /> Dedicated local SSO service account</label>
+                        </div>
+                    }
+                    <div class="row" hidden="@Cleanup">
+                        <button type="button" id="setup-template">Save layout as default</button>
+                        <span>Only names and the pool option are saved.</span>
+                    </div>
+                    <div class="stack" hidden="@Cleanup">
+                        <div>
+                            <h2>Manager connection</h2>
+                            <p id="setup-current"></p>
+                        </div>
+                        <div>
+                            <label for="setup-handoff">After verification</label>
+                            <select id="setup-handoff" name="handoff" aria-describedby="setup-effect" required></select>
+                            <p id="setup-effect" aria-live="polite"></p>
+                        </div>
+                    </div>
+                </section>
+                <section class="stack" data-panel hidden>
+                    <h2 tabindex="-1">Review vCenter changes</h2>
+                    <div class="well stack" id="setup-review"></div>
+                    @if (Cleanup)
+                    {
+                        <p class="warning">This cannot be undone. Older setups lack creation records. Confirm ownership of each unverified item and check for other consumers, including linked vCenters. Stop other administrators and automation from placing resources here while cleanup runs.</p>
+                        <label><input type="checkbox" name="exclusive" required /> I verified that every removal is dedicated to this setup, including any unverified items. I have full inventory visibility and exclusive access during cleanup.</label>
+                    }
+                    <p hidden="@Cleanup" class="warning">The VM role allows deleting any VM placed in an environment folder. Keep unrelated workloads outside these folders. This setup never grants cluster configuration or role management rights.</p>
+                    <div class="pair" hidden="@Cleanup">
+                        <div>
+                            <label for="setup-service">Service account password</label>
+                            <input type="password" id="setup-service" name="service-password" required="@(!Cleanup)" minlength="16" maxlength="127" autocomplete="new-password" />
+                        </div>
+                        <div>
+                            <label for="setup-repeat">Confirm service password</label>
+                            <input type="password" id="setup-repeat" name="repeat" required="@(!Cleanup)" minlength="16" maxlength="127" autocomplete="new-password" />
+                        </div>
+                    </div>
+                    <p hidden="@Cleanup">Keep the service password in your password manager. It must differ from the administrator password. Resuming never resets a password.</p>
+                    <div>
+                        <div class="actions confirmation-name">
+                            <label for="setup-confirm">Enter <strong id="setup-principal"></strong> to confirm</label>
+                            <button type="button" class="copy" id="copy-principal" aria-label="Copy service account"><Icon Name="document-duplicate" /></button>
+                            <span id="copy-result" role="status"></span>
+                        </div>
+                        <input id="setup-confirm" name="confirmation" required autocomplete="off" spellcheck="false" />
+                    </div>
+                    <p>Keep this page open. If interrupted, inspect vCenter and the audit log before resuming. Completed changes remain in place.</p>
+                </section>
+            </fieldset>
+            <div id="setup-status" role="status" tabindex="-1"></div>
+            <div class="actions">
+                <a class="button" data-enhance-nav="false" href="/?view=Connection">Cancel</a>
+                <button type="button" id="setup-back" hidden>Back</button>
+                <button type="submit" class="primary" disabled>Read inventory</button>
+            </div>
+        </form>
+        <section class="well stack" hidden id="setup-complete">
+            <h2 tabindex="-1">@(Cleanup ? "Cleanup complete" : "Service account verified")</h2>
+            <div class="stack"></div>
+            <a href="/?view=Connection" data-enhance-nav="false">Return to vCenter settings</a>
+        </section>
+        <script type="module" src="@Assets["vcenter-setup.js"]"></script>
+    }
+</main>
+
+@code {
+    [SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
+    private bool Cleanup => Mode == "cleanup";
+    private string Title => Cleanup ? "Remove managed vCenter environment" : "Prepare vCenter";
+    [CascadingParameter] private HttpContext Context { get; set; } = default!;
+    private static readonly (string, string)[] Choices = [("datacenter", "Datacenter"), ("compute", "Compute resource"),
+        ("folder", "Parent VM folder"), ("pool", "Parent resource pool"), ("datastore", "Datastore"), ("network", "Network")];
+    private SetupTemplate defaults = SetupTemplate.Default;
+    protected override async Task OnInitializedAsync() => defaults = await SetupEndpoints.Defaults(Db);
+}

@@ -1,7 +1,7 @@
 @attribute [Authorize(Roles = "Administrator")]
 
 <ConsoleNav Administrator="true" Current="@view.ToString()" Navigate="OpenView" Unavailable="@(saved == null)">
-    @if (Active != null)
+    @if (saved != null && Active != null)
     {
         <button type="button" aria-current="@(view == View.Status ? "page" : null)" @onclick="() => Select(selected)">
             <Icon Name="queue-list" />Deployment details
@@ -24,7 +24,7 @@
     {
         <p role="status">Loading workspace…</p>
     }
-    else if (view == View.Connection)
+    else if (view == View.Connection || saved == null)
     {
         <div class="intro">
             <div class="row">
@@ -34,6 +34,13 @@
                     <button type="button" @onclick="() => adding = true"><Icon Name="plus" />Add vCenter</button>
                 }
             </div>
+            @if (!adding && saved != null && endpoints.Length > 1)
+            {
+                <label for="saved-vcenter">Saved connection</label>
+                <select id="saved-vcenter" value="@saved.Url" @onchange="ChooseEndpoint">
+                    @foreach (var endpoint in endpoints) { <option value="@endpoint">@endpoint</option> }
+                </select>
+            }
             @if (lostKeys)
             {
                 <p class="warning">Cannot decrypt saved credentials. Restore your original keys first if possible. Saving replaces the unreadable connection after checking the original vCenter inventory. Recover downloads separately from a talosconfig backup.</p>
@@ -42,17 +49,21 @@
             <p>Credentials are encrypted and used by background deployments.</p>
         </div>
         <div class="columns">
-            <ConnectionForm @key="adding" Saved="@(adding ? null : saved)" Locked="@(saved != null && !adding && !lostKeys)" OnSaved="Saved" OnCancel="Back" />
+            <ConnectionForm Adding="adding" @key="(adding, saved?.Url)" Saved="@(adding ? null : saved)" Locked="@(saved != null && !adding && !lostKeys)" OnSaved="Saved" OnCancel="Back" />
             <aside class="well">
                 <h2>Before you deploy</h2>
                 @if (Toolchain.Current.Ready) { <ToolStatus /> }
                 <a href="/updates" data-enhance-nav="false">Manager and integration updates</a>
                 <p>Enable DHCP on the node network and reserve a Kubernetes virtual IP on the control-plane network. A failed ping does not establish that an IP is available.</p>
                 <p>The default cluster uses 5 virtual machines, 14 vCPUs, 28 GiB of RAM and 250 GiB of disk space.</p>
+                @if (!adding && saved != null)
+                {
+                    <RemoveConnection @key="saved.Url" Endpoint="@saved.Url" />
+                }
             </aside>
         </div>
     }
-    else if (saved is not null)
+    else
     {
         <div class="observation">
             @if (checkedAt != default)
@@ -131,7 +142,7 @@
             }
             else if (Active is { } job)
             {
-                <Progress Administrator="true" @key="job.Id" Job="job" Sample="samples.GetValueOrDefault(job.Id)" Changed="Refresh" />
+                <Progress Administrator="true" OpenIntegrations="@(InitialView == "Integrations" && InitialJob == job.Id)" @key="job.Id" Job="job" Sample="samples.GetValueOrDefault(job.Id)" Changed="Refresh" />
             }
             else
             {

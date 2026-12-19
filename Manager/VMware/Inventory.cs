@@ -133,11 +133,15 @@ public sealed partial class Vmware(ITools tools) : IVmware
             throw new SafeError($"Missing privileges on {id}. Check {string.Join(", ", missing)} and propagation.");
     }
 
+    // vCenter checks the import spec against the destination pool before registering a VM.
+    internal static readonly string[] PoolImportPrivileges = ["Resource.AssignVMToPool", "VApp.Import",
+        "VirtualMachine.Config.AddNewDisk", "VirtualMachine.Config.AdvancedConfig"];
+
     private static async Task CheckPermissions(Govc vc, Placement p, bool createFolder)
     {
         var roles = await Roles(vc);
         if (createFolder) await Require(vc, roles, p.Folder, "Folder.Create");
-        await Require(vc, roles, p.Pool, "Resource.AssignVMToPool", "VApp.Import");
+        await Require(vc, roles, p.Pool, PoolImportPrivileges);
         await Require(vc, roles, p.Datastore, "Datastore.AllocateSpace");
         await Require(vc, roles, p.Network, "Network.Assign");
         await Require(vc, roles, p.Folder, "VApp.Import", "VirtualMachine.Inventory.Create",

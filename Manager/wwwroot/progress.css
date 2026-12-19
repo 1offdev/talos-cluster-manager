@@ -117,3 +117,40 @@
     .ops-machines td:not(:first-child)::before { content: attr(data-label); color: var(--muted); }
     .ops-machines td p { grid-column: 2 / -1; }
 }
+
+.deployment-progress {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .5rem 1rem;
+    padding: 1rem var(--ops-pad);
+    background: var(--subdued-surface);
+    border-inline-start: 3px solid var(--link);
+    border-radius: var(--round);
+    overflow-wrap: anywhere;
+}
+.deployment-progress p { margin-top: .25rem; font-variant-numeric: tabular-nums; }
+.deployment-progress::before,
+.fleet-table .badge[data-status="Running"]::before {
+    content: "";
+    width: 1em;
+    height: 1em;
+    background: transparent;
+    border: 2px solid var(--link);
+    border-right-color: transparent;
+    border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .deployment-progress::before,
+    .fleet-table .badge[data-status="Running"]::before {
+        animation: deployment-spin 1s linear infinite;
+    }
+}
+@keyframes deployment-spin { to { transform: rotate(1turn); } }
+@container deployment (max-width: 42rem) {
+    .deployment-progress { grid-template-columns: auto minmax(0, 1fr); }
+    .deployment-progress button { grid-column: 2; justify-self: start; }
+}
+
+.actions.confirmation-name { justify-content: flex-start; gap: .5rem; }
+.confirmation-name code { margin: 0; padding-inline: 0; overflow-wrap: anywhere; user-select: all; }

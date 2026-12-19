@@ -16,7 +16,7 @@ try
         Console.WriteLine(root);
         if (args.Contains("--accounts") || args.Contains("--access")) await AccountChecks.Seed(root, args.Contains("--terminal"));
         if (args.Contains("--machine")) await MachineChecks.Seed(root, true);
-        var fixture = new Fixture { Failure = "browser", UpgradeDelay = 900 };
+        var fixture = new Fixture { Failure = args.Contains("--import-denial") ? "browser-denial" : "browser", UpgradeDelay = 900 };
         if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture);
         await ManagerHost.Run(["--urls", args.Contains("--access") ? "http://127.0.0.1:5087" : args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : "http://127.0.0.1:5099"], services =>
         {

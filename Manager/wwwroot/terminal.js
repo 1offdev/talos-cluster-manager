@@ -44,12 +44,15 @@ function create() {
     add.before(tab);
     grid.append(pane);
     const target = pane.querySelector('select');
-    target.value = active?.target.value ?? (target.options.length === 2 ? target.options[1].value : '0');
+    const requested = target.dataset.cluster;
+    const selected = requested === undefined ? (target.options.length === 2 ? target.options[1].value : '0')
+        : [...target.options].find(o => o.dataset.flux && o.value === requested)?.value ?? '0';
+    target.value = active?.target.value ?? selected;
     const input = pane.querySelector('input');
     const output = pane.querySelector('.term-output');
     const status = pane.querySelector('.term-status');
     const button = name => pane.querySelector('[data-action="' + name + '"]');
-    const s = {number: ++serial, pane, tab, input, target, button};
+    const s = {number: ++serial, pane, tab, input, output, target, button};
     sessions.push(s);
     pane.setAttribute('aria-label', 'Terminal ' + s.number);
     const history = [];
@@ -239,11 +242,36 @@ function create() {
         active = visible[0] ?? sessions[0];
         layout(sessions.length === 1 ? 'tabs' : mode === 'quad' && sessions.length < 4 ? 'columns' : mode);
     };
+    if (requested !== undefined && selected === '0')
+        print('Requested cluster unavailable. Select a completed cluster above.\n', 'term-error');
     print('Type help for available commands. Paste one line, then press Enter.\n', 'term-intro');
     return s;
 }
 layouts.forEach(button => button.onclick = () => layout(button.dataset.mode));
 add.onclick = () => activate(create());
+function preference(id, className, update) {
+    const button = root.querySelector(id);
+    const key = 'talos.terminal.' + className;
+    function apply(enabled) {
+        root.classList.toggle(className, enabled);
+        update(button, enabled);
+    }
+    let saved = false;
+    try { saved = localStorage.getItem(key) === 'true'; } catch { /* Session only. */ }
+    apply(saved);
+    button.onclick = () => {
+        const enabled = !root.classList.contains(className);
+        const following = visible.filter(s => s.output.scrollHeight - s.output.scrollTop - s.output.clientHeight < 24);
+        apply(enabled);
+        for (const s of following) s.output.scrollTop = s.output.scrollHeight;
+        try { localStorage.setItem(key, String(enabled)); } catch { /* Session only. */ }
+    };
+}
+preference('#wrap-terminal', 'wrap-lines', (button, enabled) => button.setAttribute('aria-pressed', enabled));
+preference('#terminal-sidebar', 'sidebar-hidden', (button, hidden) => {
+    button.setAttribute('aria-expanded', !hidden);
+    button.textContent = hidden ? 'Show sidebar' : 'Hide sidebar';
+});
 expand.onclick = () => {
     const full = root.classList.toggle('expanded');
     expand.textContent = full ? 'Restore' : 'Expand';

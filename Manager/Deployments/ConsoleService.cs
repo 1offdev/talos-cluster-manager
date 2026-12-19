@@ -195,7 +195,7 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         return await CheckVCenter("Placement preflight", async () =>
         {
             var folder = await vm.Folder(c, plan.Placement, plan.Folder?.Name ?? plan.Name, CancellationToken.None);
-            var target = plan with { Folder = folder, VCenter = c.Url };
+            var target = plan with { Folder = folder.Id == null ? folder : folder with { CreatedByManager = false }, VCenter = c.Url };
             await vm.Preflight(c, target.Target(), Topology.Nodes(target), CancellationToken.None);
             return target;
         });
@@ -215,6 +215,7 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
             throw new SafeError("Confirm use of the non-empty folder before deploying.");
         await using var db = await Authorized();
         await using var transaction = await db.Database.BeginTransactionAsync();
+        vault.Read(await db.Admins.SingleAsync(), plan.VCenter);
         await VipPool.RequirePlan(db, plan, monitor.Latest());
         var job = new Job { Name = plan.Name, Vip = plan.Vip, Plan = plan, Nodes = Topology.Nodes(plan) };
         db.Jobs.Add(job);

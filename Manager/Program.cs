@@ -165,6 +165,7 @@ public static class ManagerHost
             await ObservationMonitor.Initialize(db);
             await IntegrationWorker.Initialize(db);
             await Profiles.Initialize(db);
+            await SetupEndpoints.Initialize(db);
             await MachineLedger.Initialize(db);
             await Accounts.Initialize(db);
             await ManagerBackups.Initialize(db);
@@ -191,6 +192,7 @@ public static class ManagerHost
         app.MapPost("/terminal/run", TerminalEndpoint.Run).RequireAuthorization(p => p.RequireRole("Administrator", "ClusterAdministrator")).RequireRateLimiting("terminal");
         app.MapManagerPasskeys();
         app.MapManagerSso();
+        app.MapPost("/vcenter-setup/run", SetupEndpoints.Handle).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/security/groups", AccessGroups.Save).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/security/accounts", Accounts.Save).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/session", sessions.Login).RequireRateLimiting("signin");

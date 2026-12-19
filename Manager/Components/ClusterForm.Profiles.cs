@@ -24,14 +24,7 @@ public partial class ClusterForm
         if (selected?.Layout is { } t)
         {
             (controlCount, workerCount, schedule, separate) = (t.Controls, t.Workers, t.Schedule, t.Separate);
-            preset = (controlCount, workerCount, schedule) switch
-            {
-                (3, 2, false) => "Standard",
-                (1, 0, true) => "Sandbox",
-                (1, 1, false) => "Development",
-                (3, 0, true) => "Compact",
-                _ => "Custom"
-            };
+            preset = Topology.PresetName(controlCount, workerCount, schedule);
             groups.AddRange(t.Groups.Select(g => new GroupInput
             {
                 Name = g.Name,

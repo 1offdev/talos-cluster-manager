@@ -27,7 +27,11 @@
         }
         <details class="gitops-cli">
             <summary>Inspect with the CLI</summary>
-            <p>Use the kubeconfig for @current.Name on a trusted workstation. Verify the context before inspecting controller workloads and the bootstrap resources. These commands only read status.</p>
+            @if (current.Status == "Complete" && current.HasKubeconfig)
+            {
+                <a href="@($"/terminal?cluster={current.Id}")" target="_blank" rel="noopener" data-enhance-nav="false">Open terminal for @current.Name in a new tab</a>
+            }
+            <p>In the browser terminal, select @current.Name. On a trusted workstation, use the kubeconfig for @current.Name. Verify the context before inspecting controller workloads and the bootstrap resources. These commands only read status.</p>
             @foreach (var command in Commands(current, addon))
             {
                 <CommandBlock Label="@command.Label" Command="@command.Text" />
@@ -46,7 +50,7 @@
     {
         <div>
             <h2 tabindex="-1" @ref="heading">Controllers and repository sync</h2>
-            <p>Choose Flux or Argo CD for a managed cluster. Install the controller first, then review the repository and authorize automatic sync. Avoid managing the same resources from both controllers.</p>
+            <p>Each cluster lists two controller options. Reviewing an option makes no changes. Choose one controller to install, then connect a repository to start automatic sync.</p>
         </div>
         @if (failed)
         {
@@ -123,7 +127,7 @@
                                     <td data-label="Controller">@app.Label<small>@app.Namespace</small></td>
                                     <td data-label="Installation">
                                         @if (unknown) { <span>Not in snapshot</span> }
-                                        else if (install == null) { <span>No record</span> }
+                                        else if (install == null) { <span>@(record == null && blocked == null ? "Available to install" : "No installation record")</span> }
                                         else
                                         {
                                             <span class="badge" data-status="@install.Status">@install.Status</span>
@@ -133,7 +137,7 @@
                                     </td>
                                     <td data-label="Repository sync">
                                         @if (unknown) { <span>Not in snapshot</span> }
-                                        else if (sync == null) { <span>No record</span> }
+                                        else if (sync == null) { <span>@(install == null ? "—" : "No sync record")</span> }
                                         else
                                         {
                                             @if (sync.Status != "Installed") { <span class="badge" data-status="@sync.Status">@sync.Status</span> }

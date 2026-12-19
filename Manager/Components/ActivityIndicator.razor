@@ -1,0 +1,72 @@
+@inject ConsoleService Service
+@implements IDisposable
+@inject BackupWorker Backups
+@inject EtcdSnapshots Snapshots
+
+@if (failed || items.Length > 0)
+{
+    <button class="activity-toggle" type="button" popovertarget="active-work"
+            aria-label="@(failed ? "Activity unavailable" : $"View background activity ({items.Length})")">
+        @if (failed) { <Icon Name="clock" /> }
+        else { <i class="work-spinner" aria-hidden="true"></i> }
+        <span>Activity</span> @(failed ? "?" : items.Length.ToString())
+    </button>
+    <section id="active-work" popover="auto" aria-label="Background activity">
+        <h2>Background activity</h2>
+        @if (failed)
+        {
+            <p role="status">Activity unavailable. Retrying in 10 seconds.</p>
+        }
+        else
+        {
+            <p>Updates every 3 seconds. You can leave this page or sign out.</p>
+            @foreach (var item in items)
+            {
+                <a href="@item.Link" data-enhance-nav="false">
+                    <strong>@item.Cluster · @item.Status</strong>
+                    @item.Description
+                </a>
+            }
+        }
+    </section>
+}
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private BackgroundActivity[] items = [];
+    private bool failed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var ct = stop.Token;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                var previous = items;
+                var wasFailed = failed;
+                try
+                {
+                    items = await Service.Activity(ct, Backups, Snapshots);
+                    failed = false;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception)
+                {
+                    items = [];
+                    failed = true;
+                }
+                if (!ct.IsCancellationRequested && (wasFailed != failed || !previous.SequenceEqual(items))) StateHasChanged();
+                await Task.Delay(TimeSpan.FromSeconds(failed ? 10 : 3), ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

@@ -78,7 +78,7 @@ public sealed partial class Vmware
             PowerOn = false,
             Annotation = Marker(node)
         });
-        await vc.Run(["import.ova", "-dc", dc, "-pool", p.Pool, "-folder", p.Folder, "-ds", p.Datastore,
+        await vc.Run(["import.ova", "-json", "-dc", dc, "-pool", p.Pool, "-folder", p.Folder, "-ds", p.Datastore,
             "-net", p.Network, "-name", node.Name, "-options=-", ova], 1800, options);
         return await Find(c, plan, node, ct)
             ?? throw new SafeError($"Import of {node.Name} could not be confirmed. Inspect the vCenter task and VM folder.");

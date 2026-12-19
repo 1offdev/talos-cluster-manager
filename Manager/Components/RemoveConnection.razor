@@ -1,0 +1,62 @@
+@inject ConsoleService Service
+@inject NavigationManager Navigation
+
+<section class="stack" aria-label="Remove saved connection">
+    <h2>Remove connection</h2>
+    <p>Forget this endpoint, its credentials, certificate trust and placement profiles in TCM. All vCenter accounts, permissions, folders, pools and VMs remain intact.</p>
+    @if (review is null)
+    {
+        <div><button type="button" id="review-removal" disabled="@busy" @onclick="Review">Review removal</button></div>
+    }
+    else
+    {
+        @if (review.Dependencies.Length > 0)
+        {
+            <p class="warning" role="status">Removal blocked. These deployments use this connection — @string.Join(", ", review.Dependencies).</p>
+        }
+        else
+        {
+            @if (review.Profiles.Length > 0)
+            {
+                <p>Profiles to remove — @string.Join(", ", review.Profiles)</p>
+            }
+            <ConfirmationLabel For="confirm-removal" Value="@Endpoint" Purpose="confirm removal" CopyLabel="vCenter URL" />
+            <input id="confirm-removal" autocomplete="off" spellcheck="false" @bind="confirmation" @bind:event="oninput" />
+        }
+        <div class="actions">
+            <button type="button" disabled="@busy" @onclick="Cancel">Cancel</button>
+            @if (review.Dependencies.Length == 0)
+            {
+                <button type="button" class="danger" id="remove-connection" disabled="@(busy || confirmation != Endpoint)" @onclick="Remove">Remove connection</button>
+            }
+        </div>
+    }
+    @if (error != null) { <p role="alert" class="error">@error</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Endpoint { get; set; } = "";
+    private EndpointState? review;
+    private string confirmation = "";
+    private string? error;
+    private bool busy;
+
+    private void Cancel() => (review, confirmation, error) = (null, "", null);
+    private Task Review() => Run(async () => review = await Service.ReviewRemoval(Endpoint));
+    private Task Remove() => Run(async () =>
+    {
+        if (review == null) return;
+        await Service.RemoveConnection(review, confirmation);
+        Navigation.NavigateTo("/?view=Connection", forceLoad: true);
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try { await action(); }
+        catch (Exception e) { error = e is SafeError ? e.Message : "Could not verify connection settings. Reload before trying again."; }
+        finally { busy = false; }
+    }
+}

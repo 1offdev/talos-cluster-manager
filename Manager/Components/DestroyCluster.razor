@@ -33,7 +33,7 @@ else
         </ul>
         <p>Before reusing an address, check that no external service still uses it.</p>
         <div>
-            <label for="confirm-name">Type @Job.Name to confirm</label>
+            <ConfirmationLabel For="confirm-name" Value="@Job.Name" />
             <input id="confirm-name" autocomplete="off" disabled="@busy" @bind="confirmation" @bind:event="oninput" />
         </div>
         @if (error != null)

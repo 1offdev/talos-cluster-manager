@@ -1,0 +1,66 @@
+@inject ConsoleService Service
+
+<div class="stack">
+    @if (review == null)
+    {
+        <div><button type="button" disabled="@busy" @onclick="() => Inspect(false)">@(busy ? "Checking vCenter…" : "Review failed import")</button></div>
+    }
+    else
+    {
+        <div class="well stack">
+            <h3>Confirm failed import</h3>
+            <p>No matching VM or active task was visible to the service account. Verify the outcome in vCenter with an account that can see all VMs and tasks.</p>
+            @if (review.Privileges.Length != 0)
+            {
+                <p class="warning">Failed tasks on this folder or pool reported missing privileges in the last 24 hours. Check which apply to this VM. Other tasks may be included.</p>
+                <code>@string.Join(", ", review.Privileges)</code>
+            }
+            <p>Check <strong>Monitor → Tasks</strong> and search inventory for the VM below. Stop if the outcome is uncertain. A new attempt reuses the folder and cluster secrets.</p>
+            <label><input type="checkbox" @bind="verified" /> I confirmed the import failed, no task is running and no VM remains.</label>
+            <div>
+                <div class="actions confirmation-name"><code id="import-vm-name">@review.Node</code><CopyValue Value="@review.Node" Label="VM name" /></div>
+                <label for="failed-import">Enter the full VM name to authorize one new import</label>
+                <input id="failed-import" aria-describedby="import-vm-name" autocomplete="off" spellcheck="false" @bind="confirmation" @bind:event="oninput" />
+            </div>
+            <div class="actions">
+                <button type="button" disabled="@busy" @onclick="Reset">Cancel</button>
+                <button type="button" class="primary" disabled="@(busy || !verified || confirmation != review.Node)" @onclick="() => Inspect(true)">@(busy ? "Rechecking…" : "Retry failed import")</button>
+            </div>
+        </div>
+    }
+    @if (error != null) { <p class="error" role="alert">@error</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int Id { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private ImportReview? review;
+    private bool busy, verified;
+    private string confirmation = "";
+    private string? error;
+
+    private void Reset() => (review, verified, confirmation, error) = (null, false, "", null);
+
+    private async Task Inspect(bool apply)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (!apply) review = await Service.ReviewImport(Id);
+            else if (review != null && verified && confirmation == review.Node)
+            {
+                await Service.ConfirmFailedImport(Id, review, confirmation);
+                Reset();
+                await Changed.InvokeAsync();
+            }
+        }
+        catch (Exception e)
+        {
+            Reset();
+            error = e is SafeError ? e.Message : "Could not verify import status. Check inventory and recent tasks before continuing.";
+        }
+        finally { busy = false; }
+    }
+}

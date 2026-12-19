@@ -138,7 +138,7 @@
                                 @if (review is null && pool != "")
                                 {
                                     <div>
-                                        <FieldTitle For="new-pool" Title="New child resource pool (optional)">Creating a child requires Resource.CreatePool on the selected parent. Inherit Resource.AssignVMToPool and VApp.Import on the child. Check DRS support for clustered hosts. New pools use normal shares, zero reservations and no explicit limits.</FieldTitle>
+                                        <FieldTitle For="new-pool" Title="New child resource pool (optional)">Creating a child requires Resource.CreatePool on the selected parent. The child must inherit VM assignment, appliance import, new disk and advanced configuration privileges. Check DRS support for clustered hosts. New pools use normal shares, zero reservations and no explicit limits.</FieldTitle>
                                         <input id="new-pool" name="new-pool" maxlength="80" @bind="childPool" @bind:event="oninput" />
                                         <p>Leave blank to use the selected pool. New pools remain after teardown.</p>
                                     </div>

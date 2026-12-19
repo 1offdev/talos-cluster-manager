@@ -5,13 +5,18 @@
         <div>
             <StepTitle>Connect to vCenter</StepTitle>
             <p>Use a dedicated vSphere account with VM permissions limited to the folder managed by Talos.</p>
+            <a href="/vcenter-setup" data-enhance-nav="false">Prepare vCenter with temporary administrator access</a>
+            @if (Saved != null || cleanupRecords)
+            {
+                <p><a href="/vcenter-setup?mode=cleanup" data-enhance-nav="false">@(Saved != null ? "Remove managed vCenter environment" : "Review remaining vCenter setup resources")</a></p>
+            }
         </div>
         <div>
             <FieldTitle For="url" Title="vCenter URL">Use the HTTPS address of vCenter Server. Its certificate must cover the exact DNS name or IP address. A saved deployment stays bound to this endpoint.</FieldTitle>
             <input type="url" placeholder="https://vcenter.example.com/" id="url" name="url" required @bind="url" @bind:event="oninput" @bind:after="Reset" readonly="@Locked" />
             @if (Locked)
             {
-                <p>Existing deployments use this endpoint.</p>
+                <p>Use Add vCenter to save another endpoint.</p>
             }
         </div>
         <div class="pair">
@@ -63,6 +68,7 @@
 
 @code {
     [Parameter] public Connection? Saved { get; set; }
+    [Parameter] public bool Adding { get; set; }
     [Parameter] public bool Locked { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
@@ -72,10 +78,14 @@
     private int count;
     private string? error;
 
-    protected override void OnInitialized()
+    private bool cleanupRecords;
+
+    protected override async Task OnInitializedAsync()
     {
         if (Saved is not null)
             (url, username, pem) = (Saved.Url, Saved.Username, Saved.CaPem);
+        else if (!Adding)
+            cleanupRecords = await Service.HasCleanupRecords();
     }
 
     private void Reset() => (tested, error) = (false, null);

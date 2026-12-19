@@ -63,7 +63,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
             button = "//button[normalize-space(.)='" + action + "']"
             assert not element(button).is_enabled()
             click("//label[contains(.,'disruption risk')]/input")
-            element("//label[contains(.,'Type " + name + " to confirm')]/input").send_keys(name)
+            element("//input[@id='maintenance-confirm']").send_keys(name)
             WebDriverWait(browser, 5).until(lambda b: element(button).is_enabled())
             click(button)
 

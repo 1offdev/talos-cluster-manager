@@ -17,6 +17,16 @@ internal sealed class ManagedObject(string id, JsonElement properties)
         : [];
 
     public string Text(string key) => values.GetValueOrDefault(key).ToString();
+    // configurationEx is declared on ComputeResource. Cluster fields belong to its runtime subtype.
+    public bool DrsEnabled()
+    {
+        if (values.GetValueOrDefault("configurationEx") is { ValueKind: JsonValueKind.Object } config &&
+            config.TryGetProperty("drsConfig", out var drs) && drs.ValueKind == JsonValueKind.Object &&
+            drs.TryGetProperty("enabled", out var enabled) && enabled.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            return enabled.GetBoolean();
+        throw new SafeError("vCenter did not report the cluster DRS setting. Check cluster configuration visibility or use an existing pool without host separation.");
+    }
+
     public long Number(string key) => values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number
         ? v.GetInt64() : throw new SafeError($"vCenter did not report {key}. Check inventory visibility and host health.");
     public string Ref(string key) => values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Object
@@ -25,6 +35,13 @@ internal sealed class ManagedObject(string id, JsonElement properties)
         values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Object &&
         v.TryGetProperty("_value", out var a) && a.ValueKind == JsonValueKind.Array
             ? a.EnumerateArray() : [];
+    public string[] CheckedRefs(string key)
+    {
+        if (!values.TryGetValue(key, out var obj) || obj.ValueKind != JsonValueKind.Object ||
+            !obj.TryGetProperty("_value", out var refs) || refs.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
+            throw new SafeError($"Cannot verify {key}. Check inventory visibility before cleanup.");
+        return Refs(key).ToArray();
+    }
     public IEnumerable<string> Refs(string key) => Items(key).Select(Reference);
     public Resource Resource => new(Id, Text("name"));
 }
@@ -65,18 +82,28 @@ internal sealed class Govc(ITools tools, Connection c, CancellationToken ct)
 
             // stderr can contain request data. Only translate known failure categories.
             bool Has(string fragment) => result.Error.Contains(fragment, StringComparison.OrdinalIgnoreCase);
+            if (args[0] is "sso.user.ls" or "sso.user.id")
+                throw new DirectoryReadFailure(args[0], result);
+            if (args[0] == "import.ova" && ImportAccess.Failure(result.Error) is { } failure)
+                throw new SafeError(failure);
             if (VCenterTls.Explain(result.Error) is { } reason)
             {
                 if (proxy != null && args[0] == "about" && (Has("EOF") || Has("502 Bad Gateway") || Has("504 Gateway Timeout")))
                     reason = await VCenterTls.DiagnoseGateway(uri, proxy, ct) ?? reason;
                 throw new SafeError(reason);
             }
+            if (args[0] == "collect" && (Has("InvalidProperty") || Has("invalid property") || Has("not a valid property")))
+                throw new SafeError("vCenter rejected an inventory property. Check vSphere and govc compatibility.");
+            if (args[0] == "collect" && (Has("ManagedObjectNotFound") || Has("not found") || Has("has already been deleted")))
+                throw new SafeError("Inventory object missing or inaccessible. Reload placement and check visibility.");
             if (Has("password") || Has("InvalidLogin"))
                 throw new SafeError("vCenter rejected the credentials. Check the account and SSO domain.");
             if (Has("permission") || Has("privilege"))
                 throw new SafeError("vCenter denied access. Check effective privileges and inheritance on the selected inventory.");
             if (Has("502") || Has("connect") || Has("no such host") || Has("timeout"))
                 throw new SafeError("vCenter is unreachable. Check DNS, sandbox network access and the HTTPS endpoint.");
+            if (args[0] == "collect")
+                throw new SafeError($"govc collect exited with code {result.Code}. Refresh inventory and check the selected object's visibility.");
             throw new SafeError($"govc {args[0]} failed. Check vCenter tasks and events, placement, connectivity and permissions before retrying.");
         }
         finally
@@ -107,7 +134,7 @@ internal sealed class Govc(ITools tools, Connection c, CancellationToken ct)
     }
 
     // govc scopes by VM and state and may emit several JSON pages or no output.
-    private static bool HasPendingTasks(string json)
+    internal static bool HasPendingTasks(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return false;
         var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json), new JsonReaderOptions { AllowMultipleValues = true });
@@ -131,15 +158,37 @@ internal sealed class Govc(ITools tools, Connection c, CancellationToken ct)
         return uuid.ToString();
     }
 
+    private async Task<string> Collect(string kind, string[] target, string[] keys)
+    {
+        try { return await Run(["collect", "-json", .. target, .. keys]); }
+        catch (SafeError e)
+        {
+            // Property names are application constants. Never echo supplied identifiers or stderr.
+            var resource = kind switch
+            {
+                "d" or "Datacenter" => "datacenter",
+                "r" or "ComputeResource" or "ClusterComputeResource" => "compute resource",
+                "f" or "Folder" => "folder",
+                "p" or "ResourcePool" => "resource pool",
+                "s" or "Datastore" => "datastore",
+                "n" or "Network" or "DistributedVirtualPortgroup" => "network",
+                "w" => "distributed switch",
+                "m" or "VirtualMachine" => "virtual machine",
+                _ => "inventory"
+            };
+            throw new SafeError($"{e.Message} Failed {resource} lookup ({string.Join(", ", keys)}).");
+        }
+    }
+
     public async Task<ManagedObject> Read(string id, params string[] keys)
     {
-        var json = await Run(["collect", "-json", id, .. keys]);
+        var json = await Collect(id.Split(':')[0], [id], keys);
         return new(id, JsonSerializer.Deserialize<JsonElement>(json));
     }
 
     public async Task<ManagedObject[]> List(string type, string root, params string[] keys)
     {
-        var json = await Run(["collect", "-json", "-type", type, root, .. keys]);
+        var json = await Collect(type, ["-type", type, root], keys);
         var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json), new JsonReaderOptions { AllowMultipleValues = true });
         List<ManagedObject> objects = [];
         while (reader.Read())

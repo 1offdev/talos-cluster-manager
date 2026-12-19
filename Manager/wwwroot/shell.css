@@ -416,3 +416,101 @@ a.identity:hover { text-decoration: underline; }
 #discover { margin-bottom: 1rem; }
 #discover form { margin-top: 1rem; }
 #directory-settings [hidden] { display: none; }
+
+.vc-setup { max-width: 62rem; }
+.vc-setup .setup-progress[hidden], .vc-setup [hidden] { display: none; }
+.vc-setup fieldset { min-width: 0; padding: 0; margin: 0; border: none; }
+.vc-setup .setup-progress { list-style: none; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin: 0; padding: 0; }
+.vc-setup .setup-progress li { padding: .5rem .25rem; border-bottom: 2px solid var(--line); color: var(--muted); }
+.vc-setup .setup-progress [aria-current] { border-color: var(--link); color: var(--link); font-weight: 600; }
+.vc-setup .actions > a { margin-right: auto; }
+.vc-setup :is(.well, #setup-status) { overflow-wrap: anywhere; }
+.cleanup-group > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+    padding-block: .5rem;
+    border-top: 1px solid var(--line);
+}
+.cleanup-access { table-layout: fixed; white-space: normal; overflow-wrap: anywhere; }
+.cleanup-access th:first-child { width: 34%; }
+.cleanup-access th:nth-child(2) { width: 34%; }
+@media (min-width: 64.01rem) {
+    .cleanup-access th { position: sticky; top: var(--header-height); background: var(--sidebar); z-index: 1; }
+}
+.cleanup-access :is(th, td):last-child { padding-right: 0; text-align: right; }
+.cleanup-access td { color: inherit; }
+@media (max-width: 64rem) {
+    .cleanup-access, .cleanup-access tbody { display: block; }
+    .cleanup-access thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .cleanup-access tbody tr { display: block; padding-block: .625rem; border-top: 1px solid var(--line); }
+    .cleanup-access tbody td { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .125rem .5rem; padding: .2rem 0; border: 0; text-align: left; }
+    .cleanup-access td::before { content: attr(data-column); color: var(--muted); }
+    .cleanup-access small { grid-column: 2; }
+    .cleanup-access a { padding: 0; }
+}
+.cleanup-group > div > div { flex: 1 1 18rem; min-width: 0; }
+.cleanup-group.retained-infrastructure > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 6.5rem;
+    align-items: start;
+    padding-block: .75rem;
+}
+.retained-infrastructure a { justify-self: end; }
+.retained-infrastructure small { margin-top: .125rem; }
+@media (max-width: 54rem) {
+    .cleanup-group.retained-infrastructure > div { grid-template-columns: minmax(0, 1fr); }
+    .retained-infrastructure a { justify-self: start; }
+}
+.cleanup-path { user-select: all; }
+.cleanup-group small { display: block; color: var(--muted); }
+.cleanup-group a { padding-block: .375rem; }
+.cleanup-group > :is(h3, p) { margin: 0 0 .75rem; }
+.vc-setup select { width: 100%; min-width: 0; }
+.vc-setup .pair > div { min-width: 0; }
+@media (max-width: 38rem) {
+    .vc-setup .setup-progress { grid-template-columns: 1fr 1fr; }
+}
+
+.utilities .activity-toggle, .work-status {
+    display: flex;
+    gap: .5rem;
+    align-items: center;
+    color: var(--link);
+}
+.work-status { padding: 1rem; background: var(--subdued-surface); }
+#setup-status .work-spinner { display: inline-block; vertical-align: middle; margin-inline-end: .5rem; }
+.work-spinner {
+    width: 1em;
+    height: 1em;
+    flex: none;
+    border-radius: 50%;
+    border: 2px solid var(--link);
+    border-right-color: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .work-spinner { animation: deployment-spin 1s linear infinite; }
+}
+#active-work {
+    position: fixed;
+    inset: calc(var(--header-height) + .25rem) var(--gutter) auto auto;
+    margin: 0;
+    width: min(27rem, 100% - 2 * var(--gutter));
+    max-height: calc(100dvh - var(--header-height) - 1rem);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    color: var(--text);
+    background: var(--surface);
+    padding: 1rem;
+    border: 1px solid var(--control-border);
+    border-radius: var(--round);
+}
+#active-work p { margin-block: .5rem; }
+#active-work a { display: grid; padding-block: .75rem; border-top: 1px solid var(--divider); }
+#active-work strong { color: var(--text); }
+@media (max-width: 30rem) {
+    .masthead:has(.activity-toggle) .brand span { display: none; }
+    .utilities .activity-toggle { padding-inline: .375rem; }
+}

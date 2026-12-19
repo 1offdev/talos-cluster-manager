@@ -6,6 +6,7 @@
     <button type="button" id="menu-toggle" aria-controls="navigation" aria-expanded="false" aria-label="Navigation menu"><Icon Name="bars3" /></button>
     <Brand />
     <div class="utilities">
+        <ActivityIndicator @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         <Appearance />
         <a class="identity" href="/my-security" title="My security" data-enhance-nav="false"><Icon Name="user-circle" /><span>@Context.User.Identity?.Name</span></a>
         <form method="post" action="/logout">

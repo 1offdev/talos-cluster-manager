@@ -71,11 +71,36 @@ static class TlsChecks
         catch (SafeError e) when (e.Message.Contains("chain") && !e.Message.Contains("sensitive-value")) { }
         if (tools.Contents != bundle || File.Exists(tools.Path) || Environment.GetEnvironmentVariable("NO_PROXY") != original)
             throw new Exception("CA file lifetime or proxy isolation failed");
+        foreach (var (fault, expected) in new[] {
+            ("InsufficientAccessRights", "denied directory access"),
+            ("InvalidLogin", "rejected authentication"),
+            ("MessageExpired", "clock synchronization"),
+            ("security token expired", "security token"),
+            ("503 Service Unavailable", "busy"),
+            ("x509: certificate signed by unknown authority", "untrusted"),
+            ("unknown response", "SSO rights")
+        })
+        {
+            tools.Error = fault + " sensitive-value";
+            try { await client.Run(["sso.user.ls", "-json"]); throw new Exception("SSO failure accepted"); }
+            catch (DirectoryReadFailure e) when (e.Message.Contains(expected) && e.Message.Contains("exit 1") &&
+                !e.Message.Contains("sensitive-value"))
+            { }
+        }
+        var self = new VCenterSetup(tools, new(url.ToString(), "svc-example@example.org", "sensitive-value", bundle), default);
+        try
+        {
+            await self.Review(new SetupRequest(new(), SetupTemplate.Default, "svc-example", true), cleanup: true);
+            throw new Exception("Service account accepted as temporary administrator");
+        }
+        catch (SafeError e) when (e.Message.Contains("separate vCenter SSO administrator")) { }
+        Console.WriteLine("PASS SSO directory failure classification, redaction and service account exclusion");
         Console.WriteLine("PASS CA parsing, scoped govc trust, cleanup, TLS and transport diagnoses");
     }
 
     sealed class Capture : ITools
     {
+        public string Error = "x509: certificate signed by unknown authority sensitive-value";
         public string? Path, Contents;
         public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null, string? cwd = null, int seconds = 120, string? input = null)
         {
@@ -84,7 +109,7 @@ static class TlsChecks
             if (env["GOVC_INSECURE"] != "false" || args.Contains("-k") ||
                 (VCenterTls.SandboxProxy() != null && !env["NO_PROXY"].EndsWith("192.0.2.1:8443")))
                 throw new Exception("Unexpected govc environment");
-            return Task.FromResult(new Result(1, "", "x509: certificate signed by unknown authority sensitive-value"));
+            return Task.FromResult(new Result(1, "", Error));
         }
     }
 }

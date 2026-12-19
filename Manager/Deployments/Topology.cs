@@ -4,6 +4,27 @@ namespace Manager;
 
 internal static class Topology
 {
+    public static string PresetName(int controls, int workers, bool schedule) => (controls, workers, schedule) switch
+    {
+        (3, 2, false) => "Standard",
+        (1, 0, true) => "Sandbox",
+        (1, 1, false) => "Development",
+        (3, 0, true) => "Compact",
+        _ => "Custom"
+    };
+
+    public static string LayoutSummary(this Plan plan)
+    {
+        var controls = plan.ControlCount;
+        var workers = plan.TotalWorkers;
+        var counts = $"{controls} control plane{(controls == 1 ? "" : "s")} · {workers} worker{(workers == 1 ? "" : "s")}";
+        if (plan.Imported) return counts;
+        var layout = plan.Groups is { Length: > 0 } ? "Custom" : PresetName(controls, workers, plan.ScheduleControls);
+        if (layout == "Sandbox") return "Sandbox · 1 combined node";
+        if (layout == "Compact") return "Compact · 3 combined nodes";
+        return $"{layout} · {counts}";
+    }
+
     public static Dictionary<string, string> Pairs(string? input, bool taints = false)
     {
         var values = new Dictionary<string, string>();

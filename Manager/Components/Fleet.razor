@@ -91,9 +91,12 @@
                         var expected = job.Nodes.Count(n => !n.Removed);
                         <tr @key="job.Id">
                             <td data-label="Cluster"><button type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button>
-                            <small>@job.Plan.Profile</small>
+                            <small>@job.Plan.LayoutSummary()</small>
+                            @if (job.Plan.Profile != null) { <small>Environment · @job.Plan.Profile</small> }
                             @if (job.Plan.Labels != null) { <small>@job.Plan.Labels</small> }</td>
-                            <td data-label="Deployment"><span class="badge" data-status="@job.Status">@job.Status</span></td>
+                            <td data-label="Deployment"><span class="badge" data-status="@job.Status">@job.Status</span>
+                                @if (job.Status is "Running" or "Queued") { <small>@job.Step</small> }
+                            </td>
                             <td data-label="VIP">@job.Plan.Vip</td>
                             <td data-label="VM folder">@(job.Plan.Folder?.Name ?? job.Plan.Placement.Folder)</td>
                             <td data-label="Nodes ready">

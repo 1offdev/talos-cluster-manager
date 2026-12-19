@@ -7,6 +7,10 @@ internal enum TerminalTarget { Client, Cluster, Controls, Center }
 internal sealed record TerminalCommand(string Tool, string[] Args, TerminalTarget Target, string Label)
 {
     internal static readonly string[] Examples = [
+        "kubectl config current-context", "kubectl get crds",
+        "kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io",
+        "kubectl -n flux-system get gitrepositories.source.toolkit.fluxcd.io",
+        "kubectl -n argocd get applications.argoproj.io",
         "kubectl get nodes -o wide", "kubectl get pods -A", "kubectl get services -A",
         "kubectl get deployments -A", "kubectl get namespaces", "kubectl get pods -n kube-system -w",
         "kubectl top nodes", "kubectl top pods -A", "kubectl api-resources", "kubectl version",
@@ -27,7 +31,9 @@ internal sealed record TerminalCommand(string Tool, string[] Args, TerminalTarge
     private static readonly string[] Resources = [
         "pods", "po", "services", "svc", "deployments", "deploy", "replicasets", "daemonsets", "statefulsets",
         "nodes", "no", "namespaces", "ns", "persistentvolumes", "pv", "persistentvolumeclaims", "pvc",
-        "storageclasses", "jobs", "cronjobs", "ingresses", "endpoints", "replicationcontrollers"
+        "storageclasses", "jobs", "cronjobs", "ingresses", "endpoints", "replicationcontrollers",
+        "crds", "gitrepositories.source.toolkit.fluxcd.io", "kustomizations.kustomize.toolkit.fluxcd.io",
+        "applications.argoproj.io", "deployments,statefulsets,pods"
     ];
 
     private static bool Name(string value) => value.Length is > 0 and <= 253 &&
@@ -63,6 +69,12 @@ internal sealed record TerminalCommand(string Tool, string[] Args, TerminalTarge
                 part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
             return new(tool, args, TerminalTarget.Center, label);
 
+        // Normalize kubectl's leading namespace flag into the same validated argument path.
+        if (words is ["kubectl", "-n" or "--namespace", var ns, "get" or "top", ..] && Name(ns))
+        {
+            args = [words[3], words[1], ns, .. words[4..]];
+            label = $"kubectl {args[0]}";
+        }
         var get = label == "kubectl get";
         var top = label == "kubectl top";
         if (!get && !top && label != "helm list") return null;
@@ -83,7 +95,7 @@ internal sealed record TerminalCommand(string Tool, string[] Args, TerminalTarge
                     break;
                 case "-w" or "--watch" when get && !watch: watch = true; break;
                 default:
-                    if (!Name(args[i])) return null;
+                    if (!Name(args[i]) && !(get && positional.Count == 0 && args[i] == "deployments,statefulsets,pods")) return null;
                     positional.Add(args[i]);
                     break;
             }
@@ -91,6 +103,7 @@ internal sealed record TerminalCommand(string Tool, string[] Args, TerminalTarge
         if (get || top)
         {
             if (positional.Count is < 1 or > 2 || !Resources.Contains(positional[0]) ||
+                positional.Count == 2 && positional[0].Contains(',') ||
                 top && positional[0] is not ("nodes" or "pods")) return null;
             label += " " + positional[0];
         }

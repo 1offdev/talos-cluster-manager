@@ -30,6 +30,11 @@ static class TopologyChecks
         var single = new Plan("demo", "192.0.2.99", new(), ControlCount: 1, WorkerCount: 0, ScheduleControls: true);
         var compact = single with { ControlCount = 3 };
         var grouped = compact with { Groups = [group], ScheduleControls = false, WorkerCount = 1 };
+        if (single.LayoutSummary() != "Sandbox · 1 combined node" || compact.LayoutSummary() != "Compact · 3 combined nodes" ||
+            (single with { WorkerCount = 1, ScheduleControls = false }).LayoutSummary() != "Development · 1 control plane · 1 worker" ||
+            (single with { Imported = true }).LayoutSummary() != "1 control plane · 0 workers" ||
+            (compact with { Groups = [group], ScheduleControls = false }).LayoutSummary() != "Custom · 3 control planes · 2 workers")
+            throw new Exception("Node plan misidentified the topology.");
         foreach (var invalid in new[] { single with { ScheduleControls=false }, grouped with { WorkerCount = 0 }, single with { ControlCount=2 },
             grouped with { Groups=[group,group] }, grouped with { Groups=[group with { Name="../x" }] },
             grouped with { Groups=[group with { Labels="wrong" }] }, grouped with { Groups=[group with { Taints="missing=effect" }] } })

@@ -52,3 +52,17 @@
 .term-tabs button:last-child { position:sticky; right:0; background:var(--canvas); }
 .term-output .term-intro { display:block; margin-bottom:.65rem; }
 .term-tabs { scroll-padding-inline-end:3rem; }
+
+.terminal.wrap-lines .term-output { white-space: pre-wrap; overflow-wrap: anywhere; }
+.terminal.expanded #terminal-sidebar { display: none; }
+@media (min-width: 60rem) {
+    .terminal.sidebar-hidden { grid-column: 1 / -1; }
+    .console:has(.terminal.sidebar-hidden) #navigation { display: none; }
+}
+@media (max-width: 59.99rem) {
+    #terminal-sidebar { display: none; }
+}
+@container workspace (max-width: 28rem) {
+    .term-heading h1 { width: 100%; }
+    .term-layout { margin-left: 0; margin-right: auto; }
+}

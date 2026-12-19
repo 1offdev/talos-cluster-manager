@@ -24,6 +24,7 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
         return new AmazonS3Client(new BasicAWSCredentials(settings.Access, settings.Secret), options);
     }
 
+    internal volatile string? CapturingCluster;
     private readonly SemaphoreSlim wake = new(0, 1);
     public void Wake()
     {
@@ -97,6 +98,7 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
         var dir = Directory.CreateDirectory(Path.Combine(scratch.Root, "talos-job-" + Guid.NewGuid().ToString("N"))).FullName;
         try
         {
+            CapturingCluster = job.Name;
             await File.WriteAllTextAsync(Path.Combine(dir, "talosconfig"), vault.Open("talosconfig-" + id, job.Talosconfig), ct);
             var node = job.Nodes.First(n => n.Control && !n.Removed && n.Ip != null).Ip!;
             var file = Path.Combine(dir, "etcd.snapshot");
@@ -134,6 +136,10 @@ internal sealed class EtcdSnapshots(IDbContextFactory<Store> factory, Vault vaul
                 await db.Database.ExecuteSqlAsync($"DELETE FROM EtcdCopies WHERE ObjectKey={copy.ObjectKey}", ct);
             }
         }
-        finally { Directory.Delete(dir, true); }
+        finally
+        {
+            CapturingCluster = null;
+            Directory.Delete(dir, true);
+        }
     }
 }

@@ -122,12 +122,12 @@ with browser() as owner, browser() as member:
                 __RequestVerificationToken:document.querySelector('[name=__RequestVerificationToken]').value})
         }).then(r => done(r.status))
     """, password) == 409
-    for route in ["/security/directory/save", "/security/directory/search"]:
+    for route in ["/vcenter-setup/run", "/security/directory/save", "/security/directory/search"]:
         assert member.execute_async_script("""
             const [route, done] = arguments;
             fetch(route, {method: "POST"}).then(r => done(r.status));
         """, route) == 403
-    for route in ["/security/directory", "/users", "/security", "/sessions", "/logs"]:
+    for route in ["/vcenter-setup", "/security/directory", "/users", "/security", "/sessions", "/logs"]:
         assert member.execute_async_script("""
             const [route, done] = arguments;
             fetch(route, {redirect: 'manual'}).then(r => done(r.status));

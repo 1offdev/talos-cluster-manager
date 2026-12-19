@@ -79,7 +79,10 @@ The original administrator and [cluster administrators](ACCESS-AND-CONFIGURATION
 - **Local tools** provides help and version checks, including Litestream. Backup actions stay in Backups.
 - **Cluster** uses its own temporary kubeconfig for kubectl and Helm, talosconfig for Talos and the saved vCenter connection for govc. Talos commands target active nodes with known addresses. etcd queries target control planes.
 - **vCenter** uses saved credentials with certificate verification for inventory queries. Choose a saved endpoint directly even before deploying.
-- **GitOps** commands require the manager's installation record for that cluster. The first matching command downloads Flux 2.10.2 or Argo CD 3.6.6 from GitHub Releases. The executable is checked against its SHA-256 pin before use. Allow HTTPS to GitHub release assets and execution from the manager account's cache directory. Argo CD uses core mode and the argocd namespace. External controller installations are not automatically detected.
+- **GitOps → Inspect with the CLI** opens a terminal in a new tab with the cluster selected. Paste the inspection command and press Enter. The read-only kubectl queries work with the cluster kubeconfig and accept the namespace flag before or after the verb.
+- **Flux and Argo CD clients** require the manager's installation record for that cluster. The first matching command downloads Flux 2.10.2 or Argo CD 3.6.6 from GitHub Releases. The executable is checked against its SHA-256 pin before use. Allow HTTPS to GitHub release assets and execution from the manager account's cache directory. Argo CD uses core mode and the argocd namespace. External controller installations are not automatically detected.
+
+**Hide sidebar** frees horizontal space on desktop. **Expand** fills the window and Escape restores the previous layout. **Wrap lines** reflows long output in every pane without changing copied text. Leave it off for wide tables. The browser remembers the sidebar and wrapping preferences.
 
 Try a live query on a selected cluster. Press Ctrl+C to stop.
 

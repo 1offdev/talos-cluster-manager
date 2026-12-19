@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait, Select
 
 root = Path(sys.argv[1]).resolve()
@@ -57,10 +58,22 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     wait("Review Argo CD")
     install = element("//button[normalize-space()='Install integration']")
     assert not install.is_enabled()
-    element("//*[@id='integration-confirm']").send_keys("machine-test")
-    WebDriverWait(browser, 5).until(lambda b: install.is_enabled())
+    browser.execute_cdp_cmd("Browser.grantPermissions", {"origin": base, "permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"]})
+
+    def confirm_name(field, action):
+        target = element(f"//*[@id='{field}']")
+        click(f"//div[label[@for='{field}']]/button[@aria-label='Copy cluster name']")
+        wait("Copied")
+        assert not action.is_enabled() and target.get_attribute("value") == ""
+        target.send_keys(Keys.CONTROL, "v")
+        assert target.get_attribute("value") == "machine-test"
+        WebDriverWait(browser, 5).until(lambda b: action.is_enabled())
+
+    confirm_name("integration-confirm", install)
+    snapshot("confirmation")
     click("//summary[contains(.,'Inspect with the CLI')]")
     wait("kubectl -n argocd get applications.argoproj.io machine-test-bootstrap")
+    assert element("//a[contains(.,'Open terminal for machine-test')]").get_attribute("href") == base + "/terminal?cluster=1"
     snapshot("review")
     click("//button[normalize-space()='Cancel']")
     wait("Controllers and repository sync")
@@ -82,10 +95,38 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     assert "synthetic-value" not in manifest and "synthetic-user" not in manifest
     assert [item["kind"] for item in json.loads(manifest)["items"]] == ["GitRepository", "Kustomization"]
     snapshot("preview")
-    assert not element("//button[normalize-space()='Start GitOps sync']").is_enabled()
+    sync = element("//button[normalize-space()='Start GitOps sync']")
+    confirm_name("sync-confirm", sync)
+    snapshot("sync-confirmation")
     click("//button[normalize-space()='Back']")
     click("//button[normalize-space()='Clear form']")
     WebDriverWait(browser, 5).until(lambda b: element("//label[contains(.,'Read-only token')]/input").get_attribute("value") == "")
     click("//button[normalize-space()='All controllers']")
     wait("Controllers and repository sync")
     print("PASS GitOps filtering, controller review, CLI handoff and redacted bootstrap preview")
+
+    # Hold a simulated operation in progress without running an installer.
+    with sqlite3.connect((root / "manager.db").as_uri() + "?mode=rw", uri=True) as db:
+        db.execute("UPDATE Integrations SET Status='Running' WHERE JobId=1 AND App='flux-sync'")
+    toggle = "//button[@popovertarget='active-work']"
+    click(toggle)
+    wait("Flux CD repository sync setup")
+    snapshot("activity-mobile")
+    browser.set_window_size(1370, 1000)
+    browser.get(base + "/logs")
+    click(toggle)
+    wait("machine-test · Running")
+    snapshot("activity-desktop")
+    browser.get(base)
+    click("//form[@action='/logout']/button")
+    element("//*[@id='password']").send_keys((root / "test-password").read_text())
+    click("//form[@action='/session']/button[@type='submit']")
+    click(toggle)
+    click("//*[@id='active-work']/a")
+    wait("Cluster integrations")
+    wait("Work continues if you leave")
+    snapshot("activity-return")
+    with sqlite3.connect((root / "manager.db").as_uri() + "?mode=rw", uri=True) as db:
+        db.execute("UPDATE Integrations SET Status='Paused' WHERE JobId=1 AND App='flux-sync'")
+    WebDriverWait(browser, 10).until(lambda b: not b.find_elements("css selector", ".work-status, .activity-toggle"))
+    print("PASS activity across pages, sign-out, sign-in, direct navigation and pause")

@@ -103,9 +103,10 @@
                 <p>@key · @(report.Current.Labels.GetValueOrDefault(key) ?? "Unset") → @(value.Length == 0 ? "Enter a value" : value)</p>
                 <p>The manager tests the change without applying it, then patches only this VM without rebooting. Verified settings become the new baseline.</p>
             }
-            <label>Type @Confirmation to confirm
-                <input autocomplete="off" @bind="confirm" @bind:event="oninput" />
-            </label>
+            <div>
+                <ConfirmationLabel For="machine-confirm" Value="@Confirmation" CopyLabel="machine confirmation" />
+                <input id="machine-confirm" autocomplete="off" @bind="confirm" @bind:event="oninput" />
+            </div>
             <div><button type="button" disabled="@(confirm != Confirmation || !Paused && rollback == null && value.Length == 0)" @onclick="Apply">
                 @(Paused ? "Acknowledge current version" : rollback != null ? "Queue label rollback" : "Queue label change")
             </button></div>

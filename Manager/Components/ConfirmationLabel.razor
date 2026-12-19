@@ -1,0 +1,14 @@
+<div class="actions confirmation-name">
+    <label for="@For">Type <strong>@Value</strong> to @Purpose</label>
+    @if (!string.IsNullOrEmpty(Value))
+    {
+        <CopyValue Value="@Value" Label="@CopyLabel" />
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string For { get; set; } = "";
+    [Parameter, EditorRequired] public string? Value { get; set; }
+    [Parameter] public string Purpose { get; set; } = "confirm";
+    [Parameter] public string CopyLabel { get; set; } = "cluster name";
+}

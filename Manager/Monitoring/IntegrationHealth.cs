@@ -246,6 +246,8 @@ internal static class IntegrationProbe
         if (Text(issue, "reason") == "AuthenticationFailed" || Mentions("authentication failed") ||
             Mentions("authentication required") || Mentions("unauthorized") || Mentions("permission denied (publickey)"))
             return "Verify repository credentials and read access to the selected revision.";
+        if (Mentions("namespace transformation produces ID conflict"))
+            return "Namespace conflict. Check whether the target namespace or a Kustomize namespace override gives multiple resources the same identity.";
         if (Mentions("path not found") || Mentions("path does not exist") || Mentions("no such file or directory"))
             return "Check the manifest path and file names at the selected Git revision.";
         return Text(issue, "reason") switch

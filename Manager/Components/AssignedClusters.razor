@@ -52,7 +52,9 @@ else
     private readonly CancellationTokenSource stop = new();
     private Job[]? jobs;
     private Job? Active => jobs?.FirstOrDefault(j => j.Id == selected);
+    [Parameter] public int InitialJob { get; set; }
     private int selected, request;
+    protected override void OnInitialized() => selected = InitialJob;
     private Readiness? sample;
     private bool error;
 

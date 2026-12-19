@@ -1,5 +1,67 @@
 # Access and cluster configuration
 
+## Prepare vCenter
+
+The original manager administrator opens **vCenter settings → Prepare vCenter with temporary administrator access**. Have the vCenter administrator complete this attended setup in a trusted browser. Only the manager host needs govc. Use the manual account guide for an external directory account, a restricted VM root or a site that disallows local SSO administration.
+
+1. Open the manager over HTTPS or localhost. Verify the vCenter address and CA before entering temporary credentials. The administrator needs local SSO user administration, inventory visibility, role and permission management, and rights to create folders and any requested resource pools.
+2. Choose a datacenter, compute resource, parent VM folder and parent resource pool. The environments share the chosen network and datastore.
+3. Choose a new local SSO username and edit the layout. The default creates **Talos Managed** with **Development**, **Test** and **Production** subfolders. In the separate compute tree it creates sibling pools such as **Talos-Development**. These use default shares and require DRS on a cluster. Clear the pool option to reuse the selected pool. **Save layout as default** stores only layout names and the pool choice.
+4. Under **Manager connection**, choose what TCM should do after verification. The wizard detects the endpoint from the URL you entered.
+5. Review the roles, targets and handoff. Use a distinct service password, store it securely and type the full service identity to confirm. Setup creates no VMs.
+
+| After verification | Effect in TCM |
+|---|---|
+| Create connection and profiles | Default for new endpoints. Encrypt the service credentials and create one placement profile per environment. |
+| Keep existing connection | Default for saved endpoints. Prepare vCenter and leave the connection and profiles unchanged. For a new endpoint choose **Leave connection unsaved** for a separate handoff. |
+| Replace credentials with the service account | Switch an unused connection to the verified service credentials and certificate trust. Preserve the endpoint and all existing profiles. Check that the new account can use their placements. |
+
+For a separate handoff, share the limited credentials through an approved secret manager. The wizard blocks replacement while deployments depend on the endpoint because new folder grants do not establish rights over existing VMs.
+
+The manager processes the privileged username and password during setup without saving them. Decline browser password prompts and keep request bodies out of proxy logs. The page clears credentials after an apply attempt, on exit or after ten minutes of inactivity. vCenter may independently audit administrator actions.
+
+**Check effective access before handoff.** VM rights propagate inside each environment folder, including deletion of any VM placed there. Keep unrelated workloads outside. Compute, network and storage grants apply directly to the selected resources. Check inherited permissions and group membership separately in vCenter.
+
+If interrupted, inspect **Audit log** and vCenter. Completed changes remain. If the service account was created, choose **Resume setup** with its current password and the same layout. Resolve occupied targets, role differences or permission conflicts before continuing. Setup never resets an existing password or automatically removes resources.
+
+### Update an existing TCM-Compute role
+
+vCenter can check disk creation and advanced configuration against the destination resource pool during appliance import, even when the VM folder already grants both privileges. New setups include these privileges. The wizard leaves existing roles untouched.
+
+1. In **vSphere Client → Administration → Access Control → Roles**, select **TCM-Compute**. Review its assignments. Editing a role changes every assignment. If other accounts or unrelated objects use it, create a separate scoped role for the managed pools instead.
+2. Keep **Resource → Assign virtual machine to resource pool** and **vApp → Import**. Under **Virtual machine → Change Configuration**, add **Add new disk** (`VirtualMachine.Config.AddNewDisk`) and **Advanced configuration** (`VirtualMachine.Config.AdvancedConfig`). Labels can vary by release.
+3. Verify the service account has all four privileges directly on the destination pool. Leave propagation off for existing pools. Keep the existing VM folder grants.
+4. For a paused job, follow the recovery steps below. You can reuse the existing service account, folder and placement profiles.
+
+### Recover a paused OVA import
+
+A cluster folder can exist before the first VM is imported. An empty resource pool alone cannot establish why an import stopped. Keep the original folder and deployment.
+
+1. In vSphere, check **Monitor → Tasks** and **Events** for the target folder and pool at the failure time. Check the failed OVF deployment and search all inventory for the exact VM name. Verify the service account’s effective permissions on the object named in the fault. [ImportVApp](https://developer.broadcom.com/xapis/vsphere-web-services-api/latest/vim.ResourcePool.html#importVApp) checks the folder and pool. [VM creation](https://developer.broadcom.com/xapis/vsphere-web-services-api/latest/vim.Folder.html#createVm) can require extra privileges depending on the appliance.
+2. If a matching VM exists, **Retry deployment** checks its identity and placement before adoption. If the task is still active or the outcome is unclear, wait and investigate.
+3. If the import definitively failed and no VM remains, the original manager administrator can select **Deployment details → Review failed import**. TCM checks visible inventory and tasks. Recognized privilege IDs from recent failures on this folder or pool are clues and may include unrelated tasks.
+4. Resolve the denial first. Confirm the failed task and absent VM independently, type the exact VM name and select **Retry failed import**. TCM repeats the checks and queues the existing deployment with its original secrets. A further ambiguous outcome requires another review.
+
+### Remove a managed vCenter environment
+
+For a clean setup test, **keep the saved connection and permissions in place until cluster teardown finishes**.
+
+1. Wait for every deployment on this vCenter to reach **Destroyed**. Check for external consumers, including other managers and linked vCenters. Stop concurrent inventory changes. vCenter cannot make the empty check and deletion atomic.
+2. As the original manager administrator, open **vCenter settings → Remove managed vCenter environment**. Supply temporary vCenter administrator credentials with full visibility and rights to remove the selected resources. Use HTTPS or localhost.
+3. Verify the suggested placement. TCM looks for the managed folder and its environment subfolders, then finds the compute resource and parent pool that contain the matching environment pools. Saved profiles or recent destroyed deployments can also supply placement hints. When multiple resources match, select the original parent folder and pool, datastore and network. Enter the original service username and layout. Confirm removal of matching access and select the additional categories you want removed.
+4. Check **Existing infrastructure — retained** first. In **VMs and Templates**, vSphere hides the datacenter’s root VM folder (`vm`). In **Hosts and Clusters**, the root pool (`Resources`) is implicit. Their summary links open the owning datacenter or compute cluster. Review access revocations, deletions and retained items separately. Check each full inventory path, object ID and whether the parent is also selected for deletion. Cleanup stops if a reviewed folder or pool path changes. Use **Permissions** to inspect direct assignments or **Summary** to check an inventory object in a new vSphere tab. Sign in to vSphere separately if prompted. Client routes vary by version. If the link opens the home page, verify the object ID manually. New setups record created and reused resources. Older setups require matching direct assignments and an explicit ownership check. Stop if you cannot verify every unverified item. Check that the SSO identity has never been reassigned.
+5. Confirm exclusive access, enter the full service identity and select **Remove reviewed items**. Keep the page open. After success, run **Prepare vCenter** again if needed.
+
+Cleanup removes the matching local connection and profiles first. It revokes eligible direct grants before removing selected empty folders and pools, unused custom roles and the dedicated local SSO account. It checks destroyed deployment records for child folders and pools. Unexpected contents block cleanup. It preserves layout defaults, VIPs, deployment history and audit events.
+
+If interrupted, inspect **Audit log** and vCenter tasks before starting a fresh review. If the connection is gone but setup records remain, use **Review remaining vCenter setup resources** in vCenter settings. Completed changes remain. Do not assume that closing the browser cancels an operation already submitted to vCenter.
+
+### Remove an unused connection
+
+In **vCenter settings**, select the saved connection and choose **Review removal**. Check the affected profiles and type the full URL to confirm. TCM removes only that connection, its saved credentials, certificate trust and associated placement profiles. Layout defaults, VIPs, audit records and deployment history remain. Removing the last connection returns TCM to initial vCenter setup.
+
+TCM blocks removal for any deployment still bound to the endpoint, including paused, cancelled and imported clusters. Completed teardown history does not block removal. No vCenter objects or accounts are removed. To repeat setup after local removal, use **Resume setup** with the existing service password or choose a new account.
+
 ## Accounts
 
 Sign in as the original administrator and open **Users**. Search by username or filter by account status. The directory shows local group memberships. Provider group mappings apply at sign-in. Select **Add user** to create a member or **Edit** to disable an account or change its cluster permissions. Confirm changes with the administrator password. Any permission includes viewing the cluster and activity. Log access also grants monitoring. New clusters start with no member grants.

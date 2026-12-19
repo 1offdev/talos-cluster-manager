@@ -22,7 +22,7 @@ public record Plan(string Name, string Vip, Placement Placement, int ControlCpu 
     public int DiskSize(Node node) => Group(node)?.Disk ?? Disk;
     public Plan Target() => Folder?.Id is string id ? this with { Placement = Placement with { Folder = id } } : this;
 }
-public record ClusterFolder(string Name, string? Id = null, bool Occupied = false, bool Creating = false);
+public record ClusterFolder(string Name, string? Id = null, bool Occupied = false, bool Creating = false, bool? CreatedByManager = null);
 public record Node(string Name, bool Control, string? Id = null, string? Ip = null, bool Removing = false, bool Removed = false, string? DiskIdentity = null, string? Mac = null, string? PreviousIp = null, string? Group = null);
 public record Result(int Code, string Output, string Error)
 {

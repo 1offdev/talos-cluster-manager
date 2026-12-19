@@ -11,7 +11,7 @@ Profiles are scoped to the saved vCenter URL. They exclude credentials, VIPs, cl
 Leave **New child resource pool** empty to use the existing resource pool. This is the least-privilege choice. To isolate a cluster under a new child pool, use a dedicated parent, verify support for child pools and DRS on the target cluster, and grant the following privileges.
 
 - Grant `Resource.CreatePool` on that parent. Restrict creation rights to this parent.
-- Ensure `Resource.AssignVMToPool` and `VApp.Import` apply to the parent and its new children. The account needs visibility of the child pool, its members and Recent Tasks.
+- Ensure `Resource.AssignVMToPool`, `VApp.Import`, `VirtualMachine.Config.AddNewDisk` and `VirtualMachine.Config.AdvancedConfig` apply to the parent and its new children. The account needs visibility of the child pool, its members and Recent Tasks.
 
 Choose an unused name. Run preflight and confirm creation on the review screen. The child uses normal shares, zero reservations and unlimited CPU and memory within the parent limits. The manager rechecks placement and permissions before importing VMs. Cancellation and teardown retain the pool.
 

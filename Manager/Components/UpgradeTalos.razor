@@ -82,7 +82,7 @@
                 <WindowPicker @ref="window" />
                 <label><input id="upgrade-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
                 <div>
-                    <label for="upgrade-name">Type @Job.Name to confirm</label>
+                    <ConfirmationLabel For="upgrade-name" Value="@Job.Name" />
                     <input id="upgrade-name" autocomplete="off" @bind="name" @bind:event="oninput" />
                 </div>
                 <div><button type="button" class="primary" disabled="@(busy || !backedUp || name != Job.Name)" @onclick="Start">
@@ -112,7 +112,7 @@
                     <label><input id="rollback-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
                     <label><input id="rollback-risk" type="checkbox" @bind="risk" /> I accept downtime and compatibility risks and confirm no other maintenance is in progress.</label>
                     <div>
-                        <label for="rollback-name">Type @Job.Name to confirm rollback</label>
+                        <ConfirmationLabel For="rollback-name" Value="@Job.Name" Purpose="confirm rollback" />
                         <input id="rollback-name" autocomplete="off" @bind="name" @bind:event="oninput" />
                     </div>
                     <div class="actions">

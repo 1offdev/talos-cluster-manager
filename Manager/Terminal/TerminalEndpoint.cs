@@ -41,7 +41,7 @@ public partial class ConsoleService
             if (cluster != 0)
             {
                 job = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == cluster && j.Status == "Complete", ct)
-                    ?? throw new SafeError("Choose a completed cluster first.");
+                    ?? throw new SafeError("Choose a completed cluster in the Target menu above the terminal, then press ↑ and Enter to retry.");
                 connection = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
             }
             else
@@ -53,7 +53,7 @@ public partial class ConsoleService
         if (command.Target is TerminalTarget.Cluster or TerminalTarget.Controls)
         {
             job = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == cluster && j.Status == "Complete", ct)
-                ?? throw new SafeError("Choose a completed cluster first.");
+                ?? throw new SafeError("Choose a completed cluster in the Target menu above the terminal, then press ↑ and Enter to retry.");
             if (command.Tool is "flux" or "argocd" &&
                 !await Installed(db, command.Tool == "flux" ? "flux" : "argo").ContainsAsync(cluster, ct))
                 throw new SafeError("This GitOps controller is not installed through the manager on this cluster.");

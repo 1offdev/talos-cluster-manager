@@ -52,6 +52,10 @@ internal static class VCenterTls
     {
         if (error is not SafeError) return OperationLog.Reason(error);
         bool Starts(string text) => error.Message.StartsWith(text, StringComparison.Ordinal);
+        if (Starts(ImportAccess.Denied))
+            return ImportAccess.KnownIds(error.Message) is { Length: > 0 } ids
+                ? $"OVA import denied. Check {string.Join(", ", ids)} in vCenter."
+                : "OVA import denied. Check the failed deployment task in vCenter for privilege details.";
         if (Starts("vCenter rejected")) return "Check the service account credentials and SSO domain.";
         if (Starts("vCenter denied")) return "Check effective privileges and inheritance on the selected inventory.";
         if (Starts("Invalid trusted CA")) return "Paste complete public CA certificate blocks in PEM format.";

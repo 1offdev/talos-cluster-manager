@@ -8,6 +8,8 @@ internal sealed partial class BackupWorker(IDbContextFactory<Store> factory, Vau
 {
     internal volatile string Status = "Checking backup configuration";
     internal volatile string? LastCheck;
+    internal bool Verifying => verify.CurrentCount == 0;
+    internal bool Operating => operations.CurrentCount == 0;
     private readonly SemaphoreSlim verify = new(1);
     private readonly SemaphoreSlim changed = new(0, 1);
     internal void Reload()

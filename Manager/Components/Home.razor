@@ -5,17 +5,19 @@
 <PageTitle>Deployments · Talos Cluster Manager</PageTitle>
 @if (Context.User.IsInRole("Administrator"))
 {
-    <Dashboard InitialView="@ViewName" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <Dashboard InitialJob="@JobId" InitialView="@ViewName" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
 }
 else
 {
     <main id="workspace" tabindex="-1" class="workspace">
-        <AssignedClusters @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        <AssignedClusters InitialJob="@JobId" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
     </main>
 }
 <noscript>Enable JavaScript to manage deployments.</noscript>
 
 @code {
     [SupplyParameterFromQuery(Name = "view")] public string? ViewName { get; set; }
+    [SupplyParameterFromQuery(Name = "job")] public string? JobNumber { get; set; }
+    private int JobId => int.TryParse(JobNumber, out var id) ? id : 0;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 }

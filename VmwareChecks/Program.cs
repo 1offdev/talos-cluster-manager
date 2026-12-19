@@ -23,7 +23,7 @@ if (about.Code != 0 || !about.Output.Contains("(govmomi simulator)"))
 async Task Reject(Func<Task> operation, string reason)
 {
     try { await operation(); }
-    catch (SafeError e) when (e.Message.Contains(reason)) { return; }
+    catch (SafeError e) when (e.Message.Contains(reason) && !e.Message.Contains("private-fixture-value")) { return; }
     throw new Exception($"Expected rejection for {reason}.");
 }
 
@@ -48,6 +48,105 @@ p = p with
     Datastore = d.Datastores.Single().Id,
     Network = d.Networks.Single(x => x.Id.StartsWith("DistributedVirtualPortgroup:")).Id
 };
+var setup = new VCenterSetup(tools, connection, ct);
+var layout = new SetupRequest(p, SetupTemplate.Default, "svc-example", false);
+var strict = new VCenterSetup(new StrictCollector(tools), connection, ct);
+var preview = await strict.Review(layout);
+var noDrs = new VCenterSetup(new StrictCollector(tools, true), connection, ct);
+await Reject(() => noDrs.Review(layout), "compute resource lookup (configurationEx)");
+await noDrs.Review(layout with { Template = layout.Template with { CreatePools = false } });
+var standalone = p with { Compute = d.Computes.First(x => x.Id.StartsWith("ComputeResource:")).Id };
+var hostInventory = await vm.Discover(connection, standalone, ct);
+standalone = standalone with
+{
+    Pool = hostInventory.Pools.First().Id,
+    Network = hostInventory.Networks.First().Id,
+    Datastore = hostInventory.Datastores.First().Id
+};
+await noDrs.Review(layout with { Parent = standalone });
+Console.WriteLine("PASS strict property collector, standalone compute and existing pool without DRS queries");
+await Reject(() => setup.Review(layout with { Template = layout.Template with { Environments = ["Test", "test"] } }), "distinct");
+await Reject(() => setup.Review(layout with { Template = layout.Template with { Folder = "../other" } }), "distinct");
+await Reject(() => setup.Apply(preview, "Test!1234-secret<&", step =>
+    step.StartsWith("Create resource pool") ? throw new SafeError("Interrupted setup") : Task.CompletedTask), "Interrupted setup");
+var paused = await setup.Review(layout with { Resume = true });
+if (paused.Root == null || paused.Targets[0].Folder == null || paused.Targets.Any(x => x.Pool != null))
+    throw new Exception("Partial layout not reconciled");
+var profiles = await setup.Apply(paused, "Test!1234-secret<&", step => Task.CompletedTask);
+if (profiles.Length != 3 || profiles.Select(x => x.Placement.Folder).Distinct().Count() != 3 ||
+    profiles.Select(x => x.Placement.Pool).Distinct().Count() != 3) throw new Exception("Wrong layout");
+await Reject(() => setup.Review(layout), "already exists");
+var resumed = await setup.Review(layout with { Resume = true });
+if (resumed.NewRoles.Length != 0 || resumed.Targets.Any(x => x.Folder == null || x.Pool == null)) throw new Exception("Lost setup state");
+await setup.Apply(resumed, "Test!1234-secret<&", step => step.StartsWith("Verify") ? Task.CompletedTask : throw new Exception("Repeated mutation"));
+await Reject(() => new VCenterSetup(new WithoutDelete(tools), connection, ct).Review(layout with { Resume = true }), "different definition");
+var oldRoles = new LegacyPoolRole(tools);
+await Reject(() => new VCenterSetup(oldRoles, connection, ct).Review(layout with { Resume = true }),
+    "TCM-Compute is missing VirtualMachine.Config.AddNewDisk, VirtualMachine.Config.AdvancedConfig");
+var restricted = new Vmware(oldRoles);
+var destination = profiles[0].Placement;
+await Reject(() => restricted.Preflight(connection, new Plan("sample", "192.0.2.1", destination),
+    [new Node("sample-cp1", true)], ct), $"Missing privileges on {destination.Pool}. Check VirtualMachine.Config.AddNewDisk, VirtualMachine.Config.AdvancedConfig");
+Console.WriteLine("PASS legacy pool role rejected at setup and before VM import");
+var detected = await setup.SuggestParents(await vm.Discover(connection, p, ct), p, [], layout.Template);
+if (detected.Folder != p.Folder || detected.Compute != p.Compute || detected.Pool != p.Pool)
+    throw new Exception("Expected live parent detection without profiles");
+await Reject(() => setup.InspectCleanup(layout with { Parent = standalone }, new(true, true, true, true), [], []), "compute resource");
+Console.WriteLine("PASS inventory-only placement and wrong compute detection");
+await vm.CreateFolder(connection, p, "Development", ct);
+var unrelated = await vm.Folder(connection, p, "Development", ct);
+var cleanupOptions = new CleanupOptions(true, true, true, true);
+await Reject(() => setup.InspectCleanup(layout with { Parent = p with { Folder = resumed.Root! } }, cleanupOptions, [], []), "Parent VM folder");
+await Reject(() => setup.InspectCleanup(layout with { Parent = p with { Pool = destination.Pool } }, cleanupOptions, [], []), "Parent resource pool");
+await Reject(() => setup.InspectCleanup(layout with { Account = "svc-missing" }, cleanupOptions, [], []), "was not found");
+var cleanup = await setup.InspectCleanup(layout, cleanupOptions, [], []);
+if (cleanup.Items.Count(i => i.Remove && i.Kind == "Role") != 4) throw new Exception("Incomplete cleanup review");
+await vm.CreateFolder(connection, profiles[0].Placement, "Occupied", ct);
+await Reject(() => setup.InspectCleanup(layout, cleanupOptions, [], []), "unrecognized");
+var occupied = await vm.Folder(connection, profiles[0].Placement, "Occupied", ct);
+var retained = new Plan("history", "192.0.2.3", profiles[0].Placement, Folder: occupied);
+var reuse = retained with { Folder = occupied with { CreatedByManager = false } };
+var protectedReview = await setup.InspectCleanup(layout, cleanupOptions, [], [reuse]);
+if (protectedReview.Items.Any(i => i.Remove && (i.Id == occupied.Id || i.Id == destination.Folder || i.Id == resumed.Root) && i.Kind == "Folder"))
+    throw new Exception("Reused folder or parent targeted for cleanup");
+var childPool = new PoolRequest("Nested", destination.Pool);
+await vm.CreatePool(connection, destination, childPool, ct);
+await Reject(() => setup.InspectCleanup(layout, cleanupOptions, [], [retained]), "Unexpected child pool");
+var childId = await vm.InspectPool(connection, destination, childPool, ct) ?? throw new Exception("Missing pool");
+retained = retained with { Placement = destination with { Pool = childId }, NewPool = childPool with { Id = childId } };
+cleanup = await setup.InspectCleanup(layout, cleanupOptions, [], [retained]);
+if (cleanup.Items.Any(i => i.Id == unrelated.Id) ||
+    !cleanup.Items.Any(i => i.Id == childId && i.Remove && i.InventoryPath!.EndsWith("/Talos-Development/Nested")) ||
+    !cleanup.Items.Any(i => i.Id == occupied.Id && i.InventoryPath!.EndsWith("/Talos Managed/Development/Occupied")))
+    throw new Exception("Incorrect folder or pool scope");
+var mover = new Govc(tools, connection, ct);
+foreach (var item in cleanup.Items.Where(i => i.Remove))
+{
+    Console.WriteLine($"Testing removal {item.Kind} {item.Name}");
+    if (item.Id == occupied.Id)
+    {
+        await mover.Run(["object.mv", resumed.Root!, unrelated.Id!]);
+        await Reject(() => setup.RemoveItem(cleanup.Layout, item), "Inventory path changed");
+        await mover.Run(["object.mv", resumed.Root!, p.Folder]);
+    }
+    await setup.RemoveItem(cleanup.Layout, item);
+    if (item.Kind == "Permission" && item.Id == p.Network)
+        await Reject(() => setup.InspectCleanup(layout, cleanupOptions, [], [retained]), "TCM-Network on network");
+}
+if ((await vm.Folder(connection, p, "Development", ct)).Id != unrelated.Id)
+    throw new Exception("Unrelated namesake was removed");
+Console.WriteLine("PASS full paths, moved ancestor rejection and preservation of unrelated same-name folder");
+var reset = await setup.Review(layout);
+if (reset.Root != null || reset.NewRoles.Length != 4 || reset.Targets.Any(t => t.Pool != null))
+    throw new Exception("Incomplete environment cleanup");
+Console.WriteLine("PASS reviewed legacy cleanup, retained deployment folder and repeat setup");
+profiles = await setup.Apply(reset, "Test!1234-secret<&", _ => Task.CompletedTask);
+await vm.CreateFolder(connection, profiles[0].Placement, "Occupied", ct);
+await Reject(() => setup.Review(layout with { Resume = true }), "occupied");
+var setupVc = new Govc(tools, connection, ct);
+await setupVc.Run(["permissions.set", "-i", "-role", "ReadOnly", "-principal", preview.Principal, "-propagate=false", p.Network]);
+await Reject(() => setup.Review(layout with { Resume = true, Template = layout.Template with { Folder = "Other", CreatePools = false } }), "conflicting direct permission");
+Console.WriteLine("PASS local SSO, scoped roles, layout, interrupted setup, conflict rejection and idempotent handoff");
 var pool = new PoolRequest("Dedicated team", p.Pool);
 await Reject(() => vm.CreatePool(connection, p, pool with { Name = "../unsafe" }, ct), "single child pool");
 await Reject(() => new Vmware(new WithoutDelete(tools)).CreatePool(connection, p, pool, ct), "Missing privileges");
@@ -72,7 +171,9 @@ if (folder.Id == null || folder.Occupied) throw new Exception("Expected empty fo
 plan = (plan with { Folder = folder }).Target();
 await using var provider = new ServiceCollection().AddHttpClient().BuildServiceProvider();
 var ova = await new TalosEngine(tools, provider.GetRequiredService<IHttpClientFactory>()).Image(ct);
+await vm.InspectMissingImport(connection, plan, node, ct);
 var id = await vm.Import(connection, plan, node, ova, ct);
+await Reject(() => vm.InspectMissingImport(connection, plan, node, ct), "matching VM exists");
 await Reject(() => vm.Import(connection, plan, node, ova, ct), "already exists");
 node = node with { Id = id };
 if (!(await vm.Folder(connection, p, folder.Name, ct)).Occupied) throw new Exception("Missed occupied folder");
@@ -154,5 +255,39 @@ sealed class WithoutDelete(ITools inner) : ITools
         return args[0] == "role.ls"
             ? result with { Output = result.Output.Replace("VirtualMachine.Inventory.Delete", "unavailable").Replace("Resource.CreatePool", "unavailable") }
             : result;
+    }
+}
+
+// The simulator tolerates property paths that strict collectors can reject.
+sealed class StrictCollector(ITools inner, bool denyConfiguration = false) : ITools
+{
+    public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
+        string? cwd = null, int seconds = 120, string? input = null)
+    {
+        if (args[0] == "collect" && (args.Contains("configurationEx.drsConfig.enabled") ||
+            denyConfiguration && args.Contains("configurationEx")))
+            return Task.FromResult(new Result(1, "", "InvalidProperty: private-fixture-value"));
+        return inner.Run(tool, args, ct, env, cwd, seconds, input);
+    }
+}
+
+// Keep the simulator's full VM folder grants. Only the pool receives the older role.
+sealed class LegacyPoolRole(ITools inner) : ITools
+{
+    private int? poolRole;
+    public async Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
+        string? cwd = null, int seconds = 120, string? input = null)
+    {
+        if (args is ["collect", "-json", var id, "effectiveRole"] && id.StartsWith("ResourcePool:") && poolRole != null)
+            return new Result(0, System.Text.Json.JsonSerializer.Serialize(new[] {
+                new { name = "effectiveRole", val = new { _value = new[] { poolRole.Value } } }
+            }), "");
+        var result = await inner.Run(tool, args, ct, env, cwd, seconds, input);
+        if (args[0] != "role.ls") return result;
+        var roles = System.Text.Json.Nodes.JsonNode.Parse(result.Output)!.AsArray();
+        var role = roles.Single(r => r!["name"]!.GetValue<string>() == "TCM-Compute")!;
+        poolRole = role["roleId"]!.GetValue<int>();
+        role["privilege"] = new System.Text.Json.Nodes.JsonArray("Resource.AssignVMToPool", "VApp.Import");
+        return result with { Output = roles.ToJsonString() };
     }
 }

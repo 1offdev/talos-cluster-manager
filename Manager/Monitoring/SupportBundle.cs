@@ -23,6 +23,8 @@ internal static class SupportBundle
                 Resources = j.Resources,
                 Updated = j.Updated,
                 Status = j.Status,
+                Importing = j.Importing,
+                Error = j.Error,
                 BootstrapStarted = j.BootstrapStarted,
                 BootstrapConfirmed = j.BootstrapConfirmed,
                 HasKubeconfig = j.Kubeconfig != null,
@@ -76,6 +78,9 @@ internal static class SupportBundle
             {
                 Status = KnownStatus(job.Status),
                 UpdatedUtc = DateTime.SpecifyKind(job.Updated, DateTimeKind.Utc),
+                ImportUnconfirmed = job.Importing != null,
+                ImportAccessDenied = job.Importing != null && job.Error?.StartsWith("vCenter denied", StringComparison.Ordinal) == true,
+                MissingImportPrivileges = job.Importing == null ? [] : ImportAccess.KnownIds(job.Error),
                 job.BootstrapStarted,
                 job.BootstrapConfirmed,
                 job.HasKubeconfig,

@@ -6,6 +6,7 @@ public partial class Dashboard : IAsyncDisposable
 {
     [Inject] private ConsoleService Service { get; set; } = null!;
     private enum View { Connection, Create, Status, Clusters, Machines, Vips, Recovery, Review, GitOps }
+    [Parameter] public int InitialJob { get; set; }
     [Parameter] public string? InitialView { get; set; }
     private View view;
 
@@ -27,8 +28,8 @@ public partial class Dashboard : IAsyncDisposable
     private bool adding;
     private async Task EditEndpoint()
     {
-        if (view == View.Status && Active is { } active)
-            saved = await Service.SelectEndpoint(active.Plan.VCenter ?? endpoints[0]);
+        if (view == View.Status && Active?.Plan.VCenter is { } endpoint && endpoints.Contains(endpoint))
+            saved = await Service.SelectEndpoint(endpoint);
         adding = false;
         view = View.Connection;
     }
@@ -38,7 +39,7 @@ public partial class Dashboard : IAsyncDisposable
         {
             saved = await Service.SelectEndpoint(e.Value!.ToString()!);
             selected = 0;
-            view = View.Clusters;
+            if (view != View.Connection) view = View.Clusters;
         }
         catch { readError = "Could not select this vCenter. Reload the saved connections."; }
     }
@@ -112,7 +113,7 @@ public partial class Dashboard : IAsyncDisposable
         }
         finally { pending.Remove(id); }
     }
-    private int interval => jobs.Any(job => job.Status is "Config queued" or "Configuring" or "Queued" or "Running" or "Cancelling" or "Teardown queued" or "Destroying" or "Stopping teardown" or "Upgrading" or "Upgrade queued" or "Stopping upgrade" or "Rollback queued" or "Rolling back" or "Stopping rollback" or "Maintenance queued" or "Maintaining" or "Stopping maintenance") ? 2 : 5;
+    private int interval => jobs.Any(job => BackgroundActivity.ActiveStates.Contains(job.Status)) ? 2 : 5;
     private DateTime checkedAt;
     private DateTime lastAttempt;
     private bool loaded;
@@ -127,7 +128,8 @@ public partial class Dashboard : IAsyncDisposable
             try { saved = await Service.Saved(); endpoints = await Service.Endpoints(); }
             catch (System.Security.Cryptography.CryptographicException) { lostKeys = true; }
             await Refresh();
-            selected = jobs.FirstOrDefault()?.Id ?? 0;
+            selected = saved == null ? 0 : jobs.Any(j => j.Id == InitialJob) ? InitialJob :
+                jobs.FirstOrDefault(j => j.Status != "Destroyed")?.Id ?? 0;
             Back();
             OpenView(InitialView);
             loaded = true;
@@ -210,7 +212,10 @@ public partial class Dashboard : IAsyncDisposable
         await Refresh();
     }
 
-    private void Select(int id) => (selected, view) = (id, View.Status);
+    private void Select(int id)
+    {
+        if (saved != null) (selected, view) = (id, View.Status);
+    }
 
     public async ValueTask DisposeAsync()
     {

@@ -1,4 +1,66 @@
-# Talos Cluster Manager · 16 December 2026
+# Talos Cluster Manager · 19 December 2026
+
+## Preview 15 · Guided vCenter setup and cleanup
+
+### Managed vCenter cleanup
+
+After the last connection is removed, the dashboard hides Deployment details and routes old deployment links to vCenter settings. History is preserved. The removal link is absent on first run and after full cleanup. If outstanding setup records remain without a saved connection, a separate recovery link allows another review.
+
+The cleanup review lists retained infrastructure, its purpose, vSphere navigation, object references and links. Desktop and mobile Chromium checks covered implicit roots, custom parents, and navigation after cleanup with destroyed deployment history. The operator reported successful live cleanup on the previous build. These changes were verified only against the loopback simulator.
+
+The original administrator can open **vCenter settings → Remove managed vCenter environment** after cluster teardown. [Operator steps](ACCESS-AND-CONFIGURATION.md#remove-a-managed-vcenter-environment) cover placement, review and interruption recovery. The wizard checks inventory again before applying, records each removal in the audit log and keeps setup credentials transient. New setup receipts distinguish created and reused resources. Earlier installations require matching live permissions and operator verification of ownership.
+
+Cleanup matches environment folders and sibling pools in the selected datacenter to suggest the original parent folder, compute resource and pool. It also uses saved profiles or recent destroyed deployment records to suggest placement. The review identifies misplaced folders and pools, missing accounts, and missing direct grants. Suggestions never authorize removal. A read-only inventory check confirmed the lab layout. The original error did not record the selected placement or the specific missing grant.
+
+Release build, 55 isolated checks and 13 simulator checks passed. The loopback simulator exercised cleanup followed by recreation, rejected unknown child folders and pools, and preserved reused folders during review. Published Chromium checks covered desktop and mobile layout, required confirmation, profile and connection removal, audit records and the existing replacement flow.
+
+The review shows full folder and pool paths and whether each parent is retained. The protected review includes the paths. Cleanup resolves them again by object ID before revoking access or deleting a container. A loopback test moved the managed root after review and confirmed cleanup refused to delete a descendant. A separate Development folder outside the managed root survived cleanup. Chromium verified the paths and parent labels at desktop and mobile widths.
+
+Cleanup review groups permissions, deletions and retained items. Each permission row shows the matched vCenter User/Group alongside its role and target. The review uses the identity returned by vCenter and formats local UPNs in domain-qualified form. Unverified describes setup ownership. The permission itself was matched during review.
+
+Review now performs a single directory lookup for the service account and rejects use of that account as the temporary administrator. Directory failures include a sanitized diagnostic and log reference. All 55 isolated checks passed, including error redaction. The earlier live SSO failure could not be attributed to a particular cause.
+
+Chromium checked vSphere links in the published manager against loopback inventory. The lab client served its entry page for sample Permissions and Summary links over verified HTTPS. An operator screenshot confirmed authenticated navigation to host permissions. Other client versions remain unverified. Links contain inventory references and the instance UUID, without credentials or session tokens.
+
+Full visibility and exclusive access are necessary. Empty checks and vCenter removal are separate operations. Verify shared SSO identities and linked vCenters separately. Completed steps cannot be rolled back automatically.
+
+### Terminal display and Flux diagnostics
+
+Desktop terminal users can hide the sidebar. Optional wrapping applies to every pane. Chromium verified width, output fidelity, saved preferences, mobile layout and Expand/Restore behavior. Release build, 54 checks and formatting passed. The GitOps health view now identifies namespace transformation conflicts without showing raw controller messages. Offline Kustomize testing reproduced the collision when forcing several Namespace manifests into one namespace. Existing sync settings and live infrastructure were unchanged.
+
+### GitOps terminal inspection
+
+The browser terminal accepts the GitOps panel's read-only kubectl commands, including leading namespace flags, grouped controller workloads and named Flux and Argo CD resources. The GitOps link opens the selected cluster in a new tab. Unavailable targets fall back to local tools with a warning. Chromium exercised the link and ran the pinned kubectl against a loopback Kubernetes API fixture for a named Flux Kustomization. Release build, 54 checks, terminal authorization, formatting and privacy checks passed. No live repository or cluster was queried for this test.
+
+### Background activity
+
+The header checks authorized activity every three seconds. Links open the relevant deployment, integration history or backups. Deployment, maintenance, machine changes, upgrades, rollback, teardown, integrations and GitOps bootstrap use persisted job state. In-progress etcd capture, Litestream maintenance and restore checks use live worker state. Continuous replication and routine probes stay out of the count. Browser-bound actions retain their existing cancellation behavior. A manager restart can pause an interrupted installation for review.
+
+Chromium followed a simulated Flux repository operation across mobile and desktop pages, sign-out, sign-in, direct navigation and pause. Account checks verified assignment filtering and revocation. No live controller installation or repository sync was performed.
+
+### Deployment visibility
+
+Clusters and deployment details now show the layout matching the saved node counts and scheduling policy separately from the environment profile. This describes the current plan, including older deployments, without assuming which preset the operator originally clicked. Active deployments display the current step, VM and IP counts, and an activity link across detail tabs. The indicator respects reduced motion. Import recovery provides a copy control for the VM name and still requires both confirmation checks. Browser checks also verified that copying the cluster name during integration installation and GitOps sync leaves the action disabled until the name is entered.
+
+Release build and 54 isolated checks passed. Chromium exercised the simulated deployment in light and dark themes at desktop and mobile widths, including reduced motion, tab navigation, failed import, VM name copy and paste, recovery and automatic readiness updates.
+
+### OVA import diagnostics and recovery
+
+New imports request structured govc errors and filter known privilege IDs for the UI, logs and support bundle. Administrators can check recent tasks and explicitly requeue a confirmed failed import after checking inventory. Normal retries retain the original adoption guard.
+
+The pinned govc completed a simulator import with structured errors enabled. The recovery check rejected an existing VM. Chromium exercised a simulated rejection through typed confirmation and readiness. Isolated checks covered stale approvals, duplicate submissions, secret preservation and fault redaction. Read-only vCenter event history confirmed two missing privileges on the destination resource pool at the time of import. The VM folder role already had both. New TCM-Compute roles and placement preflight now share the same required pool privileges, including `VirtualMachine.Config.AddNewDisk` and `VirtualMachine.Config.AdvancedConfig`. The simulator regression reproduces the old role during setup and preflight. [Existing roles need a manual update](ACCESS-AND-CONFIGURATION.md#update-an-existing-tcm-compute-role). A single-node lab deployment was reported ready by the operator. The exact recovery path was not independently confirmed.
+
+### Guided vCenter setup
+
+Added attended local SSO account creation, scoped role assignments, editable folder and pool defaults, review, explicit resume and optional handoff with verified connection and environment profiles.
+
+Added endpoint-aware create, keep and replacement choices plus confirmed local removal of unused connections and their profiles. Tests cover legacy bindings, stale reviews, endpoint isolation and profile preservation.
+
+Setup review now reads DRS from the cluster configuration only when creating pools on a cluster. Simulator coverage includes strict property rejection, standalone compute and existing pools. Inventory failures identify the resource and properties without returning raw stderr. Browser checks verify handoff field order at desktop and mobile widths. The original live collector failure remains unconfirmed.
+
+Release build, 54 application checks, formatting and privacy scan passed. The VMware simulator exercised interruption, resume, duplicate prevention, occupied targets and conflicting roles and permissions. Chromium verified the published wizard, mobile review, request forgery protection, member denial and saved profiles. The fixture found neither password nor the temporary username in manager storage or logs.
+
+The simulator does not enforce real effective privileges. Validate SSO policy and inherited access in a disposable vCenter lab before production handoff. Automated tests used isolated fixtures. No live infrastructure was modified during release verification.
 
 ## Preview 14 · Administrator directory search
 

@@ -1,6 +1,6 @@
 using Manager;
 
-sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, INodeInventory, IChildPools
+sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection, INodeInventory, IChildPools
 {
     public string Failure = "";
     public readonly Dictionary<string, string> Versions = [];
@@ -25,6 +25,7 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, INodeInventory, I
         if (UpgradeDelay != 0) await Task.Delay(UpgradeDelay, ct);
     }
     public int Imports, Bootstraps, Generations;
+    private int rejectedImports;
     public bool Membership;
     public readonly Dictionary<string, string> Vms = [];
     public Task<Inventory> Discover(Connection c, Placement p, CancellationToken ct)
@@ -74,12 +75,24 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, INodeInventory, I
         return Task.CompletedTask;
     }
     public Task Preflight(Connection c, Plan plan, Node[] nodes, CancellationToken ct) => Task.CompletedTask;
+    public Task<string[]> InspectMissingImport(Connection connection, Plan plan, Node node, CancellationToken ct)
+    {
+        if (Vms.ContainsKey(node.Name)) throw new SafeError("A matching VM exists.");
+        return Task.FromResult(new[] { "VApp.Import" });
+    }
     public Task<string?> Find(Connection c, Plan plan, Node node, CancellationToken ct) => Task.FromResult(Vms.GetValueOrDefault(node.Name));
     public async Task<string> Import(Connection c, Plan plan, Node node, string ova, CancellationToken ct)
     {
         Imports++;
+        if (Failure == "browser-denial")
+        {
+            rejectedImports++;
+            Failure = "";
+            await Task.Delay(5500, ct);
+            throw new SafeError("vCenter denied OVA import. Check VApp.Import.");
+        }
         if (Failure == "absent") throw new TimeoutException("sensitive-value");
-        Vms.Add(node.Name, "vm-" + Imports);
+        Vms.Add(node.Name, "vm-" + (Imports - rejectedImports));
         if (Failure == "timeout") throw new TimeoutException("sensitive-value");
         if (Failure == "wait") await Task.Delay(Timeout.Infinite, ct);
         if (Failure == "browser")

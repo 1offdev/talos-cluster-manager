@@ -3,6 +3,7 @@
 {
     <details class="well" open="@(Controller != null)">
         <summary>Bootstrap GitOps</summary>
+        @if (busy) { <p class="work-status" role="status"><i class="work-spinner" aria-hidden="true"></i>Submitting repository sync…</p> }
         <fieldset class="stack" disabled="@busy">
             @if (review == null)
             {
@@ -50,7 +51,13 @@
                 </dl>
                 <GitOpsManifest Job="Job" Controller="@controller" Source="review" />
                 <p class="warning">This starts automatic sync, including future commits. Trusted Git authors can make cluster-wide changes. The destination namespace is a default. Controllers can apply cluster-scoped resources. Automatic pruning stays off.</p>
-                <label>Type @Job.Name to authorize sync<input @bind="confirmation" @bind:event="oninput" /></label>
+                <div>
+                    <div class="actions confirmation-name">
+                        <label for="sync-confirm">Enter <strong>@Job.Name</strong> to authorize sync</label>
+                        <CopyValue Value="@Job.Name" Label="cluster name" />
+                    </div>
+                    <input id="sync-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" spellcheck="false" />
+                </div>
                 <div class="actions">
                     <button type="button" @onclick="() => review = null">Back</button>
                     <button type="button" class="primary" disabled="@(confirmation != Job.Name)" @onclick="Start">Start GitOps sync</button>

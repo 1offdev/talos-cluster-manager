@@ -205,6 +205,7 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
                 current = await vm.Folder(connection, plan.Placement, folder.Name, ct);
                 if (current.Id == null || current.Occupied)
                     throw new SafeError("Verify the new VM folder is present and empty before retrying.");
+                folder = folder with { CreatedByManager = true };
             }
             job.Plan = plan with { Folder = folder with { Id = current.Id, Creating = false } };
             plan = job.Plan.Target();

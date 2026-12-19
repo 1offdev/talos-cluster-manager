@@ -7,6 +7,8 @@
                 <StepTitle>@Job.Plan.Name</StepTitle>
                 <span class="badge" data-status="@Job.Status">@Job.Status</span>
             </div>
+            <p><strong>Node plan</strong> · @Job.Plan.LayoutSummary()</p>
+            @if (Job.Plan.Profile != null) { <p>Environment · @Job.Plan.Profile</p> }
             <p>Updated @Job.Updated.ToString("yyyy-MM-dd HH:mm:ss") UTC</p>
             @if (Job.Plan.Imported) { <p>Imported for monitoring · Teardown disabled</p> }
         </div>
@@ -24,6 +26,20 @@
             </div>
         }
     </div>
+    @if (Job.Status is "Queued" or "Running")
+    {
+        var planned = Job.Plan.ControlCount + Job.Plan.TotalWorkers;
+        <div class="deployment-progress">
+            <div role="status" aria-atomic="true">
+                <strong>@Job.Step</strong>
+                <p>@Job.Nodes.Count(n => n.Id != null) / @planned VMs recorded · @Job.Nodes.Count(n => n.Ip != null) / @planned IPs discovered</p>
+            </div>
+            @if (current != "Activity")
+            {
+                <button type="button" class="text-link" @onclick='() => current = "Activity"'>View activity</button>
+            }
+        </div>
+    }
     <nav class="ops-nav" aria-label="Deployment sections">
         @foreach (var section in Sections())
         {
@@ -40,7 +56,7 @@
         </label>
     </nav>
     <div class="ops-overview">
-        @if (Job.Status != "Complete" || (current != "Maintenance" && Job.Step != "Cluster ready" && Job.History.Any(line => line.EndsWith(Job.Step, StringComparison.Ordinal))))
+        @if (Job.Status is not ("Complete" or "Queued" or "Running") || (Job.Status == "Complete" && current != "Maintenance" && Job.Step != "Cluster ready" && Job.History.Any(line => line.EndsWith(Job.Step, StringComparison.Ordinal))))
         {
             <strong role="status">@Job.Step</strong>
         }
@@ -58,8 +74,19 @@
         }
         @if (Job.Status is "Paused" or "Cancelled" && Job.Allows(ClusterAction.Retry))
         {
-            <p>Existing VMs are retained. Resolve any reported issues before retrying. The worker checks the existing deployment first.</p>
+            @if (Job.Importing != null)
+            {
+                <p>Retry deployment can adopt a matching VM. If the import failed and no VM exists, an administrator can review the failed import below.</p>
+            }
+            else
+            {
+                <p>Existing VMs are retained. Resolve any reported issues before retrying. The worker checks the existing deployment first.</p>
+            }
             <div><button class="primary" type="button" disabled="@busy" @onclick="() => Change(true)">Retry deployment</button></div>
+            @if (Administrator && Job.Importing != null && Job.Plan.Folder?.Id != null && !Job.BootstrapStarted)
+            {
+                <ImportRecovery @key="Job.Updated" Id="Job.Id" Changed="Changed" />
+            }
         }
         else if (Job.Status == "Cancelling")
         {
@@ -96,7 +123,7 @@
         {
             <div><button type="button" @onclick="() => confirm = true">Cancel deployment</button></div>
         }
-        @if (Job.Status is "Running" or "Queued" && Job.History.Length != 0)
+        @if (current == "Overview" && Job.Status is "Running" or "Queued" && Job.History.Length != 0)
         {
             <div>
                 <strong>Latest activity</strong>
@@ -116,7 +143,7 @@
                 <div><dt>@(Job.Status == "Destroyed" ? "Former VIP" : "Kubernetes VIP")</dt><dd>@Job.Plan.Vip</dd></div>
                 <div><dt>Talos</dt><dd>@Job.Plan.TalosVersion</dd></div>
                 <div><dt>Kubernetes</dt><dd>@Job.Plan.KubernetesVersion</dd></div>
-                <div><dt>Node plan</dt><dd>@Job.Plan.ControlCount control · @Job.Plan.TotalWorkers worker@(Job.Plan.TotalWorkers == 1 ? "" : "s")</dd></div>
+                <div><dt>Planned nodes</dt><dd>@(Job.Plan.ControlCount + Job.Plan.TotalWorkers) total · @Job.Plan.ControlCount control plane@(Job.Plan.ControlCount == 1 ? "" : "s")</dd></div>
             </dl>
             @if (Monitor)
             {
@@ -318,6 +345,11 @@
         Job.Allows(ClusterAction.Maintain | ClusterAction.Upgrade | ClusterAction.Scale | ClusterAction.Replace);
     private bool ShowUpgrade => !Job.Plan.Imported && (Job.Status == "Complete" || Job.Plan.Upgrade != null) &&
         (Job.Allows(ClusterAction.Upgrade | ClusterAction.Rollback) || (Job.Plan.Upgrade != null && Job.Allows(ClusterAction.Cancel)));
+    [Parameter] public bool OpenIntegrations { get; set; }
+    protected override void OnInitialized()
+    {
+        if (OpenIntegrations) SelectSection("Integrations");
+    }
     private string current = "Overview";
     private string? previousStatus;
     private void SelectSection(string? value)

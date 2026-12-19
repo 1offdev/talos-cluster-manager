@@ -98,9 +98,10 @@
                 }
                 <WindowPicker @ref="window" />
                 <label><input type="checkbox" @bind="accepted" /> I have current backups and accept the disruption risk.</label>
-                <label>Type @Name to confirm
-                    <input autocomplete="off" @bind="confirmation" @bind:event="oninput" />
-                </label>
+                <div>
+                    <ConfirmationLabel For="maintenance-confirm" Value="@Name" CopyLabel="maintenance confirmation" />
+                    <input id="maintenance-confirm" autocomplete="off" @bind="confirmation" @bind:event="oninput" />
+                </div>
                 <div><button class="primary" disabled="@(busy || !accepted || confirmation != Name)" @onclick="Start">
                     @(Pending != null ? "Resume maintenance" : Upgrade || Rotation || Adding || Retiring ? Label(action) : $"{action} node")
                 </button></div>

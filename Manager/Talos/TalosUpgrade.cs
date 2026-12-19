@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace Manager;
 
+internal sealed class TalosReadUnavailable(string message) : SafeError(message);
+
 public interface ITalosUpgrade
 {
     Task<string> Version(string dir, Node node, Node[] nodes, CancellationToken ct);
@@ -13,17 +15,29 @@ public interface ITalosUpgrade
 
 public sealed partial class TalosEngine : ITalosUpgrade
 {
+    private async Task<string> ReadTalosIdentity(string dir, Node node, string field, string[] args, CancellationToken ct)
+    {
+        Result result;
+        try { result = await tools.Run("talosctl", args, ct, cwd: dir, seconds: 30); }
+        catch (ToolTimeout) { throw new TalosReadUnavailable($"Timed out reading {field} on {node.Name}."); }
+
+        if (result.Code == 0 && !string.IsNullOrWhiteSpace(result.Output)) return result.Output;
+        if (new[] { "permission denied", "permissiondenied", "unauthenticated", "x509:", "bad certificate" }
+            .Any(marker => result.Error.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+            throw new SafeError($"Talos authentication or certificate verification failed reading {field} on {node.Name}. Check Talos credentials and trust.");
+        throw new TalosReadUnavailable($"Cannot read {field} on {node.Name}. Check Talos API access and node readiness.");
+    }
+
     async Task<string> ITalosUpgrade.Version(string dir, Node node, Node[] nodes, CancellationToken ct)
     {
         // v1.14.8 cmd/talosctl/cmd/talos/version.go emits one machine.Version
         // protobuf JSON object per server and omits the client in --json mode.
-        var result = await tools.Run("talosctl", ["version", "--json", .. SingleNode(node, nodes)], ct, cwd: dir, seconds: 30);
-        if (result.Code != 0)
-            throw new SafeError("Cannot read the Talos server version. Check the node address, control-plane connectivity and Talos credentials.");
+        var output = await ReadTalosIdentity(dir, node, "the Talos server version",
+            ["version", "--json", .. SingleNode(node, nodes)], ct);
 
         try
         {
-            using var doc = JsonDocument.Parse(result.Output, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            using var doc = JsonDocument.Parse(output, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var tag = doc.RootElement.GetProperty("version").GetProperty("tag").GetString();
             if (tag != null && Regex.IsMatch(tag, @"\Av[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\z"))
                 return tag;
@@ -58,9 +72,12 @@ public sealed partial class TalosEngine : ITalosUpgrade
         }
     }
 
+    internal static string Installer(string target) =>
+        $"factory.talos.dev/vmware-installer/{ImageFactory.Schematic}:{Release.Get(target).Version}";
+
     public Task Upgrade(string dir, Node node, string target, Node[] nodes, CancellationToken ct)
     {
-        var image = $"factory.talos.dev/vmware-installer/{ImageFactory.Schematic}:{Release.Get(target).Version}";
+        var image = Installer(target);
         // v1.14 stages the image before draining. A failed command must be
         // reconciled by the dispatcher even if the running version is unchanged.
         return Require(dir, [

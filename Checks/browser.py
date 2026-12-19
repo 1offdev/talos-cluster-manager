@@ -10,7 +10,7 @@ options = webdriver.ChromeOptions()
 for arg in ['--headless', '--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-component-update','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1','--window-size=1360,940']:
     options.add_argument(arg)
 options.binary_location='/usr/bin/chromium'
-base='http://127.0.0.1:5099'
+base='http://127.0.0.1:5086' if '--screens' in sys.argv else 'http://127.0.0.1:5099'
 root=Path(sys.argv[1])
 password=secrets.token_hex(16)
 with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) as driver:
@@ -37,6 +37,12 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
     try:
         driver.get(base+'/download/1/kubeconfig')
         wait('Set up administrator')
+        if '--ova' in sys.argv:
+            assert driver.execute_async_script("""
+                const done = arguments[0];
+                fetch('/images/1/ova', {method:'POST', redirect:'manual'})
+                    .then(r=>done(r.type === 'opaqueredirect' || [401,403].includes(r.status)));
+            """)
         assert field('appearance').get_attribute('value')=='system'
         assert emulate('light') != emulate('dark')
         field('token').send_keys(Keys.TAB)
@@ -56,11 +62,37 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
             if token=='invalid': wait('Setup failed')
         wait('Connect to vCenter')
         inventory = '#navigation section[aria-labelledby="inventory-title"]'
-        for route in ["audit", "backups", "users", "groups", "security", "updates"]:
+        for route in ["audit", "backups", "users", "groups", "security", "updates", "sources"]:
             driver.find_element("css selector", f'#navigation a[href="/{route}"]').click()
             WebDriverWait(driver, 5).until(lambda d: d.find_element("css selector", f'#navigation a[aria-current="page"][href="/{route}"]'))
             assert len(driver.find_elements("css selector", inventory + " button:disabled")) == 6, route
             assert len(driver.find_elements("css selector", inventory + " a")) == 1, route
+        field('source-catalog')
+        snapshot('software-sources')
+        Select(field('source-kind')).select_by_visible_text('Integration')
+        WebDriverWait(driver, 5).until(lambda d: 'VMware OVA' not in field('source-catalog').text)
+        driver.find_element('css selector','tr[data-artifact] button').click()
+        rejected = root/'invalid-artifact'
+        rejected.write_bytes(b'wrong checksum')
+        field('artifact-file').send_keys(str(rejected))
+        click('Verify and cache')
+        wait('SHA-256 mismatch')
+        assert not list((root/'artifacts').glob('*.artifact'))
+        click('Back to catalog')
+        field('source-settings').click()
+        field('enable-bucket').click()
+        field('bucket-name').send_keys('example-cache')
+        field('bucket-secret').send_keys('synthetic')
+        driver.set_window_size(390,844)
+        snapshot('mobile-software-settings')
+        driver.set_window_size(1360,940)
+        field('source-cancel').click()
+        field('source-settings').click()
+        assert not field('enable-bucket').is_selected()
+        field('source-cancel').click()
+        print('PASS source filter, unapproved file rejection and discarded S3 settings',flush=True)
+        if '--sources' in sys.argv:
+            sys.exit(0)
         driver.find_element("css selector", inventory + ' a[href="/?view=Connection"]').click()
         wait('Connect to vCenter')
         print('PASS clean install infrastructure controls remain disabled across administration pages')
@@ -130,7 +162,8 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         Select(field('profile')).select_by_value('')
         Select(field('profile')).select_by_value('Development')
         field('new-pool').send_keys('Team')
-        Select(field('talos-version')).select_by_value('v1.14.7')
+        talos = 'v1.14.6' if '--ova' in sys.argv else 'v1.14.7'
+        Select(field('talos-version')).select_by_value(talos)
         Select(field('kubernetes-version')).select_by_value('1.37.0')
         field('labels').send_keys('env=dev')
         driver.execute_script("arguments[0].scrollIntoView({block:'center'})", field('gateway'))
@@ -159,7 +192,7 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         assert 'VMs/Shared' in text()
         assert not driver.find_element('xpath', '//button[normalize-space(.)="Deploy"]').is_enabled()
         wait('env=dev')
-        wait('Talos v1.14.7 · Kubernetes 1.37.0')
+        wait(f'Talos {talos} · Kubernetes 1.37.0')
         field('accept-pool').click()
         field('accept-folder').click()
         wait('Preflight passed')
@@ -182,6 +215,47 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         snapshot('mobile-progress')
         driver.set_window_size(1360,940)
         driver.refresh()
+        if '--ova' in sys.argv:
+            wait('Supply a VMware image manually')
+            wait('siderolabs/vmtoolsd-guest-agent')
+            image = Path(sys.argv[sys.argv.index('--ova') + 1]).resolve()
+            panel = driver.find_element('css selector', '.ova-recovery')
+            assert panel.find_element('css selector', 'a').get_attribute('href').endswith('/v1.14.6/vmware-amd64.ova')
+            panel.find_element('css selector', 'summary').click()
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'})", panel)
+            snapshot('ova')
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'})", panel)
+            driver.save_screenshot(str(root/'ova-panel.png'))
+            driver.set_window_size(390,844)
+            snapshot('mobile-ova')
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'})", panel)
+            driver.save_screenshot(str(root/'ova-panel-mobile.png'))
+            driver.set_window_size(1360,940)
+            assert driver.execute_async_script("""
+                const done = arguments[0], url = document.querySelector('[data-ova-size]').action;
+                fetch(url, {method:'POST', body:new Blob(['x'],{type:'application/octet-stream'})})
+                    .then(r=>done(r.status));
+            """) == 403
+            upload = panel.find_element('css selector', 'input[type=file]')
+            bad = root/'wrong.ova'
+            bad.write_bytes(b'invalid')
+            upload.send_keys(str(bad))
+            click('Verify and cache')
+            wait('File size mismatch')
+            with bad.open('wb') as f:
+                f.truncate(image.stat().st_size)
+            upload.send_keys(str(bad))
+            click('Verify and cache')
+            wait('failed integrity verification')
+            assert not list((root/'images').glob('*'))
+            upload.send_keys(str(image))
+            click('Verify and cache')
+            wait('SHA-256 verified')
+            assert 'Paused' in text() and 'Retry deployment' in text()
+            assert (root/'images'/'7259ba55ecaa2452c52e718f943545804c0ade583c068db9ee6d34e08ea65de7.ova').exists()
+            click('Retry deployment')
+            wait('Cluster ready')
+            sys.exit(0)
         if '--import-denial' in sys.argv:
             wait('vCenter denied OVA import')
             click('Review failed import')
@@ -210,6 +284,151 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         wait('Kubernetes node usage')
         assert len(driver.find_elements('css selector', '.readiness')) == 1
         snapshot('success')
+        if '--rollout' in sys.argv:
+            # Let the post-deployment inventory reconciliation record NIC identities before review.
+            wait('MAC unknown →')
+            click('Talos OS')
+            wait("Review Kubernetes 1.37.1 in Maintenance")
+            click('Review Kubernetes 1.37.1 in Maintenance')
+            wait("Check maintenance readiness")
+            click('Check maintenance readiness')
+            wait('API server 1.37.0')
+            field('maintenance-confirm').send_keys(cluster)
+            driver.find_element('xpath','//label[contains(.,"I have current backups")]/input').click()
+            WebDriverWait(driver, 5).until(lambda d: d.find_element("css selector","section[aria-labelledby=maintenance-title] button.primary").is_enabled())
+            click('Upgrade Kubernetes to 1.37.1')
+            wait('Waiting for pod readiness')
+            panel = driver.find_element('css selector','.rollout')
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'})",panel)
+            assert 'Inventory changed' not in text()
+            snapshot('kubernetes-progress')
+            toggle = WebDriverWait(driver, 5).until(lambda d: d.find_element('css selector','.activity-toggle'))
+            toggle.click()
+            WebDriverWait(driver, 6).until(lambda d: 'API server' in field('active-work').text)
+            assert '1.37.0 → 1.37.1' in field('active-work').text
+            driver.save_screenshot(str(root/'kubernetes-activity.png'))
+            toggle.click()
+            driver.set_window_size(390,844)
+            assert Select(driver.find_element('css selector','.ops-nav select')).first_selected_option.text == 'Maintenance'
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'})", panel)
+            snapshot('kubernetes-mobile')
+            driver.set_window_size(1360,940)
+            wait('Kubernetes 1.37.1 verified across 5 nodes')
+            assert not driver.find_elements('css selector','.rollout')
+            sys.exit(0)
+        if '--screens' in sys.argv:
+            def stable_screens(count):
+                frames = driver.execute_async_script("""
+                    const done = arguments[0], frames = [];
+                    function measure() {
+                        frames.push([...document.querySelectorAll('.screen-frame .xterm')]
+                            .filter(el => el.offsetWidth)
+                            .map(el => [el.getBoundingClientRect().width, el.getBoundingClientRect().height]));
+                        if (frames.length === 24) done(frames.slice(6));
+                        else requestAnimationFrame(measure);
+                    }
+                    requestAnimationFrame(measure);
+                """)
+                assert len(frames[0]) == count and all(w > 0 and h > 0 for w,h in frames[0])
+                assert all(frame == frames[0] for frame in frames), 'Dashboard dimensions oscillated'
+            click('Talos dashboard')
+            wait('Start dashboards')
+            assert not list((root/'scratch').glob('talos-job-dashboard-*'))
+            click('Start dashboards')
+            wait('Stream connected')
+            WebDriverWait(driver, 10).until(lambda d: text().count('Last screen update') == 5)
+            panel = driver.find_element("css selector", "talos-screens")
+            assert driver.execute_async_script("""
+                const done=arguments[0], form=document.querySelector('talos-screens form');
+                const data=new URLSearchParams(new FormData(form));
+                data.set('address','192.0.2.200');
+                fetch(form.action,{method:'POST',body:data}).then(r=>done(r.status));
+            """) == 409
+            assert driver.execute_async_script("""
+                const done=arguments[0], form=document.querySelector('talos-screens form');
+                fetch(form.action,{method:'POST', body:new URLSearchParams({offset:0})}).then(r=>done(r.status));
+            """) == 403
+            driver.execute_script("arguments[0].scrollIntoView({block:'start'})", panel)
+            stable_screens(5)
+            snapshot('screens')
+            click('Expand')
+            wait('Show all')
+            stable_screens(1)
+            assert sum(x.is_displayed() for x in driver.find_elements('css selector', '.screen-grid article')) == 1
+            driver.execute_script("arguments[0].scrollIntoView({block:'start'})", panel)
+            driver.save_screenshot(str(root/'expanded.png'))
+            click('Show all')
+            stable_screens(5)
+            first, second = panel.find_elements('css selector','article')[:2]
+            viewer = driver.execute_script("return arguments[0].viewer", panel)
+            def switch(action, expected):
+                first.find_element('css selector', f'[data-action="{action}"]').click()
+                WebDriverWait(driver, 6).until(lambda d: expected in first.find_element('css selector','.screen-frame').get_attribute('textContent'))
+                assert second.find_element('css selector','[data-action="summary"]').get_attribute('aria-pressed') == 'true'
+                assert driver.execute_script("return arguments[0].viewer", panel) == viewer
+            switch('monitor','USER/SYSTEM')
+            switch('resources','Resource Types')
+            assert first.find_element('css selector','[data-action=end]').text == 'End'
+            switch('summary','UUID')
+            assert first.find_element('css selector','[data-action=end]').text == 'Follow tail'
+            for action in ['pageUp','pageDown','home','end']:
+                control = first.find_element('css selector', f'[data-action="{action}"]')
+                control.click()
+                WebDriverWait(driver, 3).until(lambda d: control.is_enabled())
+                assert 'Control unavailable' not in text()
+            assert driver.execute_async_script("""
+                const done=arguments[0], panel=document.querySelector("talos-screens"), form=panel.querySelector("form");
+                const body=new URLSearchParams(new FormData(form));
+                body.set("action","enter");body.set("index","0");body.set("viewer",panel.viewer);
+                fetch(form.action+"/navigate",{method:"POST",body}).then(r=>done(r.status));
+            """) == 409
+            Select(panel.find_element('css selector','[data-all]')).select_by_value('monitor')
+            print("PASS per-node Summary, Monitor, Resources, rejected Enter and unchanged session",flush=True)
+            WebDriverWait(driver, 10).until(lambda d: text().count('Last screen update') == 5)
+            panel = driver.find_element('css selector','talos-screens')
+            driver.execute_script("arguments[0].scrollIntoView({block:'start'})", panel)
+            for index, frame in enumerate(panel.find_elements('css selector', '.screen-frame')):
+                driver.execute_script("arguments[0].scrollIntoView({block:'center'})", frame)
+                WebDriverWait(driver, 6).until(lambda d: 'USER/SYSTEM' in frame.get_attribute('textContent'))
+                print("PASS native Monitor screen", index, flush=True)
+            driver.execute_script("arguments[0].scrollIntoView({block:'start'})", panel)
+            driver.save_screenshot(str(root/'monitor-view.png'))
+            driver.set_window_size(390,844)
+            snapshot('mobile-screens')
+            stable_screens(5)
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'})", panel.find_element('css selector','article'))
+            driver.save_screenshot(str(root/'nd-small.png'))
+            click('Stop dashboards')
+            wait('Start dashboards')
+            assert not driver.find_elements('css selector', '.screen-grid .xterm')
+            selector = Select(field('dashboard-nodes'))
+            target = selector.options[-1].get_attribute('value')
+            selector.select_by_value(target)
+            WebDriverWait(driver, 5).until(lambda d: len(d.find_elements('css selector','.screen-grid article')) == 1)
+            click('Start dashboards')
+            wait('Stream connected')
+            wait('Last screen update')
+            assert driver.find_element('css selector','.screen-grid h3').text == target
+            assert len(driver.find_elements('css selector','.screen-frame .xterm')) == 1
+            assert not driver.find_element("css selector", ".screen-grid [data-name]").is_displayed()
+            assert driver.execute_async_script('''
+                const done=arguments[0], panel=document.querySelector("talos-screens"), form=panel.querySelector("form");
+                const body=new URLSearchParams(new FormData(form));
+                body.set("action","up");body.set("index","1");body.set("viewer",panel.viewer);
+                fetch(form.action+"/navigate",{method:"POST",body}).then(r=>done(r.status));
+            ''') == 400
+            frame = driver.find_element('css selector','.screen-frame')
+            driver.execute_script("arguments[0].scrollIntoView({block:'center'});arguments[0].focus()", frame)
+            for key in [Keys.PAGE_UP, Keys.END]:
+                driver.switch_to.active_element.send_keys(key)
+                WebDriverWait(driver, 3).until(lambda d: not d.execute_script("return document.querySelector('talos-screens').panes[0].busy"))
+                assert 'Control unavailable' not in text()
+            snapshot('single-node')
+            driver.set_window_size(1360,940)
+            click('Overview')
+            WebDriverWait(driver,8).until(lambda d: not list((root/'scratch').glob('talos-job-dashboard-*')))
+            print("PASS dashboard multiplexing, expansion, restart and cleanup")
+            sys.exit(0)
         click('VIP pool')
         wait('1 available · 1 in use')
         field('vip-list').send_keys('192.0.2.1')
@@ -256,7 +475,14 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         assert 'Retry deployment' not in text()
         click('Talos OS')
         wait('Check Talos versions')
+        wait('Next approved patch · v1.14.8')
+        click('Review Kubernetes 1.37.1 in Maintenance')
+        wait('approved Kubernetes patch from 1.37.0 to 1.37.1')
+        click('Talos OS')
         click('Check Talos versions')
+        wait('Update available · Talos v1.14.7 → v1.14.8')
+        assert 'vmware-installer/' in driver.find_element('css selector','.ops-group').get_attribute('textContent')
+        snapshot('update-path')
         wait('Start rolling upgrade')
         assert not driver.find_element('xpath', '//button[normalize-space(.)="Start rolling upgrade"]').is_enabled()
         field('upgrade-name').send_keys(cluster)
@@ -276,8 +502,8 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         click('Activity')
         wait('Talos v1.14.8 verified on all five nodes')
         click('Talos OS')
-        wait('Up to date')
         click('Check Talos versions')
+        wait('Up to date')
         wait('Review rollback')
         click('Review rollback')
         wait('Start rolling rollback')

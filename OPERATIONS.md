@@ -41,9 +41,42 @@ For an update, finish or pause deployments, back up the stopped service, then ru
 |---|---|---|
 | data | `/state/data` | SQLite, setup state, job history and protected credentials. Back up the entire stopped volume. |
 | keys | `/state/keys` | ASP.NET Data Protection key ring. Back up separately with restricted access. |
-| cache | `/state/.cache` | Verified OVA cache. Rebuildable from Image Factory. |
+| cache | `/state/.cache` | Verified software downloads and installed optional clients. Rebuildable from approved sources. |
 
 Use `docker compose stop manager` before taking a consistent backup. The default project name is `talos-manager`. Keep the same project name to reuse its named volumes. Encrypt backups and storage at rest. Linux file keys are access controlled and are not independently encrypted by the manager. Losing the key ring can make protected credentials and downloads unreadable. Restore the matching data and key volumes with their original ownership and restrictive permissions before starting. Verify sign-in and configuration downloads in isolation before reconnecting infrastructure. Avoid volume deletion during upgrades.
+
+## Software sources and cache
+
+Open **Administration → Software sources** as the local administrator. **Check sources** requests the first byte of each approved file from the configured mirror or official host. Optional weekly checks begin shortly after startup. **Fetch and cache** and manual uploads verify the full file against the release SHA-256 pins. A catalog entry does not indicate installation.
+
+Under **Source settings**, set a local limit (default 4 GiB) and optionally configure an HTTPS mirror with files named by lowercase SHA-256. The manager uses verified local files, then configured S3 objects, then the mirror and finally official downloads unless mirror-only mode is enabled. S3 authorization or integrity errors stop retrieval. Missing objects allow fallback. A failed upload to S3 leaves the verified local file available.
+
+These settings cover VMware OVAs, integration releases, optional terminal clients and catalog fetches. Required tools bundled with the container or installed during native startup have independent verification. Release metadata and container images pulled by cluster nodes use separate endpoints.
+
+### Move the cache to S3 or back
+
+1. Use a dedicated bucket or prefix separate from backups. Allow GetObject and PutObject under `<prefix>/artifacts/`. AWS may require ListBucket permission to distinguish missing keys from access denial. The manager never deletes S3 objects. Set retention on the provider.
+2. Enter the bucket, region and credentials. For a custom HTTPS endpoint, a blank signing region defaults to `us-east-1`. Enable path-style addressing when required. Test access and save. The test overwrites a small probe under `<prefix>/artifacts/probe`. Settings are protected in the data volume. After a database-only recovery, reconfigure them.
+3. Choose **Migrate cache → Preview move to S3**. Confirm the files. The manager reads each S3 copy back and checks its digest before removing the corresponding local file. Installed binaries and files outside the approved catalog remain local. Operations may fetch files locally again.
+4. Before removing a provider, choose **Preview local copy**. Review the individual sizes, total, additional bytes and projected usage. Remote statistics cover current catalog keys only. Local usage includes other files in the cache directory. Existing verified files need no extra space. The manager blocks restores exceeding the limit or leaving less than 1 GiB available on the cache volume. Free space is a point-in-time estimate. Other processes can consume it.
+5. Confirm and wait for verification before disconnecting S3 in **Source settings**. You can leave the page while a transfer runs. If interrupted, preview again to account for completed files. A transfer can stop partway through. Neither direction changes existing deployments.
+
+The weekly and pre-publication GitHub workflows download and verify the full catalog. To run the same check from the repository root with the pinned SDK, allow several GiB of downloads.
+
+```bash
+dotnet run --project Checks -c Release -- --check-sources
+```
+
+## Recover a paused VMware image download
+
+The manager downloads a pinned VMware amd64 OVA for the selected Talos version. Allow outbound HTTPS to both `factory.talos.dev` and `assets.factory.talos.dev`. A 404 at the asset host’s root is inconclusive. The actual request follows a signed redirect. Check the manager host or container’s clock, DNS, proxy and trusted CA store. The vCenter CA setting applies only to vCenter.
+
+1. As the original administrator, open **Deployment details** for the job paused at **Verifying VMware OVA**.
+2. Choose **Download matching OVA** or copy its URL to another trusted computer. The link includes the required **`siderolabs/vmtoolsd-guest-agent`** extension so vCenter can report DHCP addresses before bootstrap. If using the Image Factory wizard, select the job’s exact Talos version, VMware amd64 and only that extension. Leave other customizations unchanged.
+3. Select the downloaded file and choose **Verify and cache**. Keep the tab open until SHA-256 verification completes. The manager checks the exact size and a reviewed digest before publishing the file to its persistent cache. A mismatch leaves the cache unchanged. A new Factory build may require review even if the version is identical.
+4. Choose **Retry deployment** when ready, or resume the paused worker operation under **Maintenance**. Uploading alone never starts a deployment. The worker verifies the cache again. Nodes still need network access to installer and container registries.
+
+If an HTTP proxy rejects the upload with 413, allow a 256 MiB request body for the manager’s `/images/{id}/ova` POST route. The manager restricts each upload to the selected release’s exact length. Allow at least 242 MiB of cache capacity plus the 1 GiB disk reserve.
 
 ## Hosting on Kubernetes
 
@@ -71,6 +104,30 @@ docker compose up -d --no-build --pull always --wait
 ```
 
 Use the same image reference for later Compose commands. Unset `TALOS_MANAGER_IMAGE` before returning to a source build. The service uses the same volumes when the project name is unchanged. Back up data and keys before switching releases.
+
+## Integration downloads
+
+For GitHub Releases, allow the manager outbound HTTPS to `github.com` and `release-assets.githubusercontent.com`. Some catalog entries use `raw.githubusercontent.com` or `codeload.github.com` directly. TCM verifies the pinned SHA-256 before creating cluster resources. A release download failure leaves that attempt safe to retry after connectivity is restored. For failures after installation started, inspect existing resources first.
+
+## Talos verification after reboot
+
+When a node has a pending Talos upgrade, the manager retries unavailable version, Image Factory schematic and boot ID reads up to six times. It also waits for vCenter to report a unique guest address for the rebooting VM. The same retry budget covers all these checks. Delays start at three seconds and increase to thirty seconds. The activity message identifies the affected VM and retry. Each attempt refreshes VM identities and addresses. No upgrade command is retried. Post-reboot verification has a 25-minute limit per node per attempt, including the native health check. The manager compares the boot ID before and after cluster health checks. A confirmed schematic mismatch, unexpected version, VM identity change or additional reboot pauses the job. Inspect VM events and boot history if a second reboot invalidates a saved checkpoint. Resuming cannot override a conflicting boot record.
+
+If paused, use **Talos OS → Check Talos versions** and inspect the pending VM. Version checks alone do not complete the rollout. When the running versions match and the node is healthy, **Resume rolling upgrade** verifies the pending node before continuing. On the final node only verification remains.
+
+## Kubernetes upgrade progress
+
+Under **Deployment details → Maintenance**, select the Kubernetes patch and run the readiness check. After confirmation the manager performs a dry run, then tracks image preparation, control-plane components, kube-proxy configuration, kubelets and manifests. The **Activity** menu shows the latest step and links back to the job. Closing the browser leaves the upgrade running.
+
+Counts show explicit node confirmations for the current component. The proxy configuration step has no per-node completion message. The last report can remain unchanged while Talos waits for a pod or a restart. If the CLI output format changes, progress details can be incomplete. The manager checks health, readiness and component versions separately before recording the new Kubernetes version. A paused job retains its last report. Review actual cluster state before resuming.
+
+## Talos dashboard
+
+Open **Deployment details → Talos dashboard** after the manager has a Talos configuration and node addresses. The original administrator and cluster administrators can view up to six nodes per page. Use **F1 Summary** for boot stage, addresses, readiness and console messages, **F2 Monitor** for metrics and processes, and **F3 Resources** for resource types. Choose one node or all nodes on the page, then select **Start dashboards**. Stop the dashboards to change the selection. Use the arrows for individual lines, **PgUp** and **PgDn** for pages, and **Home** for the beginning. **Follow tail** resumes live log scrolling in Summary. In Monitor and Resources, **End** jumps to the bottom. With the console focused, the corresponding keyboard keys work too, including End for Follow tail. Opening resource details is disabled because they can expose sensitive YAML. Switch a single panel or use **All nodes on this page**. Switching screens reuses each running dashboard client. **Expand** shows one screen at full size. Scroll horizontally on small displays.
+
+Each visible group runs one read-only `talosctl dashboard` client per node, including when a single node is expanded. The manager contacts the recorded IPs on TCP 50000. Client refresh is requested every three seconds. A connected stream reports transport health only. Check the last screen update and node messages for API failures. Only nine fixed navigation keys are allowed. The browser cannot send arbitrary keystrokes or commands. Console output may contain sensitive information. The manager audits opening the view without recording screen contents.
+
+Use **Stop dashboards** to release the clients. Leaving the view, loss of authorization, disconnection or a one-hour session limit also stops them. Background browser tabs can remain connected. At most three groups can run concurrently per manager. Use Fleet health for unattended monitoring. Allow streaming HTTP responses without proxy buffering on `/terminal/dashboard/`. Native Linux hosts need `/usr/bin/script` (bsdutils on Debian), `/bin/stty` and a working pseudo-terminal filesystem.
 
 ## Browser terminal
 

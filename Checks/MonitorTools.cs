@@ -1,8 +1,27 @@
 using Manager;
 using System.Text.Json;
 
-sealed class MonitorTools : ITools
+sealed class MonitorTools : ITools, IDashboardStream
 {
+    // Render the actual TUI against an unavailable loopback API. Never send a fixture to a real node.
+    private readonly SemaphoreSlim config = new(1);
+    public async Task Display(string dir, string address, DashboardControl control, Func<ReadOnlyMemory<byte>, Task> send, CancellationToken ct)
+    {
+        await config.WaitAsync(ct);
+        try
+        {
+            var path = Path.Combine(dir, "talosconfig");
+            if (File.ReadAllText(path).StartsWith("sensitive-value"))
+            {
+                var result = await new Tools().Run("talosctl",
+                    ["gen", "config", "dashboard-check", "https://127.0.0.1:6443", "--output-types", "talosconfig", "--force"], ct, cwd: dir);
+                if (result.Code != 0) throw new Exception("Could not create test credentials");
+            }
+        }
+        finally { config.Release(); }
+        await ((IDashboardStream)new Tools()).Display(dir, "127.0.0.1", control, send, ct);
+    }
+
     public bool Unavailable;
     public int Requests;
 

@@ -4,7 +4,7 @@
 
 <PageTitle>Software updates · Talos Cluster Manager</PageTitle>
 <main id="workspace" tabindex="-1" class="workspace stack">
-    <h1>Software updates</h1>
+    <div class="row"><h1>Software updates</h1><a href="/sources" data-enhance-nav="false">Manage software sources</a></div>
     <ReleaseCheck @rendermode="new InteractiveServerRenderMode(prerender: false)" />
     @if (!Toolchain.Current.Ready) { <ToolStatus WarningOnly="true" /> }
 </main>

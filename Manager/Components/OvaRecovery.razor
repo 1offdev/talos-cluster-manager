@@ -1,0 +1,38 @@
+@{
+    var release = Release.Get(Job.Plan.TalosVersion);
+}
+<section class="well stack ova-recovery" aria-labelledby="ova-heading">
+    <div>
+        <h3 id="ova-heading">Supply a VMware image manually</h3>
+        <p>The matching Talos @release.Version image includes <code>siderolabs/vmtoolsd-guest-agent</code>.
+            This required extension reports the VM’s DHCP address to vCenter. If using the Image Factory wizard, select only this extension for VMware amd64.</p>
+    </div>
+    <div class="actions confirmation-name">
+        <a class="button" href="@ImageFactory.Url(release)" target="_blank" rel="noopener noreferrer">Download matching OVA · @release.Version</a>
+        <CopyValue Value="@ImageFactory.Url(release)" Label="OVA download URL" />
+    </div>
+    <details>
+        <summary>Expected SHA-256 and file size</summary>
+        <div class="actions confirmation-name"><code>@release.Digest</code><CopyValue Value="@release.Digest" Label="OVA SHA-256" /></div>
+        @if (release.PreviousDigest is { } previous)
+        {
+            <p>Also accepted for the earlier build of @release.Version</p>
+            <div class="actions confirmation-name"><code>@previous</code><CopyValue Value="@previous" Label="earlier OVA SHA-256" /></div>
+        }
+        <span>@release.Size.ToString("N0") bytes</span>
+    </details>
+    <form class="stack" data-ova-size="@release.Size" action="/images/@Job.Id/ova" method="post">
+        <AntiforgeryToken />
+        <label>Downloaded VMware OVA
+            <input type="file" accept=".ova" required />
+        </label>
+        <div class="actions confirmation-name">
+            <button type="submit">Verify and cache</button>
+            <output role="status">Keep this page open during upload. Deployment stays paused.</output>
+        </div>
+    </form>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+}

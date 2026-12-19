@@ -1,5 +1,53 @@
 # Talos Cluster Manager · 19 December 2026
 
+## Unreleased · Software sources and cache transfers
+
+[Administration → Software sources](OPERATIONS.md#software-sources-and-cache) adds mirror settings, reachability checks, manual uploads, digest verification and optional S3 caching. Migration previews include per-object sizes, local and approved remote totals, additional space and projected usage. The local limit defaults to 4 GiB with a 1 GiB disk reserve. Moves verify S3 contents before local removal. Restores keep S3 objects. After interruption, preview again to continue.
+
+The Release solution build passed with no warnings or errors. All 57 application checks passed, including low and unknown disk space, exact quota boundaries, stale plans, corrupted readback and protected settings after restart. The first official download run exposed an oversized Intel macOS Argo CD client. After adjusting its size bound, all 40 official downloads matched approved SHA-256 digests. The GitHub workflows have not run remotely.
+
+Chromium exercised the settings and rejected an invalid upload. A real Flux release moved to a loopback HTTPS Moto bucket and back through the UI. A full test cache blocked confirmation until space was freed. A page refresh during restore preserved the result. No production S3 provider, vCenter mutation or cluster deployment was tested. The cache excludes node registry pulls. Local free space can change due to other processes.
+
+## Unreleased · Integration downloads
+
+The OVA client blocked automatic redirects, and the integration installer mistakenly reused that client. GitHub returned a 302 for Flux CD 2.10.2. The separate integration client accepts a single HTTPS release redirect to release-assets.githubusercontent.com and retains SHA-256 verification. The live download returned 383,901 bytes and matched the catalog. The .NET installer check validated the controller manifests using a local renderer without accessing Kubernetes.
+
+All 55 application checks passed, including redirect denial, TLS and HTTP failure classification, digest mismatch and signed URL redaction. Chromium verified the earlier paused download warning and GitOps review, plus the five-node simulated Talos v1.14.7 to v1.14.8 upgrade and rollback. Live installation and upgrades remain operator tests.
+
+## Unreleased · Talos post-reboot checks
+
+The rolling upgrade worker retries unavailable version, schematic and kernel boot ID reads up to six times while a node awaits verification. Identity and health gates remain in force. A five-node fixture recovered from a delayed version on the second control plane and delayed schematic on the first worker with exactly one upgrade per VM. A schematic mismatch paused immediately. Release build and 55 application checks passed. The original live CLI failure was unavailable, so transient startup timing remains a hypothesis. The worker also tolerates a delayed guest address for the pending VM, bounds post-reboot verification to 25 minutes per node per attempt and checks the boot identity again after health checks. Isolated tests covered a changed DHCP lease, cancellation during backoff, resumption without duplicate upgrades and an unexpected second reboot.
+
+## Unreleased · Kubernetes upgrade progress
+
+Maintenance now tracks image preparation, the API server, controller manager, scheduler, kube-proxy configuration, kubelets, manifests and final verification. Background Activity displays the version transition, component and VM as reported. Counts use explicit node confirmations. The worker saves the latest report and records milestones in cluster activity without storing raw process output. The final version still requires independent health and component checks.
+
+The parser follows the pinned talosctl v1.14.8 upgrade output. CLI changes can limit progress reporting. Tests used synthetic CLI events, a real child process for stream handling, isolated SQLite jobs and a five-node browser fixture. A failed final check kept the previous recorded version and resumed verification without reapplying the upgrade. No live Kubernetes upgrade or vCenter changes were performed during verification.
+
+## Unreleased · Talos dashboard and upgrade review
+
+The clickable F1 Summary, F2 Monitor and F3 Resources controls reuse the running dashboard for each node. The resource type list can be scrolled but resource YAML cannot be opened. Page and boundary controls include Follow tail for Summary. Operators choose a single node or the current page before starting clients. Navigation is restricted to nine fixed keys and bound to the signed-in session, cluster, active stream and node index.
+
+A single client with its helper used 79 MiB in Summary and 82 MiB in Monitor. Five Linux ARM64 dashboard clients and their terminal helpers used 165 MiB of proportional memory in Summary and 181 MiB in Monitor, averaging 2.5% and 1.1% of one CPU core respectively over ten seconds each. This is a disconnected loopback baseline. It excludes the manager, browser, live API and log traffic.
+
+**Deployment details → Talos dashboard** opens the real read-only Talos summary and monitor screens for up to six nodes at once. Original and cluster administrators can expand one node or stop the group. The manager limits streams to three groups for up to one hour each. [Hosting requirements](OPERATIONS.md#talos-dashboard) include a pseudo-terminal, streaming HTTP and Talos API access. The browser renderer uses locally bundled xterm.js 6.0.0 verified against the npm release SHA-512.
+
+Chromium reproduced a resize loop in the dashboard grid. At 1400 pixels wide the first panel alternated between 439 and 654 pixels high. Scaling from the untransformed terminal now keeps it at 439 pixels. A separate resize check passed at 350, 660, 1080 and 1400 pixels.
+
+Linux Chromium checks ran five real talosctl clients against an unavailable loopback endpoint and verified error display, all five Monitor screens, expansion, page and boundary controls, stop, single-node restart, rejection of out-of-range controls and cleanup. The endpoint rejected missing antiforgery tokens, altered node addresses and an ordinary member. No healthy live node, macOS pseudo-terminal or container runtime was tested.
+
+**Talos OS** distinguishes recorded and checked versions, the next approved patch and follow-up upgrades. A separate link opens Maintenance with the approved Kubernetes patch selected. Chromium verified navigation from Kubernetes 1.37.0 to review 1.37.1 and simulated Talos v1.14.7 → v1.14.8 with rollback. The manual OCI cache command downloaded the v1.14.7 VMware installer and signature artifacts in the sandbox. A cache still requires a registry mirror accessible to the nodes. The manager does not serve the cache or change node trust.
+
+The Release build, 55 application checks, Chromium deployment and access suites, formatting and privacy scan passed. Published fingerprinted dashboard, terminal and OVA assets returned HTTP 200 and matched their files. No live infrastructure changes were made.
+
+## Unreleased · VMware image recovery
+
+The original administrator can [supply the matching OVA](OPERATIONS.md#recover-a-paused-vmware-image-download) when image verification pauses a deployment or worker addition. The link selects the job’s exact Talos version and required `siderolabs/vmtoolsd-guest-agent` extension. The manager checks size and SHA-256 before atomic cache publication and again on reuse. Upload alone cannot resume the job.
+
+Verified HTTPS for v1.14.6 returned 302 at Image Factory and 200 at the signed asset URL. The 252682240-byte archive matched the existing pin. The .NET client downloaded and verified all three supported releases and reused each offline. A [reviewed rebuild of v1.14.7](Manager/Talos/VERIFICATION.md#rebuilt-v1147-image) required a second exact pin. The original cached archive also passed. Updated diagnostics identify the failing host and distinguish TLS, DNS, proxy and HTTP errors without exposing signed URLs.
+
+Release build and 55 isolated checks passed. Chromium exercised the paused deployment in light and dark themes at desktop and mobile sizes, missing antiforgery token, wrong size, wrong digest, real v1.14.6 upload and explicit retry against simulated infrastructure. No live deployment or vCenter changes were attempted. The original workstation TLS failure did not reproduce in Linux. Browser access alone cannot establish trust in the manager process.
+
 ## Preview 15 · Guided vCenter setup and cleanup
 
 ### Managed vCenter cleanup

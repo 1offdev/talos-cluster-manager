@@ -4,14 +4,47 @@
 <section class="stack" aria-labelledby="maintenance-title">
     <div class="row">
         <h2 id="maintenance-title">Cluster maintenance</h2>
-        <p>Kubernetes @Job.Plan.KubernetesVersion</p>
+        @if (Pending?.Action == MaintenanceAction.UpgradeKubernetes)
+        {
+            <strong>Kubernetes @Job.Plan.KubernetesVersion → @Pending.Target</strong>
+        }
+        else
+        {
+            <p>Kubernetes @Job.Plan.KubernetesVersion</p>
+        }
     </div>
     <div class="stack">
         @if (Job.Status == "Complete" && Job.History.Any(line => line.EndsWith(Job.Step)) && Job.Step != "Cluster ready")
         {
             <p>@Job.Step</p>
         }
-        @if (Pending != null)
+        @if (Pending?.Progress is { } rollout)
+        {
+            var active = Job.Status == "Maintaining";
+            <section class="well rollout" aria-label="Kubernetes upgrade progress">
+                <div class="row">
+                    <strong role="status">
+                        @if (active) { <i class="work-spinner" aria-hidden="true"></i> }
+                        else { <span>Last report · </span> }
+                        @rollout.Summary
+                    </strong>
+                    <span>@Job.Updated.ToString("HH:mm:ss") UTC</span>
+                </div>
+                <ol>
+                    @foreach (var step in KubernetesRollout.Steps.Append("Verification"))
+                    {
+                        var current = step == rollout.Component;
+                        var done = rollout.Completed.Contains(step);
+                        <li @key="step" aria-current="@(current ? "step" : null)">
+                            <span>@step</span>
+                            <strong>@(done ? "Completed" : current ? active ? "In progress" : "Last reported" : "Pending")</strong>
+                        </li>
+                    }
+                </ol>
+                <p>Steps reflect the latest talosctl report. Final verification checks cluster health and component versions.</p>
+            </section>
+        }
+        else if (Pending != null)
         {
             <p>@Pending.Description · @Pending.Phase</p>
         }
@@ -119,6 +152,7 @@
 @code {
     private WindowPicker? window;
     [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    [Parameter] public bool ReviewKubernetes { get; set; }
     [Parameter] public bool Administrator { get; set; }
     [Parameter] public EventCallback Changed { get; set; }
     private readonly CancellationTokenSource stop = new();
@@ -196,6 +230,8 @@
     protected override void OnInitialized()
     {
         action = Pending?.Action ?? Enum.GetValues<MaintenanceAction>().FirstOrDefault(Allowed);
+        if (Pending == null && ReviewKubernetes && Allowed(MaintenanceAction.UpgradeKubernetes))
+            action = MaintenanceAction.UpgradeKubernetes;
         vm = Pending?.Vm;
     }
 
@@ -203,7 +239,7 @@
 
     protected override void OnParametersSet()
     {
-        if (reviewedAt != null && reviewedAt != Job.Updated)
+        if (reviewedAt != null && reviewedAt != Job.Updated && Job.Status is "Complete" or "Maintenance paused")
         {
             Reset();
             error = "Inventory changed. Review the current operation again.";

@@ -17,6 +17,7 @@ The [0BSD license](LICENSE) covers original Talos Cluster Manager code. Upstream
 | SQLitePCLRaw | [Apache 2.0](notices/Apache-2.0.txt). Copyright 2014–2025 SourceGear, LLC. [Source](https://github.com/ericsink/SQLitePCL.raw) |
 | SQLite | [Public domain](notices/SQLite.txt) |
 | Heroicons | [MIT](Manager/wwwroot/Heroicons.LICENSE.txt). Copyright Tailwind Labs, Inc. |
+| xterm.js 6.0.0 | [MIT](Manager/wwwroot/xterm.LICENSE.txt). [Source](https://github.com/xtermjs/xterm.js/tree/6.0.0). Browser renderer bundled from the npm release. |
 | Inter | [SIL Open Font License 1.1](Manager/wwwroot/Inter.LICENSE.txt). Copyright the Inter Project Authors. |
 
 The image includes the license texts under `/app/notices` and the asset notices under `/app/wwwroot`. Microsoft supplies the [.NET runtime image](https://github.com/dotnet/dotnet-docker). Refer to its included distribution and third-party notices for base system components. Talos VM images are obtained separately from Image Factory during provisioning.

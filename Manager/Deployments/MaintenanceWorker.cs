@@ -107,11 +107,27 @@ public sealed partial class Dispatcher
                     string[] allowed = intent.Phase == MaintenancePhase.Applying
                         ? [plan.KubernetesVersion, target] : [plan.KubernetesVersion];
                     await MaintenanceTool.VerifyComponents(dir, plan, nodes, report, allowed, ct);
+                    intent = intent with { Progress = null };
                     await Save(intent.Phase, $"Checking upgrade plan · Kubernetes {plan.KubernetesVersion} → {target}");
                     await MaintenanceTool.UpgradeKubernetes(dir, plan, nodes, target, true, ct);
-                    await Save(MaintenancePhase.Applying, $"Updating Kubernetes {target} · control planes, proxy, kubelets and manifests");
-                    await MaintenanceTool.UpgradeKubernetes(dir, plan, nodes, target, false, ct);
-                    await Save(MaintenancePhase.Verifying, "Checking every control-plane component, proxy and kubelet");
+                    var transition = $"Kubernetes {plan.KubernetesVersion} → {target}";
+                    await Save(MaintenancePhase.Applying, $"{transition} · Waiting for upgrade details");
+                    await MaintenanceTool.UpgradeKubernetes(dir, plan, nodes, target, false, ct, async update =>
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        intent = intent with { Progress = update };
+                        job.Plan = plan with { Maintenance = intent };
+                        job.Step = $"{transition} · {update.Summary}";
+                        if (update.Detail == "Updated" || update.Vm == null) job.Record(job.Step);
+                        else job.Updated = DateTime.UtcNow;
+                        await db.SaveChangesAsync(ct);
+                    });
+                    intent = intent with
+                    {
+                        Progress = new("Verification", "Checking cluster health and versions", null,
+                        0, 0, KubernetesRollout.Steps)
+                    };
+                    await Save(MaintenancePhase.Verifying, $"{transition} · Checking control planes, proxy and kubelets");
                 }
                 nodes = await UpgradeNodes(job, connection, ct);
                 await Upgrader.Healthy(dir, plan, nodes, ct);

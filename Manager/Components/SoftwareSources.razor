@@ -1,0 +1,9 @@
+@page "/sources"
+@layout ConsoleLayout
+@attribute [Authorize(Roles = "Administrator")]
+
+<PageTitle>Software sources · Talos Cluster Manager</PageTitle>
+<main id="workspace" tabindex="-1" class="workspace stack">
+    <h1>Software sources</h1>
+    <SourcePanel @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+</main>

@@ -105,7 +105,7 @@ public partial class ConsoleService
 
 public sealed partial class Dispatcher
 {
-    internal async Task<Node[]> UpgradeNodes(Job job, Connection c, CancellationToken ct)
+    internal async Task<Node[]> UpgradeNodes(Job job, Connection c, CancellationToken ct, string? rebooting = null)
     {
         if (vm is not INodeInventory source) throw new SafeError("vCenter VM verification is unavailable.");
         var original = job.Nodes;
@@ -115,15 +115,29 @@ public sealed partial class Dispatcher
         if (nodes.Length != original.Length || nodes.Select(n => n.Ip).Distinct().Count() != nodes.Length ||
             nodes.Select(n => n.Mac).Distinct().Count() != nodes.Length)
             throw new SafeError("Verify unique DHCP leases and network adapters on all VMs.");
+        var waitingForAddress = false;
         for (int i = 0; i < nodes.Length; i++)
         {
             var n = nodes[i];
             var old = original[i];
             if (n.Id != old.Id || n.Name != old.Name || n.Control != old.Control || n.DiskIdentity != old.DiskIdentity ||
-                n.Mac == null || old.Mac != null && old.Mac != n.Mac || n.Ip == null || n.Ip == job.Vip ||
-                n.Ip == job.Plan.GatewayVip || n.Ip == job.Plan.F5Vip)
+                n.Mac == null || old.Mac != null && old.Mac != n.Mac)
                 throw new SafeError($"Cannot verify {old.Name}. Check VM identity, NIC, power and DHCP in vCenter.");
+            if (n.Ip == null && n.Name == rebooting)
+            {
+                waitingForAddress = true;
+                continue;
+            }
+            if (n.Ip == null || n.Ip == job.Vip || n.Ip == job.Plan.GatewayVip || n.Ip == job.Plan.F5Vip)
+                throw new SafeError($"Check the DHCP address and VIP reservations for {n.Name}.");
             VipPool.Validate(n.Ip);
+        }
+        if (waitingForAddress)
+            throw new TalosReadUnavailable($"Waiting for vCenter to report one guest address for {rebooting}. Check VM power, DHCP and VMware Tools.");
+        for (int i = 0; i < nodes.Length; i++)
+        {
+            var n = nodes[i];
+            var old = original[i];
             if (old.Ip != n.Ip)
             {
                 job.Record($"vCenter · {n.Name} · IP {old.Ip} → {n.Ip}");
@@ -179,11 +193,11 @@ public sealed partial class Dispatcher
         {
             await File.WriteAllTextAsync(Path.Combine(dir, "talosconfig"), vault.Open("talosconfig-" + job.Id, job.Talosconfig!), ct);
             await File.WriteAllTextAsync(Path.Combine(dir, "kubeconfig"), vault.Open("kubeconfig-" + job.Id, job.Kubeconfig!), ct);
-            while (true)
+            async Task<Node[]> VerifyNodes(CancellationToken token)
             {
-                var nodes = await UpgradeNodes(job, connection, ct);
+                var nodes = await UpgradeNodes(job, connection, token, state.Pending);
                 var ordered = nodes.OrderByDescending(n => n.Control).ToArray();
-                var versions = await Versions(dir, nodes, ct);
+                var versions = await Versions(dir, nodes, token);
                 for (int i = 0; i < ordered.Length; i++)
                 {
                     var name = ordered[i].Name;
@@ -191,28 +205,71 @@ public sealed partial class Dispatcher
                     if (versions[name] != expected)
                         throw new SafeError($"Unexpected Talos version on {name}. Expected {expected}. Check the running OS and recent maintenance.");
                 }
-                if (state.Pending != null && state.Before is Guid before)
+                if (state.Pending == null)
                 {
-                    var changed = ordered.Single(n => n.Name == state.Pending);
-                    var boot = await RollbackTool.Boot(dir, changed, nodes, ct);
-                    if (boot == before) throw new SafeError("The new Talos boot has not been verified.");
-                    if ((state.Boots?.Length ?? 0) == state.Verified)
+                    await Upgrader.Healthy(dir, plan, nodes, token);
+                    return ordered;
+                }
+                if (state.Before is not Guid before || before == Guid.Empty ||
+                    ordered.ElementAtOrDefault(state.Verified)?.Name != state.Pending)
+                    throw new SafeError("Cannot match the pending upgrade to its original node and boot checkpoint.");
+                var changed = ordered[state.Verified];
+                var boot = await RollbackTool.Boot(dir, changed, nodes, token);
+                if (boot == before) throw new SafeError("The new Talos boot has not been verified.");
+                var observed = new TalosBoot(changed.Name, changed.Id!, changed.DiskIdentity!, before, boot);
+                var boots = state.Boots ?? [];
+                if (boots.Length == state.Verified)
+                {
+                    state = state with { Boots = [.. boots, observed] };
+                }
+                else if (boots.Length != state.Verified + 1 || boots[^1] != observed)
+                    throw new SafeError($"The boot checkpoint for {changed.Name} changed. Check for another reboot or VM replacement.");
+                await Save($"Observed {changed.Name} running {state.Target} after reboot · checking cluster health");
+                await Upgrader.Healthy(dir, plan, nodes, token);
+                if (await RollbackTool.Boot(dir, changed, nodes, token) != boot)
+                    throw new SafeError($"{changed.Name} rebooted again during health checks. Inspect its console and boot history.");
+                return ordered;
+            }
+
+            async Task<Node[]> WaitForVerification()
+            {
+                if (state.Pending == null) return await VerifyNodes(ct);
+                // Include the native 15-minute health check in one wall-clock limit per reboot.
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromMinutes(25));
+                try
+                {
+                    for (var retry = 0; ; retry++)
                     {
-                        state = state with { Boots = [.. state.Boots ?? [], new(changed.Name, changed.Id!, changed.DiskIdentity!, before, boot)] };
-                        await Save($"Observed {changed.Name} running {state.Target} after reboot");
+                        try { return await VerifyNodes(limit.Token); }
+                        catch (TalosReadUnavailable error)
+                        {
+                            if (retry >= 6) throw new SafeError($"{error.Message} Six read-only retries exhausted.");
+                            var delay = Math.Min(30, 3 << retry);
+                            await Save($"{error.Message} Retrying read-only checks in {delay}s · retry {retry + 1} of 6");
+                            await Task.Delay(TimeSpan.FromSeconds(delay), limit.Token);
+                        }
                     }
                 }
-                await Upgrader.Healthy(dir, plan, nodes, ct);
+                catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+                {
+                    throw new SafeError($"Post-reboot checks for {state.Pending} exceeded 25 minutes. Inspect the node and cluster health.");
+                }
+            }
+
+            while (true)
+            {
+                var ordered = await WaitForVerification();
                 if (state.Pending != null)
                 {
                     var previous = ordered[state.Verified];
-                    if (previous.Name != state.Pending) throw new SafeError("Upgrade node order changed.");
                     state = state with { Pending = null, Before = null, Verified = state.Verified + 1 };
                     await Save($"Verified {previous.Name} · {state.Target} · cluster healthy");
                 }
                 if (state.Verified == ordered.Length) break;
 
                 var next = ordered[state.Verified];
+                var nodes = job.Nodes;
                 // The status concurrency check prevents a stop from racing the next intent.
                 state = state with { Pending = next.Name, Before = await RollbackTool.Boot(dir, next, nodes, ct) };
                 await Save($"Draining and upgrading {next.Name} · {state.Verified + 1} of {ordered.Length}");

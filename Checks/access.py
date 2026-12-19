@@ -90,6 +90,11 @@ with browser() as owner, browser() as user:
         assert status(user, "/download/1/kubeconfig") == 200
         assert status(user, "/download/1/talosconfig") == 404
         assert status(user, "/users") == 403
+        assert 'Talos dashboard' not in user.find_element("tag name", "body").text
+        assert user.execute_async_script("""
+            const done = arguments[0];
+            fetch('/terminal/dashboard/1', {method:'POST'}).then(r=>done(r.status));
+        """) == 403
         if element(user, "#menu-toggle").is_displayed():
             element(user, "#menu-toggle").click()
         element(user, '#navigation a[href="/my-security"]').click()

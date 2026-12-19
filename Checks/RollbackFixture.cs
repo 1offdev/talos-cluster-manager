@@ -9,6 +9,13 @@ sealed partial class Fixture : ITalosRollback
 
     public Task<Guid> Boot(string dir, Node node, Node[] nodes, CancellationToken ct)
     {
+        if (Failure == "schematic-retry" && Upgrades.Count == 4 && node.Name == "node-4")
+        {
+            Failure = "";
+            throw new TalosReadUnavailable("Schematic not available.");
+        }
+        if (Failure == "wrong-image" && Upgrades.Count == 1)
+            throw new SafeError("Unexpected schematic.");
         var index = UnrelatedReboot ? 4 : Rollbacks.Contains(node.Name) ? 3 :
             Versions.GetValueOrDefault(node.Name) switch { TalosEngine.Version => 2, "v1.14.6" => 5, _ => 1 };
         return Task.FromResult(new Guid(index, 0, 0, new byte[8]));

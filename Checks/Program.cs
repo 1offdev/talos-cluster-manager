@@ -16,12 +16,16 @@ try
         Console.WriteLine(root);
         if (args.Contains("--accounts") || args.Contains("--access")) await AccountChecks.Seed(root, args.Contains("--terminal"));
         if (args.Contains("--machine")) await MachineChecks.Seed(root, true);
-        var fixture = new Fixture { Failure = args.Contains("--import-denial") ? "browser-denial" : "browser", UpgradeDelay = 900 };
+        var fixture = new Fixture { Failure = args.Contains("--ova") ? "browser-ova" : args.Contains("--import-denial") ? "browser-denial" : "browser", UpgradeDelay = 900 };
+        if (args.Contains("--ova")) fixture.ImageCache = Path.Combine(root, "images");
         if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture);
-        await ManagerHost.Run(["--urls", args.Contains("--access") ? "http://127.0.0.1:5087" : args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : "http://127.0.0.1:5099"], services =>
+        await ManagerHost.Run(["--urls", args.Contains("--access") ? "http://127.0.0.1:5087" : args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : args.Contains("--screens") ? "http://127.0.0.1:5086" : "http://127.0.0.1:5099"], services =>
         {
             if (args.Contains("--oidc") || args.Contains("--accounts")) new SsoChecks().Configure(services);
             services.AddSingleton<ITools>(args.Contains("--machine") ? new MachineTools() : new MonitorTools());
+            services.AddSingleton(sp => new ArtifactStore(root, Path.Combine(root, "artifacts"),
+                sp.GetRequiredService<Vault>(), sp.GetRequiredService<OperationLog>()));
+            services.AddSingleton(new OvaUpload(Path.Combine(root, "images")));
             services.AddSingleton<ITalos>(fixture);
             services.AddSingleton<IVmware>(fixture);
         });
@@ -31,11 +35,17 @@ try
     if (args is ["--check-terminal-clients"]) { await TerminalChecks.Clients(root); return; }
     if (args is ["--check-machine"]) { await MachineChecks.Run(root); return; }
     if (args is ["--check-access"]) { await AccountChecks.Run(root); return; }
+    if (args is ["--check-ova", var imageDir, var imageVersion]) { await ImageChecks.VerifyCache(imageDir, false, imageVersion); return; }
     if (args is ["--check-ova", var cache]) { await ImageChecks.VerifyCache(cache, false); return; }
+    if (args is ["--download-ova", var version]) { await ImageChecks.VerifyCache(root, true, version); return; }
     if (args is ["--download-ova"]) { await ImageChecks.VerifyCache(root, true); return; }
+    if (args is ["--check-cache"]) { await ArtifactBucketChecks.Run(root); return; }
+    if (args is ["--check-sources"]) { await SourceChecks.Run(root); return; }
     await Toolchain.Current.Prepare(true, false, default);
     if (!Toolchain.Current.Ready) throw new Exception(Toolchain.Current.Problem);
+    if (args is ["--check-flux-release"]) { await IntegrationCandidateChecks.CheckFlux(root); return; }
     if (args is ["--check-integrations"]) { await IntegrationCandidateChecks.Run(root); return; }
+    await ArtifactBucketChecks.Run(root);
     await ImageChecks.Run(root);
     await TalosChecks.Run();
     await ToolChecks.Run();

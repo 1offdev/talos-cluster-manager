@@ -42,7 +42,7 @@ else
                 {
                     <p class="warning">A grant for @job.Name expires @expires.ToString("yyyy-MM-dd HH:mm") UTC.</p>
                 }
-                <Progress Job="job" Changed="Refresh" Sample="@sample" @key="job.Id" />
+                <Progress ClusterAdministrator="clusterAdministrator" Job="job" Changed="Refresh" Sample="@sample" @key="job.Id" />
             </div>
         }
     </div>
@@ -54,7 +54,13 @@ else
     private Job? Active => jobs?.FirstOrDefault(j => j.Id == selected);
     [Parameter] public int InitialJob { get; set; }
     private int selected, request;
-    protected override void OnInitialized() => selected = InitialJob;
+    [CascadingParameter] private Task<AuthenticationState> Identity { get; set; } = null!;
+    private bool clusterAdministrator;
+    protected override async Task OnInitializedAsync()
+    {
+        selected = InitialJob;
+        clusterAdministrator = (await Identity).User.IsInRole("ClusterAdministrator");
+    }
     private Readiness? sample;
     private bool error;
 

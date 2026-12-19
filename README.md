@@ -54,6 +54,7 @@ Keep the dashboard on loopback. The data directory and encryption keys must stay
 - **Backups** configures [Litestream to S3 and full server recovery](BACKUPS.md). Export the encrypted recovery kit before an incident.
 - **Users** assigns [per-cluster actions and optional OIDC identities](ACCESS-AND-CONFIGURATION.md). This guide also covers YAML templates, cloning and machine configuration.
 - **Add vCenter** saves another encrypted connection. Choose the destination from **Clusters** before creating or recovering a cluster. All endpoints share the VIP pool and cluster names. Existing jobs keep their original connection.
+- **[Software sources](OPERATIONS.md#software-sources-and-cache)** checks downloads, verifies manual uploads and previews cache transfers between local storage and S3.
 - **GitOps** lets administrators review Flux and Argo CD across clusters, preview sync resources and copy CLI checks.
 - **Deployment details** offers [maintenance and worker changes](MAINTENANCE.md), [background monitoring and alerts](MONITORING.md) and [optional integrations and GitOps bootstrap](INTEGRATIONS.md). Flux and Argo CD reconcile directly from Git even when the manager is offline.
 
@@ -116,7 +117,11 @@ See [cluster maintenance](MAINTENANCE.md) for scheduling, Kubernetes patches, cl
 
 ## Rolling Talos upgrades
 
-**Up to date** compares the recorded version with the newest verified patch bundled here. Check running versions before maintenance. [Rolling rollback](ROLLBACK.md) requires evidence from a managed upgrade and matching live boot identities. Talos can only confirm availability of the previous boot entry at execution time.
+**Check Talos versions** compares live node versions with the saved deployment and identifies the next approved patch. **Up to date** refers to the newest verified patch bundled here. The separate Kubernetes link opens **Maintenance** with the patch operation selected for review.
+
+Each node pulls a VMware installer container image from Image Factory during its upgrade. An OVA upload applies only to VM creation. For a restricted network, expand **Installer download and restricted networks** for the exact installer reference and a copyable command to create a local OCI cache. Configure a trusted registry mirror separately before relying on that cache.
+
+Administrators can watch the [native Talos dashboard](OPERATIONS.md#talos-dashboard) during deployment and upgrades. [Rolling rollback](ROLLBACK.md) requires evidence from a managed upgrade and matching live boot identities. Talos can only confirm availability of the previous boot entry at execution time.
 
 Open **Deployment details → Talos OS → Check Talos versions**. Manager-created clusters support v1.14.6 → v1.14.7 → v1.14.8, one reviewed patch at a time. The manager verifies running versions and retains the VMware guest agent through the same Image Factory schematic. Kubernetes stays at its current version.
 

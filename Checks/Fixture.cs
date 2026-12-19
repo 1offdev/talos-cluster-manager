@@ -3,15 +3,24 @@ using Manager;
 sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection, INodeInventory, IChildPools
 {
     public string Failure = "";
+    public string? ImageCache;
     public readonly Dictionary<string, string> Versions = [];
     public readonly List<string> Upgrades = [];
     public int HealthChecks;
     public int UpgradeDelay;
-    public Task<string> Version(string dir, Node node, Node[] nodes, CancellationToken ct) =>
-        Task.FromResult(Versions.GetValueOrDefault(node.Name, "v1.14.7"));
+    public Task<string> Version(string dir, Node node, Node[] nodes, CancellationToken ct)
+    {
+        if (Failure == "read-retry" && Upgrades.Count == 2 && node.Name == "node-2")
+        {
+            Failure = "schematic-retry";
+            throw new TalosReadUnavailable("Version not available.");
+        }
+        return Task.FromResult(Versions.GetValueOrDefault(node.Name, "v1.14.7"));
+    }
     public Task Healthy(string dir, Plan plan, Node[] nodes, CancellationToken ct)
     {
         HealthChecks++;
+        if (Failure == "second-boot" && Upgrades.Count == 1) UnrelatedReboot = true;
         if (Failure == "unhealthy" || Failure == "post" && Upgrades.Count > 0) throw new SafeError("Health failed.");
         return Task.CompletedTask;
     }
@@ -46,6 +55,12 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection
     public Task<Node[]> ReadNodes(Connection c, Plan plan, Node[] nodes, CancellationToken ct) =>
         Task.FromResult(nodes.Select((n, i) =>
         {
+            if (Upgrades.Count == 5 && n.Name == "node-5" && Failure is "guest-return" or "guest-stop")
+            {
+                if (Failure == "guest-return") Failure = "guest-new-ip";
+                return n with { Ip = null };
+            }
+            if (Failure == "guest-new-ip" && n.Name == "node-5") return n with { Ip = "192.0.2.55" };
             var octet = int.TryParse(n.Id?.Split('-').Last(), out var id) ? id : i;
             return n with { Mac = $"02:00:00:00:00:{octet:x2}" };
         }).ToArray());
@@ -106,7 +121,17 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection
     public Task<string> Configure(Connection c, Plan plan, Node node, string config, CancellationToken ct) => Task.FromResult("disk-" + node.Id);
     public Task PowerOn(Connection c, Plan plan, Node node, CancellationToken ct) => Task.CompletedTask;
     public Task<string> Address(Connection c, Plan plan, Node node, CancellationToken ct) => Task.FromResult("192.0.2." + node.Id!.Split('-')[1]);
-    public Task<string> Image(CancellationToken ct, string version = TalosEngine.Version) => Task.FromResult("test.ova");
+    public async Task<string> Image(CancellationToken ct, string version = TalosEngine.Version)
+    {
+        if (Failure == "browser-ova")
+        {
+            Failure = "";
+            await Task.Delay(5500, ct);
+            throw new SafeError("OVA download from assets.factory.talos.dev failed. TLS handshake failed.");
+        }
+        if (ImageCache != null) await ImageChecks.VerifyCache(ImageCache, false, version);
+        return "test.ova";
+    }
     public Task<string> Secrets(string dir, CancellationToken ct, string version = TalosEngine.Version) => Task.FromResult("sensitive-value-" + ++Generations);
     public async Task Generate(string dir, Plan plan, string secrets, CancellationToken ct)
     {

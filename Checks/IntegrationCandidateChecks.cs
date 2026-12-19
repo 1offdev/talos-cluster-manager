@@ -2,12 +2,28 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Manager;
+using Microsoft.Extensions.DependencyInjection;
 using YamlDotNet.RepresentationModel;
 
 // Opt-in network check. Exercise the real installer with synthetic settings,
 // substituting a local renderer for all writes and never invoking kubectl.
 internal static class IntegrationCandidateChecks
 {
+    internal static async Task CheckFlux(string root)
+    {
+        var services = new ServiceCollection();
+        ImageFactory.Register(services);
+        IntegrationAssets.Register(services);
+        using var provider = services.BuildServiceProvider();
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(IntegrationAssets.Client);
+        var renderer = new Renderer();
+        var app = AddOn.Get("flux");
+        var job = new Job { Name = "example", Vip = "192.0.2.1", Plan = new("example", "192.0.2.1", new()) };
+        await new IntegrationInstaller(renderer, root, app, default).Install(job, new(), client);
+        Validate(app, renderer.Manifest, job.Name);
+        Console.WriteLine($"PASS Flux {app.Version} download, SHA-256 and controller manifests without cluster access");
+    }
+
     internal static async Task Run(string root)
     {
         var token = Environment.GetEnvironmentVariable("COMPATIBILITY_GITHUB_TOKEN");
@@ -19,7 +35,7 @@ internal static class IntegrationCandidateChecks
         };
         metadata.DefaultRequestHeaders.UserAgent.ParseAdd("Talos-Manager-Compatibility");
         if (!string.IsNullOrEmpty(token)) metadata.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var assets = new HttpClient();
+        using var assets = new HttpClient(IntegrationAssets.CreateHandler());
         assets.DefaultRequestHeaders.UserAgent.ParseAdd("Talos-Manager-Compatibility");
         var results = new List<string> { "### Integration compatibility", "", "| Integration | Approved | Tested | Result |", "|---|---|---|---|" };
         var failures = 0;

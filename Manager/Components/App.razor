@@ -12,7 +12,9 @@
     <link rel="stylesheet" href="@Assets["fleet.css"]" />
     <link rel="stylesheet" href="@Assets["gitops.css"]" />
     <link rel="stylesheet" href="@Assets["progress.css"]" />
+    <link rel="stylesheet" href="@Assets["xterm.css"]" />
     <link rel="stylesheet" href="@Assets["provision.css"]" />
+    <link rel="stylesheet" href="@Assets["sources.css"]" />
     <ImportMap />
     <HeadOutlet />
 </head>
@@ -31,6 +33,8 @@
     <aside id="blazor-error-ui" role="alert">
         The session ended. <a href="/" data-enhance-nav="false">Reload the manager</a> to continue.
     </aside>
+    <script type="module" src="@Assets["node-screens.js"]"></script>
+    <script src="@Assets["ova.js"]"></script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 </html>

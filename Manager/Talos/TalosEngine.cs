@@ -7,7 +7,8 @@ public sealed partial class TalosEngine(ITools tools, IHttpClientFactory clients
     public const string Version = "v1.14.8";
     public const string Kubernetes = "1.37.1";
 
-    public Task<string> Image(CancellationToken ct, string version = TalosEngine.Version) => ImageFactory.Acquire(clients, ct, version: version);
+    internal ArtifactStore? Artifacts { get; init; }
+    public Task<string> Image(CancellationToken ct, string version = TalosEngine.Version) => Artifacts?.Fetch("ova-" + version, ct) ?? ImageFactory.Acquire(clients, ct, version: version);
 
     public async Task<string> Secrets(string dir, CancellationToken ct, string version = TalosEngine.Version)
     {

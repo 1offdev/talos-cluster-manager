@@ -1,11 +1,10 @@
 using System.Formats.Tar;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Manager;
 
-internal sealed partial class IntegrationInstaller(ITools tools, string dir, AddOn app, CancellationToken ct)
+internal sealed partial class IntegrationInstaller(ITools tools, string dir, AddOn app, CancellationToken ct, ArtifactStore? artifacts = null)
 {
     private readonly Dictionary<string, string> environment = new()
     {
@@ -37,21 +36,17 @@ internal sealed partial class IntegrationInstaller(ITools tools, string dir, Add
     private async Task<string> Download(HttpClient client)
     {
         var path = Path.Combine(dir, app.Id + (app.Url.EndsWith(".yaml", StringComparison.Ordinal) ? ".yaml" : ".tgz"));
-        try
+        if (artifacts == null)
+            await File.WriteAllBytesAsync(path, await IntegrationAssets.Fetch(client, app, ct), ct);
+        else
         {
-            using var response = await client.GetAsync(app.Url, HttpCompletionOption.ResponseHeadersRead, ct);
-            response.EnsureSuccessStatusCode();
-            await response.Content.LoadIntoBufferAsync(16 * 1024 * 1024, ct);
-            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
-            if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != app.Sha256)
-                throw new SafeError("Release digest mismatch. Installation stopped before making changes.");
-            await File.WriteAllBytesAsync(path, bytes, ct);
-            if (app.Id != "arc") return path;
-            await using var archive = new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress);
-            await TarFile.ExtractToDirectoryAsync(archive, dir, false, ct);
-            return Path.Combine(dir, $"actions-runner-controller-gha-runner-scale-set-{app.Version}", "charts", "gha-runner-scale-set-controller");
+            try { await artifacts.Fetch("integration-" + app.Id, ct, path); }
+            catch (SafeError e) when (e is not ReleaseDownloadError) { throw new ReleaseDownloadError(e.Message); }
         }
-        catch (HttpRequestException) { throw new SafeError("Cannot download the pinned GitHub release. Check network access."); }
+        if (app.Id != "arc") return path;
+        await using var archive = new GZipStream(File.OpenRead(path), CompressionMode.Decompress);
+        await TarFile.ExtractToDirectoryAsync(archive, dir, false, ct);
+        return Path.Combine(dir, $"actions-runner-controller-gha-runner-scale-set-{app.Version}", "charts", "gha-runner-scale-set-controller");
     }
 
     internal async Task Install(Job job, IntegrationOptions options, HttpClient client)

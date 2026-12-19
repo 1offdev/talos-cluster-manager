@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 jobs:
+  sources:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/check-sources.yml
   contracts:
     strategy:
       fail-fast: false

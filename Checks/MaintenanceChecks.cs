@@ -172,7 +172,10 @@ internal static class MaintenanceChecks
             await Run(MaintenanceAction.Uncordon);
             Check(!fixture.Cordoned);
             await Run(MaintenanceAction.UpgradeKubernetes);
-            Check((await Read()).Plan.KubernetesVersion == "1.37.1" && fixture.Applied == 1);
+            var finished = await Read();
+            Check(finished.Plan.KubernetesVersion == "1.37.1" && fixture.Applied == 1);
+            Check(finished.History.Any(line => line.Contains("API server · node-3 · Updated · 3/3 confirmed")));
+            Check(!finished.Journal.Contains("sensitive-value"));
             return;
         }
         var patch = scenario is "dry" or "verify";
@@ -191,6 +194,8 @@ internal static class MaintenanceChecks
         await Worker().Next(default);
         var paused = await Read();
         Check(paused.Status == "Maintenance paused" && !paused.Error!.Contains("sensitive-value"));
+        if (scenario == "verify") Check(paused.Plan.Maintenance?.Progress?.Component == "Verification" &&
+            paused.Plan.KubernetesVersion == "1.37.0");
         if (patch) Check(fixture.Applied == (scenario == "dry" ? 0 : 1));
         else
         {
@@ -240,11 +245,26 @@ sealed partial class Fixture : IMaintenance, IWorkerIdentity
         return Task.CompletedTask;
     }
 
-    public Task UpgradeKubernetes(string dir, Plan plan, Node[] nodes, string target, bool dryRun, CancellationToken ct)
+    public async Task UpgradeKubernetes(string dir, Plan plan, Node[] nodes, string target, bool dryRun, CancellationToken ct, Func<KubernetesProgress, Task>? progress = null)
     {
         if (dryRun && Failure == "dry") throw new SafeError("Dry run failed.");
-        if (!dryRun) Applied++;
-        return Task.CompletedTask;
+        if (dryRun) return;
+        Applied++;
+        var tracker = new KubernetesRollout(nodes, target);
+        async Task Emit(string line)
+        {
+            if (tracker.Read(line) is { } update) await progress!(update);
+        }
+        await Emit($" > \"{nodes[0].Ip}\": pre-pulling sensitive-value");
+        await Emit($"updating \"kube-apiserver\" to version \"{target}\"");
+        foreach (var node in nodes.Where(n => n.Control))
+        {
+            await Emit($" > \"{node.Ip}\": starting update");
+            await Emit($" > \"{node.Ip}\": waiting for kube-apiserver pod update");
+            if (UpgradeDelay > 0) await Task.Delay(UpgradeDelay * 4, ct);
+            await Emit($" < \"{node.Ip}\": successfully updated");
+        }
+        await Emit("updating manifests");
     }
 
     public Task Schedule(string dir, Plan plan, KubernetesIdentity identity, bool enable, CancellationToken ct)

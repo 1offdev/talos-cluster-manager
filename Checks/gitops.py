@@ -130,3 +130,16 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         db.execute("UPDATE Integrations SET Status='Paused' WHERE JobId=1 AND App='flux-sync'")
     WebDriverWait(browser, 10).until(lambda b: not b.find_elements("css selector", ".work-status, .activity-toggle"))
     print("PASS activity across pages, sign-out, sign-in, direct navigation and pause")
+
+    # Historical download errors included a misleading partial installation warning.
+    with sqlite3.connect((root / "manager.db").as_uri() + "?mode=rw", uri=True) as db:
+        db.execute("DELETE FROM Integrations WHERE JobId=1 AND App='flux-sync'")
+        db.execute("""UPDATE Integrations SET Status='Paused', Message=? WHERE JobId=1 AND App='flux'""",
+                   ("Cannot download the pinned GitHub release. Check network access. Inspect the release and any remaining resources before retrying. Reference abc123.",))
+    browser.get(base)
+    click("//button[normalize-space()='GitOps']")
+    click("//tr[@data-controller='flux']//button")
+    wait("The last download failed before this attempt changed the cluster")
+    review = element("//section[contains(@class,'gitops-controller')]").text
+    assert "Reference abc123" in review and "earlier partial installation" not in review and "remaining resources" not in review
+    snapshot("download-failure")

@@ -30,6 +30,14 @@ public record Result(int Code, string Output, string Error)
 }
 public interface ITools
 {
+    async Task<Result> RunStreaming(string tool, string[] args, CancellationToken ct, string cwd, int seconds, Func<string, Task> onLine)
+    {
+        var result = await Run(tool, args, ct, cwd: cwd, seconds: seconds);
+        using var reader = new StringReader(result.Output);
+        while (reader.ReadLine() is { } line) await onLine(line);
+        return result;
+    }
+
     Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null, string? cwd = null, int seconds = 120, string? input = null);
 }
 public class SafeError(string message) : Exception(message);

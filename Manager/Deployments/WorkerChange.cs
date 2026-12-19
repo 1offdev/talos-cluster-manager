@@ -134,6 +134,8 @@ public sealed partial class Dispatcher
                 var yaml = await File.ReadAllTextAsync(Path.Combine(staging, file), ct);
                 Directory.Delete(staging, true);
                 StoreGenerated(job, candidate.Name + ".yaml", yaml);
+                await Save(MaintenancePhase.Review, ImageFactory.Step);
+                using var imageLease = (talos as TalosEngine)?.Artifacts?.UseImages();
                 var ova = await talos.Image(ct, plan.TalosVersion);
                 await Save(MaintenancePhase.Importing, "Importing new worker · " + candidate.Name);
                 var id = await vm.Import(connection, location, candidate, ova, ct);

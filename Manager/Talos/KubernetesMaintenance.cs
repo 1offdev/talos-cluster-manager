@@ -11,7 +11,7 @@ public interface IMaintenance
     Task DeleteNode(string dir, Plan plan, KubernetesIdentity identity, CancellationToken ct);
     Task<MaintenanceReport> Inspect(string dir, Plan plan, Node[] nodes, CancellationToken ct, OfflineWorker? offline = null);
     Task VerifyComponents(string dir, Plan plan, Node[] nodes, MaintenanceReport report, string[] allowed, CancellationToken ct);
-    Task UpgradeKubernetes(string dir, Plan plan, Node[] nodes, string target, bool dryRun, CancellationToken ct);
+    Task UpgradeKubernetes(string dir, Plan plan, Node[] nodes, string target, bool dryRun, CancellationToken ct, Func<KubernetesProgress, Task>? progress = null);
     Task Schedule(string dir, Plan plan, KubernetesIdentity identity, bool enable, CancellationToken ct);
     Task<bool> Drained(string dir, Plan plan, KubernetesIdentity identity, CancellationToken ct);
     Task Reboot(string dir, Node node, Node[] nodes, CancellationToken ct);
@@ -103,19 +103,26 @@ public sealed partial class TalosEngine : IMaintenance
             throw new SafeError("Expected the API server, scheduler and controller manager per control plane and kube-proxy per node.");
     }
 
-    public async Task UpgradeKubernetes(string dir, Plan plan, Node[] nodes, string target, bool dryRun, CancellationToken ct)
+    public async Task UpgradeKubernetes(string dir, Plan plan, Node[] nodes, string target, bool dryRun, CancellationToken ct, Func<KubernetesProgress, Task>? progress = null)
     {
         if (MaintenanceIntent.NextKubernetes(plan.KubernetesVersion) != target)
             throw new SafeError("Unsupported Kubernetes upgrade path.");
         // One control plane is the entry point. The pinned CLI sequences
         // component patches across the cluster, then upgrades kubelets serially.
         var entry = nodes.First(n => n.Control);
-        var result = await tools.Run("talosctl", [
+        string[] args = [
             "upgrade-k8s", .. SingleNode(entry, nodes), "--endpoint", $"https://{plan.Vip}:6443",
             "--from", plan.KubernetesVersion, "--to", target, "--upgrade-kubelet=true",
             "--manifests-no-prune", "--with-docs=false", "--with-examples=false",
             .. dryRun ? new[] { "--dry-run", "--pre-pull-images=false" } : new[] { "--pre-pull-images=true" }
-        ], ct, cwd: dir, seconds: dryRun ? 300 : 5400);
+        ];
+        var rollout = new KubernetesRollout(nodes, target);
+        var result = dryRun
+            ? await tools.Run("talosctl", args, ct, cwd: dir, seconds: 300)
+            : await tools.RunStreaming("talosctl", args, ct, dir, 5400, async line =>
+            {
+                if (progress != null && rollout.Read(line) is { } update) await progress(update);
+            });
         if (result.Code != 0)
             throw new SafeError(dryRun ? "Kubernetes dry run failed. Check Talos compatibility, permissions and API health." :
                 "Upgrade did not confirm completion. Inspect component versions, registry access and manifest synchronization.");

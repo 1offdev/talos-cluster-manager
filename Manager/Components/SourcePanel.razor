@@ -1,0 +1,298 @@
+@if (expired)
+{
+    <p role="alert" class="error">Administrator access required. <a href="/login" data-enhance-nav="false">Sign in again</a></p>
+    return;
+}
+<div class="sources stack">
+    <div class="row">
+        <h2 tabindex="-1" @ref="heading">@Title</h2>
+        @if (view == View.Catalog)
+        {
+            <div class="actions">
+                <button id="source-settings" disabled="@busy" @onclick="() => Open(View.Settings)">Source settings</button>
+                @if (settings.S3 != null)
+                {
+                    <button id="source-migration" disabled="@busy" @onclick="() => Open(View.Migration)">Migrate cache</button>
+                }
+                <button id="source-check" class="primary" disabled="@Locked" @onclick="Check">Check sources</button>
+            </div>
+        }
+        else
+        {
+            <button class="text-link" disabled="@busy" @onclick="() => Open(View.Catalog)">@(view == View.Settings ? "Discard and return to catalog" : "Back to catalog")</button>
+        }
+    </div>
+
+    @if (Locked || status.Length > 0)
+    {
+        <div role="status" class="work-status">
+            @if (Locked) { <i class="work-spinner" aria-hidden="true"></i> }
+            @(busy ? "Working…" : status)
+        </div>
+    }
+    @if (view != View.Settings) { @Feedback }
+
+    @if (view is View.Catalog or View.Migration)
+    {
+        <div class="source-summary">
+            <div>
+                <strong>Local cache</strong>
+                <div>@Size(used) of @Size((long)settings.LimitMiB << 20) · @Size(free) disk free</div>
+            </div>
+            @if (settings.S3 is { } destination)
+            {
+                <div>
+                    <strong>S3 · @destination.Bucket</strong>
+                    <div>@RemoteSize · <button class="text-link" disabled="@Locked" @onclick="() => Run(Sources.RefreshBucket)">Refresh sizes</button></div>
+                </div>
+            }
+            else
+            {
+                <div><strong>S3 cache</strong><div>Off · Optional in source settings</div></div>
+            }
+            <div>
+                <strong>@(settings.Mirror == "" ? "Official sources" : settings.MirrorOnly ? "Mirror only" : "Mirror with upstream fallback")</strong>
+                <div>@(settings.Weekly ? "Weekly checks enabled" : "Manual checks")</div>
+            </div>
+        </div>
+    }
+
+    @if (view == View.Catalog)
+    {
+        <p>A source check requests the first byte of each file. Select a file to verify its full SHA-256 checksum and cache it without installing it.</p>
+        <div class="source-filters">
+            <label>Search files<input id="source-filter" type="search" placeholder="Name, version or filename" @bind="filter" @bind:event="oninput" /></label>
+            <div>
+                <label for="source-kind">Category</label>
+                <div class="select">
+                    <select id="source-kind" @bind="kind">
+                        <option value="">All categories</option>
+                        @foreach (var category in rows.Select(r => r.Item.Category).Distinct().Order())
+                        {
+                            <option>@category</option>
+                        }
+                    </select>
+                    <Icon Name="chevron-down" />
+                </div>
+            </div>
+            <label><input type="checkbox" @bind="issuesOnly" />Issues only (@rows.Count(HasIssue))</label>
+        </div>
+        <div class="releases" id="source-catalog">
+            <table aria-label="Approved files">
+                <thead><tr><th>File</th><th>Source check</th><th>Local</th>@if (settings.S3 != null) { <th>S3</th> }</tr></thead>
+                <tbody>
+                    @foreach (var row in Visible)
+                    {
+                        var item = row.Item;
+                        <tr data-artifact="@item.Id" @key="item.Id">
+                            <th scope="row">
+                                <button class="text-link" disabled="@busy" @onclick="() => Open(View.Artifact, item.Id)">@item.Label @item.Version</button>
+                                <div>@item.Category</div>
+                            </th>
+                            <td data-label="Source check">
+                                <div>
+                                    @row.Health
+                                    @if (row.Checked is { } time) { <div>@time.ToString("MMM d, HH:mm") UTC</div> }
+                                    @if (row.Issue is { Length: > 0 }) { <div class="source-issue">@row.Issue</div> }
+                                </div>
+                            </td>
+                            <td data-label="Local">@(row.Cached ? Size(row.LocalBytes) : "Not cached")</td>
+                            @if (settings.S3 != null)
+                            {
+                                <td data-label="S3">@row.S3 @(row.RemoteBytes > 0 ? $"· {Size(row.RemoteBytes)}" : "")</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (!Visible.Any()) { <p>No matching files. Change the search or filters.</p> }
+        </div>
+    }
+    else if (view == View.Settings)
+    {
+        <form class="stack source-form" @onsubmit="Save" @onsubmit:preventDefault>
+            <fieldset class="stack" disabled="@busy">
+                <legend>Downloads</legend>
+                <label>HTTPS mirror root (optional)<input type="url" id="source-mirror" @bind="mirror" placeholder="https://mirror.example.com/software" required="@mirrorOnly" /></label>
+                <p>Store each file under its lowercase SHA-256 checksum at this root. Leave blank to use official sources. Keep credentials out of the URL.</p>
+                <label><input type="checkbox" id="mirror-only" @bind="mirrorOnly" />Use only the mirror for catalog downloads</label>
+                <label><input type="checkbox" id="source-weekly" @bind="weekly" />Check source availability weekly</label>
+            </fieldset>
+            <fieldset class="stack" disabled="@busy">
+                <legend>Storage</legend>
+                <label>Local cache limit (MiB)<input type="number" min="256" max="32768" required @bind="limit" id="source-limit" /></label>
+                <p>Set 256–32,768 MiB. Keep @Size(ArtifactStore.ReserveBytes) free for other manager operations. Local space is still needed with S3.</p>
+                <label><input type="checkbox" id="enable-bucket" @bind="enableBucket" @bind:after="ClearKeys" />Use an S3 artifact cache</label>
+                @if (settings.S3 != null)
+                {
+                    <div class="warning">Before disconnecting or changing buckets, copy any files you need back to local storage using Migrate cache. Existing S3 objects remain in place.</div>
+                }
+                @if (enableBucket)
+                {
+                    <p>Use a separate location from database backups. Allow read and write access under <code>&lt;prefix&gt;/artifacts/</code>. Allow bucket listing for missing object detection. Manage retention in S3.</p>
+                    <div class="pair">
+                        <label>Bucket<input required id="bucket-name" @bind="bucket" /></label>
+                        <label>Prefix<input id="bucket-prefix" @bind="prefix" placeholder="talos-manager" /></label>
+                        <label>HTTPS endpoint (optional)<input id="bucket-endpoint" type="url" @bind="endpoint" placeholder="Leave blank for AWS" /></label>
+                        <label>Signing region<input id="bucket-region" @bind="region" required="@(endpoint == "")" /></label>
+                    </div>
+                    <p>AWS requires a region. For custom endpoints, a blank region uses <code>us-east-1</code>. Match the region your server expects.</p>
+                    <label><input id="bucket-path" type="checkbox" @bind="pathStyle" />Use path-style addressing for servers without bucket subdomains</label>
+                    <label>Trusted CA certificate (optional PEM)<textarea id="bucket-ca" rows="3" @bind="ca"></textarea></label>
+                    <div class="pair">
+                        <label>Access key ID<input id="bucket-access" type="password" autocomplete="new-password" @bind="access" /></label>
+                        <label>Secret access key<input id="bucket-secret" type="password" autocomplete="new-password" @bind="secret" /></label>
+                    </div>
+                    @if (settings.S3 != null)
+                    {
+                        <p>Leave both keys blank to reuse saved credentials. Enter both again if changing the destination or CA.</p>
+                    }
+                    <div class="row">
+                        <button id="bucket-test" type="button" disabled="@Locked" @onclick="TestBucket">Test S3 access</button>
+                        <span>Writes and reads a small file at <code>&lt;prefix&gt;/artifacts/probe</code>.</span>
+                    </div>
+                }
+            </fieldset>
+            @Feedback
+            <div class="actions">
+                <button type="button" id="source-cancel" disabled="@busy" @onclick="() => Open(View.Catalog)">Cancel</button>
+                <button id="source-save" class="primary" disabled="@Locked">Save settings</button>
+            </div>
+        </form>
+    }
+    else if (view == View.Migration)
+    {
+        <p>Preview the transfer to check available space and the size of approved files. The manager never deletes S3 objects.</p>
+        <div class="pair">
+            <section class="well stack">
+                <h3>Move local files to S3</h3>
+                <div>Verify the S3 copies before removing local files. The move pauses if a VMware image is in use. Future operations can cache files locally again.</div>
+                <div><button id="to-s3" disabled="@Locked" @onclick="() => Preview(true)">Preview move to S3</button></div>
+            </section>
+            <section class="well stack">
+                <h3>Copy S3 files to local storage</h3>
+                <div>Download and verify available approved files. After a successful copy, disconnect S3 in source settings if desired.</div>
+                <div><button id="to-local" disabled="@Locked" @onclick="() => Preview(false)">Preview local copy</button></div>
+            </section>
+        </div>
+        @if (plan != null)
+        {
+            <section class="stack" aria-live="polite">
+                <h3>@(toS3 ? "Move to S3" : "Copy to local storage") · @plan.Count @(plan.Count == 1 ? "file" : "files") · @Size(plan.Bytes)</h3>
+                <div>Additional local space required · @Size(plan.AdditionalBytes)</div>
+                @if (!toS3 && plan.UsedBytes >= 0 && plan.FreeBytes >= 0)
+                {
+                    <div>
+                        Estimated after restore · @Size(plan.UsedBytes + plan.AdditionalBytes) of @Size((long)plan.LimitMiB << 20)
+                        · @Size(Math.Max(0, plan.FreeBytes - plan.AdditionalBytes)) disk free
+                        · @Size(plan.ReserveBytes) minimum free
+                    </div>
+                }
+                <div class="@(plan.Fits ? "" : "warning")">@plan.Detail</div>
+                @if (plan.Count > 0)
+                {
+                    <div class="releases">
+                        <table aria-label="Planned transfers">
+                            <thead><tr><th>File</th><th>SHA-256</th><th>Size</th></tr></thead>
+                            <tbody>
+                                @foreach (var file in plan.Files)
+                                {
+                                    <tr>
+                                        <th scope="row">@file.Label</th>
+                                        <td data-label="SHA-256"><div class="source-value"><code>@file.Digest</code><CopyValue Value="@file.Digest" Label="SHA-256" /></div></td>
+                                        <td data-label="Size"><span>@Size(file.Bytes) @(file.AlreadyLocal && !toS3 ? "· Already local" : "")</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                @if (plan.Fits && plan.Count > 0)
+                {
+                    <label><input id="migrate-confirm" type="checkbox" @bind="confirmed" />@(toS3 ? "Remove local files after verifying their S3 copies" : "Copy these files to local storage")</label>
+                    <div><button id="migrate" disabled="@(Locked || !confirmed)" class="primary" @onclick="StartMigration">@(toS3 ? "Move to S3" : "Copy to local storage")</button></div>
+                }
+            </section>
+        }
+    }
+    else if (rows.FirstOrDefault(r => r.Item.Id == selected) is { } current)
+    {
+        var item = current.Item;
+        <div class="stack source-form">
+            <div>@item.Category · <code>@item.FileName</code> · Local @(current.Cached ? Size(current.LocalBytes) : "cache empty") · S3 @current.S3</div>
+            @if (current.Issue is { Length: > 0 }) { <div class="warning">@current.Issue</div> }
+            @if (item.Image != null)
+            {
+                <div>Use the approved VMware OVA with the <code>vmtoolsd-guest-agent</code> extension for guest IP discovery.</div>
+            }
+            @SourceValue("Official URL", item.Url)
+            @foreach (var digest in item.Digests)
+            {
+                @SourceValue("Approved SHA-256", digest)
+                @if (settings.Mirror != "") { @SourceValue("Mirror URL", $"{settings.Mirror.TrimEnd('/')}/{digest}") }
+            }
+            <div class="row">
+                <button id="artifact-fetch" class="primary" disabled="@Locked" @onclick='() => Run(ct => Sources.Fetch(item.Id, ct), "File verified and cached.")'>Fetch and cache</button>
+                @if (current.Cached)
+                {
+                    <button id="artifact-clear" disabled="@Locked" @onclick="() => clearing = true">Remove local copy</button>
+                }
+            </div>
+            @if (clearing && current.Cached)
+            {
+                <div class="row well">
+                    <div>Remove the local copy? The next use may need another download.</div>
+                    <div class="actions">
+                        <button disabled="@busy" @onclick="() => clearing = false">Cancel</button>
+                        <button id="clear-confirm" class="danger" disabled="@Locked" @onclick="() => Clear(item.Id)">Remove local copy</button>
+                    </div>
+                </div>
+            }
+            <form class="stack well" data-artifact-size="@item.Limit" action="/sources/upload/@item.Id" method="post">
+                <AntiforgeryToken />
+                <h3>Upload manually</h3>
+                <div>Choose the approved file, up to @Size(item.Limit). The manager rejects files with an unmatched checksum.</div>
+                <label>File<input id="artifact-file" type="file" required /></label>
+                <div><button>Verify and cache</button></div>
+                <output role="status"></output>
+            </form>
+        </div>
+    }
+</div>
+
+@code {
+    private string Title => view switch
+    {
+        View.Settings => "Source settings",
+        View.Migration => "Migrate cache",
+        View.Artifact when rows.FirstOrDefault(r => r.Item.Id == selected)?.Item is { } file => $"{file.Label} {file.Version}",
+        _ => "Approved files"
+    };
+
+    private static bool HasIssue(ArtifactRow row) => !string.IsNullOrEmpty(row.Issue) || row.S3 == "Unavailable";
+    private string RemoteSize => rows.Any(r => r.RemoteBytes != null)
+        ? $"{Size(rows.Sum(r => r.RemoteBytes ?? 0))} known in catalog"
+        : "Size unknown";
+
+    private Task TestBucket() => Run(ct => Sources.Test(Bucket, ct), "S3 write and read verified.");
+    private Task Clear(string id) => Run(async ct =>
+    {
+        await Sources.Clear(id, ct);
+        clearing = false;
+    }, "Local copy removed.");
+
+    private RenderFragment Feedback => @<text>
+        @if (busy && view == View.Settings) { <div class="work-status" role="status"><i class="work-spinner" aria-hidden="true"></i>Working…</div> }
+        else if (error != "") { <div class="error" role="alert">@error</div> }
+        else if (notice != "") { <div class="success" role="status">@notice</div> }
+    </text>;
+
+    private RenderFragment SourceValue(string label, string value) => @<div>
+        <strong>@label</strong>
+        <div class="source-value">
+            @if (value.StartsWith("https://")) { <a href="@value" rel="noreferrer" target="_blank">@value</a> }
+            else { <code>@value</code> }
+            <CopyValue Value="@value" Label="@label" />
+        </div>
+    </div>;
+}

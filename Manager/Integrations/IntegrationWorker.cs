@@ -7,6 +7,11 @@ public record IntegrationState(string App, string Version, string Status, string
 {
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public IntegrationHealth? Health { get; init; }
+
+    // Older records included a generic partial-install warning even on a failed download.
+    internal bool DownloadFailed => Status == "Paused" && (Message.StartsWith(ReleaseDownloadError.Prefix, StringComparison.Ordinal)
+        || Message.StartsWith("Cannot download the pinned GitHub release.", StringComparison.Ordinal)
+        || Message.StartsWith("Release digest mismatch.", StringComparison.Ordinal));
 }
 
 internal sealed partial class IntegrationWorker
@@ -49,7 +54,7 @@ public partial class ConsoleService
 }
 
 internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory, Vault vault, ITools tools, Scratch scratch,
-    IHttpClientFactory http, ILogger<IntegrationWorker> logger, OperationLog? log = null) : BackgroundService
+    IHttpClientFactory http, ILogger<IntegrationWorker> logger, OperationLog? log = null, ArtifactStore? artifacts = null) : BackgroundService
 {
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     private const string Interrupted = "Interrupted. Inspect namespaces, CRDs, secrets and release state before any new installation. No changes were undone.";
@@ -161,8 +166,8 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
             try
             {
                 await File.WriteAllTextAsync(Path.Combine(dir, "kubeconfig"), vault.Open($"kubeconfig-{id}", job.Kubeconfig!), token);
-                using var client = http.CreateClient("TalosImages");
-                var installer = new IntegrationInstaller(tools, dir, selected, token);
+                using var client = http.CreateClient(IntegrationAssets.Client);
+                var installer = new IntegrationInstaller(tools, dir, selected, token, artifacts);
                 log?.Write(LogLevel.Debug, area, $"Job {id} · Starting {label} installation and rollout checks.", reference);
                 await installer.Install(job, settings, client);
             }
@@ -179,13 +184,13 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
         }
         catch (Exception error)
         {
-            if (error is SafeError) message = error.Message + " Inspect the release and any remaining resources before retrying.";
+            if (error is ReleaseDownloadError) message = error.Message;
+            else if (error is SafeError) message = error.Message + " Inspect the release and any remaining resources before retrying.";
             if (log != null)
             {
                 var advice = error switch
                 {
-                    SafeError { Message: "Release digest mismatch. Installation stopped before making changes." } =>
-                        "The downloaded release digest does not match the approved catalog.",
+                    ReleaseDownloadError => error.Message,
                     SafeError { Message: "The Kubernetes API is unavailable." } => "Check Kubernetes API access and credentials.",
                     SafeError when area == "GitOps" => "Review the controller, repository access and reconciliation status.",
                     SafeError => "Inspect the release and remaining resources before retrying.",

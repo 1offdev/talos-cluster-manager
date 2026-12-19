@@ -69,6 +69,9 @@ internal static class IntegrationChecks
             output.ToString().Contains(Sensitive) || output.ToString().Contains("example.invalid") || output.ToString().Contains(options.Thumbprint))
             throw new Exception("Installation diagnostics leaked configuration or lost their correlation reference.");
 
+        if (!state.DownloadFailed || state.Message.Contains("remaining resources"))
+            throw new Exception("A digest failure was described as a partial install.");
+        await CheckRedirects(root, job);
         using var client = new Clients().CreateClient("");
         foreach (var name in new[] { "cpi", "csi", "gateway", "flux", "metallb", "f5", "metrics", "argo" })
         {
@@ -86,6 +89,57 @@ internal static class IntegrationChecks
         }
         await IntegrationHealthChecks.Run(db, factory, vault, job, new Scratch(root));
         Console.WriteLine("PASS integration queue, credential protection, restored pause, digest rejection and controller command sequences");
+    }
+
+    static async Task CheckRedirects(string root, Job job)
+    {
+        const string host = "release-assets.githubusercontent.com";
+        foreach (var scenario in new[] { "ok", "other-host", "downgrade", "loop", "denied", "tls", "digest" })
+        {
+            var handler = new Redirect(scenario);
+            using var client = new HttpClient(handler);
+            var flux = AddOn.Get("flux") with { Sha256 = Convert.ToHexStringLower(SHA256.HashData("fixture"u8)) };
+            var tools = new Commands();
+            try
+            {
+                await new IntegrationInstaller(tools, root, flux, default).Install(job, new(), client);
+                if (scenario != "ok" || handler.Calls != 2 || tools.Mutations != 1 || !tools.Verified)
+                    throw new Exception("Unexpected Flux installation outcome.");
+            }
+            catch (ReleaseDownloadError error)
+            {
+                if (scenario == "ok" || tools.Mutations != 0 || error.Message.Contains(Sensitive) ||
+                    handler.Calls != (scenario is "other-host" or "downgrade" ? 1 : 2) ||
+                    scenario == "denied" && !error.Message.Contains("HTTP 403 from " + host) ||
+                    scenario == "tls" && !error.Message.Contains("TLS handshake failed") ||
+                    scenario == "digest" && !error.Message.Contains("digest mismatch"))
+                    throw new Exception("Unsafe release redirect or misleading download failure.");
+            }
+        }
+    }
+
+    private sealed class Redirect(string scenario) : HttpMessageHandler
+    {
+        internal int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            const string host = "release-assets.githubusercontent.com";
+            if (++Calls > 2 || Calls == 2 && request.RequestUri!.Host != host) throw new Exception("Unexpected release location.");
+            if (Calls == 1 || scenario == "loop")
+            {
+                var scheme = scenario == "downgrade" ? "http" : "https";
+                var domain = scenario == "other-host" ? host + ".example.invalid" : host;
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Found)
+                {
+                    Headers = { Location = new Uri($"{scheme}://{domain}/file?signature={Sensitive}") }
+                });
+            }
+            if (scenario == "tls") throw new HttpRequestException(HttpRequestError.SecureConnectionError, Sensitive);
+            return Task.FromResult(new HttpResponseMessage(scenario == "denied" ? System.Net.HttpStatusCode.Forbidden : System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(scenario == "ok" ? "fixture" : Sensitive)
+            });
+        }
     }
 
     static async Task Reject(Func<Task> action)

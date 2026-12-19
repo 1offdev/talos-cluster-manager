@@ -10,15 +10,17 @@ static class ImageChecks
             => Task.FromResult(send());
     }
 
-    public static async Task VerifyCache(string cache, bool download)
+    public static async Task VerifyCache(string cache, bool download, string version = TalosEngine.Version)
     {
         using var offline = new Stub(() => throw new Exception("Unexpected network access on cache hit"));
         if (download)
         {
-            await using var services = new ServiceCollection().AddHttpClient().BuildServiceProvider();
-            await ImageFactory.Acquire(services.GetRequiredService<IHttpClientFactory>(), default, cache);
+            var collection = new ServiceCollection();
+            ImageFactory.Register(collection);
+            await using var services = collection.BuildServiceProvider();
+            await ImageFactory.Acquire(services.GetRequiredService<IHttpClientFactory>(), default, cache, version);
         }
-        await ImageFactory.Acquire(offline, default, cache);
+        await ImageFactory.Acquire(offline, default, cache, version);
         Console.WriteLine("PASS pinned OVA integrity and offline cache hit");
     }
 
@@ -32,14 +34,37 @@ static class ImageChecks
             catch (SafeError e) when (e.Message.Contains(expected) && !e.Message.Contains("secret")) { }
             if (Directory.EnumerateFiles(cache).Any()) throw new Exception("Partial OVA retained");
         }
-        await Reject(() => new(System.Net.HttpStatusCode.Forbidden)
+        static HttpResponseMessage Redirect(string url) => new(System.Net.HttpStatusCode.Found)
         {
-            RequestMessage = new(HttpMethod.Get, "https://assets.factory.talos.dev/download?signature=secret")
-        }, "HTTP 403 from assets.factory.talos.dev");
+            Headers = { Location = new Uri(url) }
+        };
+        const string asset = "https://assets.factory.talos.dev/download?signature=secret";
+        var requests = 0;
+        await Reject(() => ++requests == 1 ? Redirect(asset) : new(System.Net.HttpStatusCode.Forbidden),
+            "HTTP 403 from assets.factory.talos.dev");
+        requests = 0;
+        await Reject(() => ++requests == 1 ? Redirect(asset) : throw new HttpRequestException(HttpRequestError.SecureConnectionError, "secret"),
+            "assets.factory.talos.dev failed. TLS");
+        await Reject(() => Redirect(asset), "Unexpected");
+        await Reject(() => Redirect("http://assets.factory.talos.dev/secret"), "Unexpected");
+        await Reject(() => Redirect("https://example.invalid/secret"), "Unexpected");
+        await Reject(() => throw new HttpRequestException(HttpRequestError.ProxyTunnelError, "secret"), "proxy");
         await Reject(() => throw new HttpRequestException(HttpRequestError.SecureConnectionError, "secret"), "TLS");
         await Reject(() => throw new HttpRequestException(HttpRequestError.NameResolutionError, "secret"), "DNS");
         await Reject(() => throw new TaskCanceledException("secret"), "timed out");
         await Reject(() => new(System.Net.HttpStatusCode.OK) { Content = new StringContent("secret") }, "integrity");
+        var pin = Release.Get("v1.14.6");
+        if (!ImageFactory.Url(pin).EndsWith("/v1.14.6/vmware-amd64.ova")) throw new Exception("Incorrect fallback version");
+        var sample = "verified"u8.ToArray();
+        var small = pin with { Size = sample.Length, Digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(sample)) };
+        var path = await ImageFactory.Import(new MemoryStream(sample), small, default, cache);
+        foreach (var input in new[] { sample[..^1], new byte[sample.Length], new byte[sample.Length + 1] })
+        {
+            try { await ImageFactory.Import(new MemoryStream(input), small, default, cache); throw new Exception("Invalid upload accepted"); }
+            catch (SafeError e) when (e.Message.Contains("integrity")) { }
+            if (!File.ReadAllBytes(path).SequenceEqual(sample) || Directory.GetFiles(cache).Length != 1)
+                throw new Exception("Upload damaged cache or left partial data");
+        }
         var blocked = Path.Combine(root, "file");
         File.WriteAllText(blocked, "");
         using var never = new Stub(() => throw new Exception("Unexpected network access"));

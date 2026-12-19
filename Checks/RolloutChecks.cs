@@ -9,7 +9,7 @@ internal static class RolloutChecks
 {
     public static async Task Run(string root)
     {
-        foreach (var scenario in new[] { "success", "earlier", "unhealthy", "post", "drift", "staged", "lost", "stop", "restart",
+        foreach (var scenario in new[] { "success", "guest-return", "guest-stop", "second-boot", "read-retry", "wrong-image", "earlier", "unhealthy", "post", "drift", "staged", "lost", "stop", "restart",
             "rollback", "failed-upgrade", "noentry", "reboot", "quorum", "drain", "lost-rollback", "interrupted", "cancel-rollback", "single" })
             await Case(Directory.CreateDirectory(Path.Combine(root, "upgrade-" + scenario)).FullName, scenario);
         Console.WriteLine("PASS rolling upgrade and rollback, partial recovery, boot history, health gates, version drift, restart, cancellation, ambiguity, redaction and credential retention");
@@ -108,6 +108,21 @@ internal static class RolloutChecks
         var worker = Worker();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var run = worker.Next(stop.Token);
+        if (scenario == "guest-stop")
+        {
+            while (!(await Read()).Step.Contains("Retrying read-only checks")) await Task.Delay(20, stop.Token);
+            await worker.Cancel(db, 1);
+            await run;
+            await Worker().Next(default);
+            var interrupted = await Read();
+            Check(interrupted.Status == "Upgrade paused" && interrupted.Plan.Upgrade is { Pending: "node-5", Verified: 4 });
+            fixture.Failure = "";
+            await Queue();
+            await Worker().Next(default);
+            var recovered = await Read();
+            Check(recovered.Status == "Complete" && fixture.Upgrades.SequenceEqual(nodes.Select(n => n.Name)));
+            return;
+        }
         if (scenario is "stop" or "restart")
         {
             while (fixture.Upgrades.Count == 0) await Task.Delay(10, stop.Token);
@@ -166,11 +181,30 @@ internal static class RolloutChecks
             RejectRollback(restored);
             return;
         }
-        if (scenario != "success")
+        if (scenario == "second-boot")
+        {
+            var paused = await Read();
+            Check(paused.Status == "Upgrade paused" && paused.Error!.Contains("rebooted again"));
+            await Queue();
+            await Worker().Next(default);
+            var retry = await Read();
+            Check(retry.Status == "Upgrade paused" && retry.Error!.Contains("boot checkpoint") && fixture.Upgrades.Count == 1);
+            return;
+        }
+        if (scenario == "guest-return")
+        {
+            var recovered = await Read();
+            Check(recovered.Nodes[4] is { Ip: "192.0.2.55", PreviousIp: "192.0.2.5" });
+            Check(recovered.History.Count(line => line.Contains("Retrying read-only checks")) == 1);
+        }
+        else if (scenario == "read-retry")
+            Check((await Read()).History.Count(line => line.Contains("Retrying read-only checks")) == 2);
+        else if (scenario != "success")
         {
             var paused = await Read();
             Check(paused.Status == "Upgrade paused" && !paused.CanDestroy && !paused.Journal.Contains("sensitive-value"));
             Check(fixture.Upgrades.Count == (scenario is "unhealthy" or "drift" ? 0 : 1));
+            if (scenario == "wrong-image") Check(!paused.Journal.Contains("Retrying read-only checks"));
             fixture.Failure = "";
             if (scenario == "drift") fixture.Versions.Clear();
             if (scenario is "staged" or "stop" or "restart")

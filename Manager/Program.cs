@@ -137,9 +137,15 @@ public static class ManagerHost
             UseCookies = false,
             AllowAutoRedirect = false
         }).RemoveAllLoggers();
-        builder.Services.AddHttpClient("TalosImages").RemoveAllLoggers();
+        ImageFactory.Register(builder.Services);
+        IntegrationAssets.Register(builder.Services);
+        builder.Services.AddSingleton(sp => new ArtifactStore(root, Path.Combine(home, ".cache", "talos-manager"),
+            sp.GetRequiredService<Vault>(), operations));
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<ArtifactStore>());
+        builder.Services.AddSingleton(sp => new OvaUpload(store: sp.GetRequiredService<ArtifactStore>()));
         builder.Services.AddSingleton<IVmware, Vmware>();
-        builder.Services.AddSingleton<ITalos, TalosEngine>();
+        builder.Services.AddSingleton<ITalos>(sp => new TalosEngine(sp.GetRequiredService<ITools>(),
+            sp.GetRequiredService<IHttpClientFactory>()) { Artifacts = sp.GetRequiredService<ArtifactStore>() });
         builder.Services.AddScoped<ConsoleService>();
         builder.Services.AddSingleton<ClusterMonitor>();
         builder.Services.AddSingleton<ObservationMonitor>();
@@ -187,8 +193,12 @@ public static class ManagerHost
         app.UseAuthorization();
         app.UseRateLimiter();
         app.UseAntiforgery();
+        app.MapPost("/sources/upload/{id}", ArtifactStore.Upload).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
+        app.MapPost("/images/{id:int}/ova", OvaUpload.Handle).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/backups/etcd", EtcdRecovery.Download).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
         app.MapPost("/backups/kit", RecoveryKit.Download).RequireAuthorization(p => p.RequireRole("Administrator")).RequireRateLimiting("account-changes");
+        app.MapPost("/terminal/dashboard/{id:int}", TalosDashboard.Run).RequireAuthorization(p => p.RequireRole("Administrator", "ClusterAdministrator")).RequireRateLimiting("terminal");
+        app.MapPost("/terminal/dashboard/{id:int}/navigate", TalosDashboard.Navigate).RequireAuthorization(p => p.RequireRole("Administrator", "ClusterAdministrator")).RequireRateLimiting("terminal");
         app.MapPost("/terminal/run", TerminalEndpoint.Run).RequireAuthorization(p => p.RequireRole("Administrator", "ClusterAdministrator")).RequireRateLimiting("terminal");
         app.MapManagerPasskeys();
         app.MapManagerSso();

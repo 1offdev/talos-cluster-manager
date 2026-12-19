@@ -7,7 +7,7 @@ public enum MaintenancePhase { Review, Applying, Draining, Rebooting, Restoring,
 
 public record MaintenanceIntent(MaintenanceAction Action, string? Vm, string? Target,
     MaintenancePhase Phase = MaintenancePhase.Review, KubernetesIdentity? Identity = null,
-    Guid? Boot = null, bool WasCordoned = false, WorkerChange? Worker = null)
+    Guid? Boot = null, bool WasCordoned = false, WorkerChange? Worker = null, KubernetesProgress? Progress = null)
 {
     public static string? NextKubernetes(string current) => current == "1.37.0" ? "1.37.1" : null;
     public string Description => Action switch

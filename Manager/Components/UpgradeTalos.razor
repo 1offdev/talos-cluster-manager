@@ -4,12 +4,46 @@
 <section class="stack">
     <div class="row">
         <h2>Talos OS</h2>
-        @if (Job.Status == "Complete" && Job.Plan.TalosVersion == TalosEngine.Version && (review == null || Match))
-        {
-            <span class="badge" data-status="Ready">✓ Up to date</span>
-        }
     </div>
-    <p>Talos is the operating system on each VM. Checking versions reads the running nodes without starting an upgrade. Talos patches leave the Kubernetes version unchanged.</p>
+    @if (Job.Status == "Complete")
+    {
+        <div class="upgrade-summary" role="status">
+            <div>
+                <strong>Talos OS</strong>
+                @if (review != null && !Match)
+                {
+                    <p class="warning">Running versions differ from the saved version @Job.Plan.TalosVersion</p>
+                }
+                else
+                {
+                    <p>@(review == null ? "Recorded" : review.Versions.Count == 1 ? "Running" : $"Running on all {review.Versions.Count} nodes") · @Job.Plan.TalosVersion</p>
+                }
+            </div>
+            <div>
+                @if (Target != null)
+                {
+                    <strong>Next approved patch · @Target</strong>
+                    <p>@(Target == TalosEngine.Version ? "Latest approved Talos release" : $"Then upgrade separately to {TalosEngine.Version}")</p>
+                }
+                else
+                {
+                    <strong>Latest approved · @TalosEngine.Version</strong>
+                    <p>No newer verified patch in this manager release.</p>
+                }
+            </div>
+            <div>
+                <strong>Kubernetes · @Job.Plan.KubernetesVersion</strong>
+                @if (MaintenanceIntent.NextKubernetes(Job.Plan.KubernetesVersion) is { } patch && Job.Allows(ClusterAction.Upgrade))
+                {
+                    <button class="text-link" type="button" disabled="@busy" @onclick="ReviewKubernetes">Review Kubernetes @patch in Maintenance</button>
+                }
+                else
+                {
+                    <p>Unchanged by Talos upgrades</p>
+                }
+            </div>
+        </div>
+    }
     @if (Job.Plan.Upgrade is { } state)
     {
         var total = state.Rollback?.Source.Nodes.Length ?? Job.Nodes.Length;
@@ -38,14 +72,6 @@
         {
             <div><button type="button" disabled="@busy" @onclick="Discard">Cancel unstarted rollback</button></div>
         }
-        @if (Target == null && !RollingBack)
-        {
-            <p>No newer verified patch for @Job.Plan.TalosVersion in this manager release.</p>
-        }
-        else if (!RollingBack)
-        {
-            <p>Target @Target · Kubernetes @Job.Plan.KubernetesVersion.</p>
-        }
         @if (Candidate is { } candidate)
         {
             <p>Previous installation · @candidate.Source.From. Check versions to review rollback. The manager uses boot IDs to detect whether a VM has restarted since the upgrade.</p>
@@ -53,8 +79,12 @@
         <div><button type="button" disabled="@busy" @onclick="Check">@(checking ? "Checking nodes…" : "Check Talos versions")</button></div>
         @if (review != null)
         {
+            @if (!RollingBack && Match && Job.Status == "Complete")
+            {
+                <strong role="status">@(Target == null ? $"Up to date · All nodes are running {Job.Plan.TalosVersion}" : $"Update available · Talos {Job.Plan.TalosVersion} → {Target}")</strong>
+            }
             <details>
-                <summary>Running versions · @review.Versions.Count nodes · checked @checkedAt.ToString("HH:mm:ss") UTC</summary>
+                <summary>Running versions · @review.Versions.Count @(review.Versions.Count == 1 ? "node" : "nodes") · checked @checkedAt.ToString("HH:mm:ss") UTC</summary>
                 <div class="scroll">
                     <table>
                         <thead><tr><th>VM</th><th>Role</th><th>Running Talos</th></tr></thead>
@@ -73,6 +103,13 @@
             }
             else if (!RollingBack && Target != null && !confirmRollback && Job.Allows(ClusterAction.Upgrade))
             {
+                <p>Each node pulls its own VMware installer from <code>factory.talos.dev</code>. This upgrade does not use an OVA. Kubernetes stays at @Job.Plan.KubernetesVersion.</p>
+                <details>
+                    <summary>Installer download and restricted networks</summary>
+                    <p>Nodes need registry access over HTTPS. If access is restricted, download the installer on a connected workstation and arrange a trusted registry mirror for the nodes before upgrading.</p>
+                    <CommandBlock Label="VMware installer image" ValueOnly="true" Command="@TalosEngine.Installer(Target)" />
+                    <CommandBlock Label="Download the installer to an OCI cache" Hint="Run locally with talosctl in a writable directory. This only creates a local cache. It does not configure a mirror or change your cluster." Command="@($"talosctl image cache-create --images={TalosEngine.Installer(Target)} --image-cache-path=./vmware-{Target}")" />
+                </details>
                 <p>The manager drains one VM at a time, asking Kubernetes to evict its pods before rebooting. Make sure other nodes have room for those pods. A workload with one replica can go offline.</p>
                 <details>
                     <summary>What to check before a reboot</summary>
@@ -82,7 +119,7 @@
                 <WindowPicker @ref="window" />
                 <label><input id="upgrade-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
                 <div>
-                    <ConfirmationLabel For="upgrade-name" Value="@Job.Name" />
+                    <ConfirmationLabel For="upgrade-name" Value="@Job.Name" Purpose="@($"confirm the rolling upgrade to Talos {Target}")" />
                     <input id="upgrade-name" autocomplete="off" @bind="name" @bind:event="oninput" />
                 </div>
                 <div><button type="button" class="primary" disabled="@(busy || !backedUp || name != Job.Name)" @onclick="Start">
@@ -142,6 +179,7 @@
     private WindowPicker? window;
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;
     [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public EventCallback ReviewKubernetes { get; set; }
     private string? Target => UpgradeIntent.Next(Job.Plan.TalosVersion);
     private RollbackIntent? Candidate => RollbackIntent.Candidate(Job);
     private bool RollingBack => Job.Plan.Upgrade?.Rollback != null;

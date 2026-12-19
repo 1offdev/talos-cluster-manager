@@ -10,6 +10,9 @@ namespace Manager;
 // Only reviewed artifacts from the embedded release manifest can be executed.
 internal record ToolPin(string Name, string Version, string Digest, string Url, string? Archive = null)
 {
+    // The approved Intel macOS Argo CD client exceeds the normal 256 MiB bound.
+    internal long DownloadLimit => Name == "argocd" && Url.EndsWith("/argocd-darwin-amd64", StringComparison.Ordinal)
+        ? 272130672 : 256L << 20;
     internal string[] Probe => Name == "helm" ? ["version", "--template", "{{.Version}}"] : Name is "govc" or "litestream" ? ["version"] : ["version", "--client"];
 
     internal string? Parse(string output)
@@ -41,13 +44,15 @@ internal sealed class Toolchain
     internal bool Verified(string name) => stamps.ContainsKey(name);
     internal bool Ready => Problem == null && stamps.Count == Pins.Length;
 
-    internal Toolchain(string? directory = null)
+    internal Toolchain(string? directory = null, string? platform = null)
     {
         using var stream = typeof(Toolchain).Assembly.GetManifestResourceStream("Manager.tools.lock.json")!;
         var m = JsonSerializer.Deserialize<Manifest>(stream)!;
         var os = OperatingSystem.IsMacOS() ? "darwin" : OperatingSystem.IsLinux() ? "linux" : "unsupported";
         var arch = RuntimeInformation.ProcessArchitecture switch { Architecture.Arm64 => "arm64", Architecture.X64 => "amd64", _ => "unsupported" };
-        Platform = $"{os}-{arch}";
+        Platform = platform ?? $"{os}-{arch}";
+        os = Platform.Split('-')[0];
+        arch = Platform.Split('-')[1];
         if (!m.Platforms.TryGetValue(Platform, out var hashes))
             throw new SafeError("Manager tools require Linux or macOS on ARM64 or x64.");
         var system = os == "darwin" ? "Darwin" : "Linux";
@@ -78,7 +83,7 @@ internal sealed class Toolchain
         if (actual != digest) throw new SafeError($"{name} failed SHA-256 verification. Execution blocked.");
     }
 
-    private async Task Install(ToolPin pin, string path, HttpClient client, bool repair, CancellationToken ct)
+    private async Task Install(ToolPin pin, string path, HttpClient client, bool repair, CancellationToken ct, ArtifactStore? artifacts = null)
     {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var destination = Path.GetDirectoryName(path)!;
@@ -103,18 +108,23 @@ internal sealed class Toolchain
             }
             var download = Path.Combine(staging, "download");
             var binary = download;
-            using var response = await client.GetAsync(pin.Url, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!response.IsSuccessStatusCode)
-                throw new SafeError($"Cannot download {pin.Name} (HTTP {(int)response.StatusCode}). Check access to the official release host.");
-            await using (var output = new FileStream(download, FileMode.CreateNew, FileAccess.Write))
+            if (artifacts != null)
+                await artifacts.Fetch(ArtifactCatalog.Tool(pin, Platform).Id, ct, download);
+            else
             {
-                await using var source = await response.Content.ReadAsStreamAsync(ct);
-                var buffer = new byte[81920];
-                int count;
-                while ((count = await source.ReadAsync(buffer, ct)) > 0)
+                using var response = await client.GetAsync(pin.Url, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (!response.IsSuccessStatusCode)
+                    throw new SafeError($"Cannot download {pin.Name} (HTTP {(int)response.StatusCode}). Check access to the official release host.");
+                await using (var output = new FileStream(download, FileMode.CreateNew, FileAccess.Write))
                 {
-                    if (output.Length + count > (256L << 20)) throw new SafeError($"{pin.Name} download exceeded 256 MiB.");
-                    await output.WriteAsync(buffer.AsMemory(0, count), ct);
+                    await using var source = await response.Content.ReadAsStreamAsync(ct);
+                    var buffer = new byte[81920];
+                    int count;
+                    while ((count = await source.ReadAsync(buffer, ct)) > 0)
+                    {
+                        if (output.Length + count > pin.DownloadLimit) throw new SafeError($"{pin.Name} download exceeded its approved size limit.");
+                        await output.WriteAsync(buffer.AsMemory(0, count), ct);
+                    }
                 }
             }
             if (pin.Archive != null)
@@ -126,8 +136,10 @@ internal sealed class Toolchain
                 while (await tar.GetNextEntryAsync(cancellationToken: ct) is { } entry)
                 {
                     if (entry.Name != (pin.Name == "helm" ? Platform + "/helm" : pin.Name) || entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile)) continue;
-                    await using var output = new FileStream(binary, FileMode.CreateNew, FileAccess.Write);
-                    await entry.DataStream!.CopyToAsync(output, ct);
+                    if (artifacts != null)
+                        await artifacts.ExtractClient(entry.DataStream!, binary, entry.Length, ct);
+                    else
+                        await ArtifactDownloads.Copy(entry.DataStream!, binary, entry.Length, ct);
                     break;
                 }
             }
@@ -179,6 +191,8 @@ internal sealed class Toolchain
         }
     }
 
+    internal IEnumerable<ToolPin> AllPins => Pins.Concat(optional);
+
     internal ToolPin Pin(string name) => Pins.Concat(optional).Single(p => p.Name == name);
 
     private string OptionalPath(ToolPin pin, string? cache = null) =>
@@ -213,7 +227,7 @@ internal sealed class Toolchain
     }
 
     // Optional clients are isolated from deployment readiness and the read-only bundled tools.
-    internal async Task<string> GitOpsClient(string name, CancellationToken ct, string? cache = null)
+    internal async Task<string> GitOpsClient(string name, CancellationToken ct, string? cache = null, ArtifactStore? artifacts = null)
     {
         var pin = optional.Single(p => p.Name == name);
         var path = OptionalPath(pin, cache);
@@ -223,7 +237,7 @@ internal sealed class Toolchain
             if (!File.Exists(path))
             {
                 using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
-                await Install(pin, path, client, true, ct);
+                await Install(pin, path, client, true, ct, artifacts);
             }
             if (Stamp(path) == default) throw new SafeError("Expected a regular managed GitOps client.");
             await Verify(path, pin.Digest, name, ct);

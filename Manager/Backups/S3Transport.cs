@@ -11,10 +11,13 @@ internal sealed class S3Transport(string ca) : Amazon.Runtime.HttpClientFactory
 
     public override HttpClient CreateHttpClient(IClientConfig clientConfig)
     {
-        var policy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust };
-        policy.CustomTrustStore.ImportFromPem(ca);
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false };
-        handler.SslOptions.CertificateChainPolicy = policy;
+        if (ca != "")
+        {
+            var policy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust };
+            policy.CustomTrustStore.ImportFromPem(ca);
+            handler.SslOptions.CertificateChainPolicy = policy;
+        }
         return new HttpClient(handler);
     }
 }

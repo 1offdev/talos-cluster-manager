@@ -2,12 +2,15 @@ using System.Text.RegularExpressions;
 
 namespace Manager;
 
-internal record Release(string Version, string Digest, long Size)
+internal record Release(string Version, string Digest, long Size, string? PreviousDigest = null)
 {
+    internal string[] Digests => PreviousDigest == null ? [Digest] : [Digest, PreviousDigest];
+
     internal static readonly Release[] Supported =
     [
         new(TalosEngine.Version, "b24fa30f5d08ac41ef60baf96b0db584d4922540b340e00f785bf1a90bcf5614", 252405760),
-        new("v1.14.7", "21c2f0bfeb07335d9f19dff4f75f9a9464629366d54837f964d918a46da94cfb", 252856320),
+        new("v1.14.7", "2636769056f52fad241ad94e1486686df6bd92b547262e8256d0a300eb980f03", 252856320,
+            "21c2f0bfeb07335d9f19dff4f75f9a9464629366d54837f964d918a46da94cfb"),
         new("v1.14.6", "7259ba55ecaa2452c52e718f943545804c0ade583c068db9ee6d34e08ea65de7", 252682240)
     ];
     internal static readonly string[] Kubernetes = [TalosEngine.Kubernetes, "1.37.0"];

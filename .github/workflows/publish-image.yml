@@ -11,6 +11,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  sources:
+    if: github.event.repository.visibility == 'public'
+    uses: ./.github/workflows/check-sources.yml
+
   review:
     if: github.event.repository.visibility == 'public'
     runs-on: ubuntu-24.04
@@ -38,7 +42,7 @@ jobs:
       - run: docker compose config --quiet
 
   build:
-    needs: review
+    needs: [review, sources]
     permissions:
       contents: read
       packages: write

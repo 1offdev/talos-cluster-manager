@@ -1,0 +1,112 @@
+@{
+    var nodes = TalosDashboard.Nodes(Job);
+    var page = nodes.Skip(offset).Take(TalosDashboard.PageSize).ToArray();
+    var shown = page.Where(n => selected == "" || n.Name == selected).ToArray();
+    var key = string.Join(",", shown.Select(n => n.Name + "/" + n.Ip));
+}
+<section class="node-screens" aria-labelledby="node-screens-title">
+    <div class="row">
+        <h2 id="node-screens-title"><Icon Name="terminal" /> Talos dashboard</h2>
+        @if (nodes.Length > TalosDashboard.PageSize)
+        {
+            <div class="actions">
+                <button type="button" disabled="@(offset == 0)" @onclick="() => Move(-1)">Previous</button>
+                <span>@(offset + 1)–@(offset + page.Length) of @nodes.Length</span>
+                <button type="button" disabled="@(offset + page.Length >= nodes.Length)" @onclick="() => Move(1)">Next</button>
+            </div>
+        }
+    </div>
+    <p>Read-only <code>talosctl dashboard</code> · Updates every 3 seconds. Node logs may contain sensitive data. Sessions end after one hour or when you leave this view.</p>
+    @if (page.Length > 1)
+    {
+        <label class="screen-all screen-scope">Start dashboards for
+            <select @bind="selected" id="dashboard-nodes">
+                <option value="">All nodes on this page (@(page.Length))</option>
+                @foreach (var node in page)
+                {
+                    <option value="@node.Name">@node.Name · @node.Ip</option>
+                }
+            </select>
+        </label>
+    }
+    <talos-screens @key="key" data-module="@Assets["xterm.js"]">
+        <form hidden action="/terminal/dashboard/@Job.Id" method="post">
+            <AntiforgeryToken />
+            <input type="hidden" name="selected" value="@selected" />
+            <input type="hidden" name="offset" value="@offset" />
+            @foreach (var node in shown)
+            {
+                <input type="hidden" name="node" value="@node.Name" />
+                <input type="hidden" name="address" value="@node.Ip" />
+            }
+        </form>
+        <div class="row">
+            <span role="status">One client per selected node.</span>
+            <div class="actions">
+                @if (shown.Length > 1)
+                {
+                    <label class="screen-all" data-running>All nodes on this page
+                        <select data-all disabled>
+                            <option value="" disabled>Mixed</option>
+                            <option value="summary" selected>F1 Summary</option>
+                            <option value="monitor">F2 Monitor</option>
+                            <option value="resources">F3 Resources</option>
+                        </select>
+                    </label>
+                }
+                <button type="button" data-toggle>Start dashboards</button>
+            </div>
+        </div>
+        <div class="screen-grid" data-running>
+            @foreach (var node in shown)
+            {
+                <article>
+                    <div class="row">
+                        <div>
+                            <h3>@node.Name</h3>
+                            <p>@(node.Control ? "Control plane" : node.Group ?? "Worker") · @node.Ip</p>
+                        </div>
+                        <button type="button" aria-label="Expand @node.Name" data-name="@node.Name" hidden="@(shown.Length == 1)" title="Expand this view while other dashboards keep running" aria-pressed="false">Expand</button>
+                    </div>
+                    <div class="screen-controls" role="group" aria-label="@($"{node.Name} dashboard screen")">
+                        <button type="button" data-action="summary" aria-pressed="true" disabled>F1 Summary</button>
+                        <button type="button" data-action="monitor" aria-pressed="false" disabled>F2 Monitor</button>
+                        <button type="button" data-action="resources" aria-pressed="false" disabled>F3 Resources</button>
+                    </div>
+                    <div class="screen-frame" role="region" aria-label="@node.Name Talos console" tabindex="0"><div></div></div>
+                    <div class="row screen-footer">
+                        <p data-state>Waiting for output…</p>
+                        <div class="screen-scroll" role="group" aria-label="Scroll @node.Name">
+                            <button type="button" data-action="home" disabled>Home</button>
+                            <button type="button" data-action="pageUp" aria-label="Page up" disabled>PgUp</button>
+                            <button type="button" data-action="up" aria-label="Scroll up on @node.Name" disabled>↑</button>
+                            <button type="button" data-action="down" aria-label="Scroll down on @node.Name" disabled>↓</button>
+                            <button type="button" data-action="pageDown" aria-label="Page down" disabled>PgDn</button>
+                            <button type="button" data-action="end" disabled>Follow tail</button>
+                        </div>
+                    </div>
+                    <p class="resource-note" hidden>Resource types only. Opening resource data can expose secrets.</p>
+                </article>
+            }
+        </div>
+    </talos-screens>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    private int offset;
+    private string selected = "";
+
+    private void Move(int direction)
+    {
+        selected = "";
+        offset += direction * TalosDashboard.PageSize;
+    }
+
+    protected override void OnParametersSet()
+    {
+        var nodes = TalosDashboard.Nodes(Job);
+        if (offset >= nodes.Length) offset = 0;
+        if (!nodes.Skip(offset).Take(TalosDashboard.PageSize).Any(n => n.Name == selected)) selected = "";
+    }
+}

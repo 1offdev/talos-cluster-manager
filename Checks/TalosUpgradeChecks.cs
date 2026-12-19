@@ -111,6 +111,14 @@ public static class TalosUpgradeChecks
         ITalosRollback rollback = (ITalosRollback)engine;
         var boot = Guid.Parse("e6342eaa-f665-4386-a42d-c698b999e109");
         var uid = Guid.Parse("bb2995eb-271a-42e8-8207-b950a61481e8");
+        foreach (var (result, retry) in new[] {
+            (failure, true), (ok, true), (failure with { Error = "x509: sensitive-value" }, false),
+            (ok with { Output = "sensitive-value" }, false), (ok with { Output = """{"spec":{"schematicId":"other"}}""" }, false) })
+        {
+            commands.Responses.Enqueue(result);
+            try { await rollback.Boot(dir, nodes[4], nodes, ct); throw new Exception("Unverified schematic accepted"); }
+            catch (SafeError e) { Check((e is TalosReadUnavailable) == retry && !e.Message.Contains("sensitive-value")); }
+        }
         commands.Responses.Enqueue(ok with { Output = """{"spec":{"schematicId":"unknown"}}""" });
         await Reject(() => rollback.Boot(dir, nodes[4], nodes, ct));
         commands.Responses.Enqueue(ok with { Output = JsonSerializer.Serialize(new { spec = new { schematicId = ImageFactory.Schematic } }) });
@@ -163,6 +171,41 @@ public static class TalosUpgradeChecks
                 Check(commands.Calls.Last().Contains("uncordon") && commands.Responses.Count == 0);
             }
         }
+        var tracker = new KubernetesRollout(nodes, "1.37.1");
+        const string trace = """
+             > "192.0.2.1": pre-pulling private-image
+            updating "kube-apiserver" to version "1.37.1"
+             > "192.0.2.4": starting update
+             > "192.0.2.2": starting update
+             > "192.0.2.2": waiting for kube-apiserver pod update
+             < "192.0.2.2": successfully updated
+             < "192.0.2.2": successfully updated
+            updating "kube-controller-manager" to version "1.37.1"
+            updating "kube-scheduler" to version "1.37.1"
+            updating kube-proxy to version "1.37.1"
+             > "192.0.2.1": starting update
+            updating kubelet to version "1.37.1"
+             > "192.0.2.5": starting update
+             > "192.0.2.5": waiting for kubelet restart
+             < "192.0.2.5": successfully updated
+            updating manifests
+            private-manifest
+             > "192.0.2.1": starting update
+            """;
+        var updates = trace.Split('\n').Select(tracker.Read).OfType<KubernetesProgress>().ToArray();
+        Check(updates.Length == 14 && updates.All(u => !u.Summary.Contains("private") && u.Vm != "node4"));
+        Check(updates[4] is { Component: "API server", Vm: "node2", Confirmed: 1, Total: 3 });
+        Check(updates[^2] is { Component: "Kubelet", Vm: "node5", Confirmed: 1, Total: 5 });
+        Check(updates[^1].Completed.SequenceEqual(KubernetesRollout.Steps.Take(6)));
+        if (!OperatingSystem.IsWindows())
+        {
+            var lines = new List<string>();
+            var streamed = await Tools.Execute("/bin/sh", "test", ["-c",
+                "printf 'first\\r\\n%06000d\\nlast' 1; echo secret >&2; exit 2"], ct, seconds: 5,
+                onLine: line => { lines.Add(line); return Task.CompletedTask; });
+            Check(streamed == new Result(2, "", "") && lines.SequenceEqual(["first", "last"]));
+        }
+
         var maintenance = (IMaintenance)engine;
         plan = plan with { KubernetesVersion = "1.37.0" };
         Task Patch(bool preview) => maintenance.UpgradeKubernetes(dir, plan, nodes, "1.37.1", preview, ct);

@@ -14,6 +14,7 @@ RUN TALOS_MANAGER_TOOLS=/tools dotnet /out/Manager.dll --install-tools && chmod 
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS runtime
 WORKDIR /app
+RUN test -x /usr/bin/script && test -x /bin/stty || (apt-get update && apt-get install -y --no-install-recommends bsdutils coreutils && rm -r /var/lib/apt/lists/*)
 ENV ASPNETCORE_HTTP_PORTS=5080 \
     HOME=/state \
     TALOS_MANAGER_HOME=/state/data \

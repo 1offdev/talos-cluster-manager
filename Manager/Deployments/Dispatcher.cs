@@ -254,11 +254,12 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             foreach (var file in files.Append("secrets.yaml"))
                 File.Delete(Path.Combine(dir, file));
             await File.WriteAllTextAsync(Path.Combine(dir, "talosconfig"), saved["talosconfig"], ct);
+            using var imageLease = (talos as TalosEngine)?.Artifacts?.UseImages();
             string? ova = null;
             if (nodes.Any(n => n.Id == null))
             {
                 enter("Image acquisition and verification");
-                await Checkpoint("Verifying VMware OVA");
+                await Checkpoint(ImageFactory.Step);
                 ova = await talos.Image(ct, plan.TalosVersion);
                 if (job.Plan.Folder is { } target)
                 {

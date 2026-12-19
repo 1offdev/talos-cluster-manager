@@ -91,7 +91,7 @@ internal static class TerminalEndpoint
     private static readonly SemaphoreSlim Slots = new(8);
 
     internal static async Task Run(HttpContext context, ConsoleService service, Sessions sessions,
-        IAntiforgery csrf, Scratch scratch)
+        IAntiforgery csrf, Scratch scratch, ArtifactStore artifacts)
     {
         var response = context.Response;
         var request = context.Request;
@@ -134,7 +134,7 @@ internal static class TerminalEndpoint
         {
             if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
             Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            await service.RunTerminal(user, command, cluster, form["center"].ToString(), new Tools.TerminalRunner(dir, Emit), dir, limit.Token);
+            await service.RunTerminal(user, command, cluster, form["center"].ToString(), new Tools.TerminalRunner(dir, Emit, artifacts), dir, limit.Token);
         }
         catch (SafeError ex) { error = ex.Message; }
         catch (OperationCanceledException) { error = "Session expired or five-minute command limit reached."; }
@@ -151,13 +151,13 @@ internal static class TerminalEndpoint
 
 public sealed partial class Tools
 {
-    internal sealed class TerminalRunner(string directory, Func<string, Task> emit) : ITools
+    internal sealed class TerminalRunner(string directory, Func<string, Task> emit, ArtifactStore? artifacts = null) : ITools
     {
         public async Task<Result> Run(string tool, string[] args, CancellationToken ct,
             Dictionary<string, string>? env = null, string? cwd = null, int seconds = 120, string? input = null)
         {
             var path = tool is "flux" or "argocd"
-                ? await Toolchain.Current.GitOpsClient(tool, ct) : Toolchain.Current.Resolve(tool);
+                ? await Toolchain.Current.GitOpsClient(tool, ct, artifacts: artifacts) : Toolchain.Current.Resolve(tool);
             var info = Prepare(path, args, env, directory);
             info.Environment["HOME"] = directory;
             info.Environment["NO_COLOR"] = "1";

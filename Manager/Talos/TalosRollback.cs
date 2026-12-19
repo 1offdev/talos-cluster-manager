@@ -19,25 +19,27 @@ public sealed partial class TalosEngine : ITalosRollback
     public async Task<Guid> Boot(string dir, Node node, Node[] nodes, CancellationToken ct)
     {
         var target = SingleNode(node, nodes);
-        var image = await tools.Run("talosctl",
+        var image = await ReadTalosIdentity(dir, node, "the Image Factory schematic",
             ["get", "imagefactoryschematics.runtime.talos.dev", "image-factory-schematic", "-o", "json", .. target],
-            ct, cwd: dir, seconds: 30);
-        if (image.Code != 0 || !MatchingImage(image.Output))
-            throw new SafeError("Cannot verify the expected Image Factory schematic on this VM. Check the installed extensions.");
-        var id = await tools.Run("talosctl", ["read", "/proc/sys/kernel/random/boot_id", .. target], ct, cwd: dir, seconds: 30);
-        if (id.Code != 0 || !Guid.TryParseExact(id.Output.Trim(), "D", out var boot) || boot == Guid.Empty)
-            throw new SafeError("Could not verify the kernel boot ID through Talos.");
+            ct);
+        if (ReadSchematic(image) != ImageFactory.Schematic)
+            throw new SafeError($"Image Factory schematic mismatch on {node.Name}. Verify the VMware installer and required vmtoolsd-guest-agent extension.");
+        var id = await ReadTalosIdentity(dir, node, "the kernel boot ID", ["read", "/proc/sys/kernel/random/boot_id", .. target], ct);
+        if (!Guid.TryParseExact(id.Trim(), "D", out var boot) || boot == Guid.Empty)
+            throw new SafeError($"Invalid kernel boot ID on {node.Name}. Check the node and pinned talosctl version.");
         return boot;
     }
 
-    private static bool MatchingImage(string output)
+    private static string ReadSchematic(string output)
     {
         try
         {
             using var doc = JsonDocument.Parse(output, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            return doc.RootElement.GetProperty("spec").GetProperty("schematicId").GetString() == ImageFactory.Schematic;
+            var id = doc.RootElement.GetProperty("spec").GetProperty("schematicId").GetString();
+            if (!string.IsNullOrWhiteSpace(id)) return id;
         }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { return false; }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { }
+        throw new SafeError("Malformed Image Factory schematic response. Verify the installed extensions and pinned talosctl version.");
     }
 
     private async Task<string> KubernetesCommand(string dir, Plan plan, string[] args, int seconds, CancellationToken ct)

@@ -44,19 +44,19 @@
         @foreach (var section in Sections())
         {
             <button @key="section" type="button" aria-pressed="@(current == section ? "true" : "false")"
-                    @onclick="() => current = section">@section</button>
+                    @onclick="() => SelectSection(section)">@section</button>
         }
         <label>Deployment section
-            <select @bind:get="current" @bind:set="SelectSection">
+            <select @key="Job.Status" @bind:get="current" @bind:set="SelectSection">
                 @foreach (var section in Sections())
                 {
-                    <option>@section</option>
+                    <option @key="section" value="@section">@section</option>
                 }
             </select>
         </label>
     </nav>
     <div class="ops-overview">
-        @if (Job.Status is not ("Complete" or "Queued" or "Running") || (Job.Status == "Complete" && current != "Maintenance" && Job.Step != "Cluster ready" && Job.History.Any(line => line.EndsWith(Job.Step, StringComparison.Ordinal))))
+        @if (Job.Status is not ("Complete" or "Queued" or "Running") && (current != "Maintenance" || Job.Plan.Maintenance?.Progress == null) || (Job.Status == "Complete" && current != "Maintenance" && Job.Step != "Cluster ready" && Job.History.Any(line => line.EndsWith(Job.Step, StringComparison.Ordinal))))
         {
             <strong role="status">@Job.Step</strong>
         }
@@ -67,6 +67,10 @@
             {
                 <CommandBlock Label="Check Kubernetes node readiness" Command="@CommandBlock.Nodes" />
             }
+        }
+        @if (Administrator && OvaUpload.Eligible(Job))
+        {
+            <OvaRecovery @key="Job.Id" Job="Job" />
         }
         @if (actionError is not null)
         {
@@ -255,6 +259,10 @@
             </div>
         </section>
     }
+    else if (current == "Talos dashboard")
+    {
+        <NodeScreens Job="Job" @key="Job.Id" />
+    }
     else if (current == "Health")
     {
         <div class="ops-health" id="deployment-health" tabindex="-1">
@@ -274,11 +282,11 @@
             }
             @if (current == "Maintenance")
             {
-                <Maintenance Job="Job" Administrator="Administrator" Changed="Changed" @key="(Job.Id, Job.Status, true)" />
+                <Maintenance ReviewKubernetes="kubernetesReview" Job="Job" Administrator="Administrator" Changed="Changed" @key="(Job.Id, Job.Status, true)" />
             }
             @if (current == "Talos OS")
             {
-                <UpgradeTalos @key="(Job.Id, Job.Updated)" Job="Job" Changed="Changed" />
+                <UpgradeTalos ReviewKubernetes="OpenKubernetes" @key="(Job.Id, Job.Updated)" Job="Job" Changed="Changed" />
             }
         </div>
     }
@@ -333,6 +341,7 @@
 </div>
 
 @code {
+    [Parameter] public bool ClusterAdministrator { get; set; }
     [Parameter] public bool Administrator { get; set; }
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;
     [Parameter] public Readiness? Sample { get; set; }
@@ -352,8 +361,16 @@
     }
     private string current = "Overview";
     private string? previousStatus;
+    private bool kubernetesReview;
+    private void OpenKubernetes()
+    {
+        if (!ShowMaintain) return;
+        kubernetesReview = true;
+        current = "Maintenance";
+    }
     private void SelectSection(string? value)
     {
+        kubernetesReview = false;
         if (value != null && Sections().Contains(value)) current = value;
     }
 
@@ -361,6 +378,7 @@
     {
         yield return "Overview";
         yield return "Virtual machines";
+        if ((Administrator || ClusterAdministrator) && TalosDashboard.Available(Job)) yield return "Talos dashboard";
         if (Monitor) yield return "Health";
         yield return "Activity";
         if (ShowMaintain) yield return "Maintenance";
@@ -376,6 +394,7 @@
         if (previousStatus != Job.Status)
         {
             previousStatus = Job.Status;
+            kubernetesReview = false;
             confirm = false;
             current = Job.Status switch
             {

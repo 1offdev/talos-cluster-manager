@@ -48,7 +48,7 @@
                         <small>Observed resources may be from an earlier install. Verify ownership before retrying.</small>
                     }
                 }
-                else if (entry.Status is "Installed" or "Paused")
+                else if (!entry.DownloadFailed && entry.Status is "Installed" or "Paused")
                 {
                     <p>Health check pending. Verify manager tools if this persists.</p>
                 }
@@ -61,7 +61,7 @@
                 }
                 else
                 {
-                    <p class="@(entry.Status == "Paused" ? "warning" : "")">@entry.Status · @entry.Message</p>
+                    <p class="@(entry.Status == "Paused" ? "warning" : "")">@entry.Status · @(entry.DownloadFailed ? entry.Message.Replace(" Inspect the release and any remaining resources before retrying.", "") : entry.Message)</p>
                     <small>Recorded @Stamp(DateTimeOffset.FromUnixTimeSeconds(entry.Changed).UtcDateTime)</small>
                 }
             </div>
@@ -137,7 +137,11 @@
                         <label>Service account username<input @bind="username" autocomplete="off" /></label>
                         <label>Service account password<input type="password" @bind="password" autocomplete="new-password" /></label>
                     }
-                    @if (history.Any(h => h.App == choice && h.Status == "Paused"))
+                    @if (history.Any(h => h.App == choice && h.DownloadFailed))
+                    {
+                        <p>The last download failed before this attempt changed the cluster. Retry after checking manager access to GitHub. Existing resources will still be checked.</p>
+                    }
+                    else if (history.Any(h => h.App == choice && h.Status == "Paused"))
                     {
                         <p class="warning">Confirm only after inspecting and clearing the earlier partial installation. An existing release cannot be adopted.</p>
                     }

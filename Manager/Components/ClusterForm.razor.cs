@@ -11,7 +11,8 @@ public partial class ClusterForm
     [Parameter, EditorRequired] public VipEntry[] Entries { get; set; } = [];
     [Parameter] public int Unchecked { get; set; }
     [Parameter] public EventCallback PoolChanged { get; set; }
-    private bool showPool;
+    private bool showPool, acceptCilium;
+    private string cilium = "";
     private string talos = TalosEngine.Version, kubernetes = TalosEngine.Kubernetes, labels = "", gateway = "", f5 = "";
     private bool Available => Entries.Any(e => e.Address == vip && e.Available);
 
@@ -77,6 +78,7 @@ public partial class ClusterForm
                 throw new SafeError("This template references another vCenter. Select its original endpoint and try again.");
             template.Profile.Validate(await Service.Discover(template.Profile.Placement));
             Edit();
+            cilium = template.CiliumVersion ?? "";
             (talos, kubernetes, labels) = (template.TalosVersion, template.KubernetesVersion, template.Labels ?? "");
             profile = vip = gateway = f5 = folderName = "";
             name = $"talos-{Guid.NewGuid():N}"[..12];
@@ -151,7 +153,7 @@ public partial class ClusterForm
         finally { busy = null; }
     }
 
-    private void Edit() => (review, error, acceptOccupied, acceptPool, acceptOverrides) = (null, null, false, false, false);
+    private void Edit() => (review, error, acceptOccupied, acceptPool, acceptOverrides, acceptCilium) = (null, null, false, false, false, false);
 
     private async Task Submit()
     {
@@ -175,6 +177,7 @@ public partial class ClusterForm
                     Groups = groups.Count == 0 ? null : groups.Select(g => g.ToGroup()).ToArray(),
                     TalosVersion = talos,
                     KubernetesVersion = kubernetes,
+                    CiliumVersion = cilium == "" ? null : cilium,
                     Labels = string.IsNullOrWhiteSpace(labels) ? null : labels.Trim(),
                     GatewayVip = gateway == "" ? null : gateway,
                     F5Vip = f5 == "" ? null : f5
@@ -183,7 +186,7 @@ public partial class ClusterForm
             else
             {
                 busy = "Queuing…";
-                int id = await Service.Deploy(review, acceptOccupied, acceptPool, acceptOverrides);
+                int id = await Service.Deploy(review, acceptOccupied, acceptPool, acceptOverrides, acceptCilium);
                 await OnDeployed.InvokeAsync(id);
             }
         }

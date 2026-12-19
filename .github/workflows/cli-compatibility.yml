@@ -60,6 +60,8 @@ jobs:
         env:
           COMPATIBILITY_GITHUB_TOKEN: ${{ github.token }}
         run: dotnet .artifacts/linux-x64/bin/Checks/release/Checks.dll --check-integrations
+      - name: Render Flux and Argo CD exports with approved releases
+        run: dotnet .artifacts/linux-x64/bin/Checks/release/Checks.dll --check-exports
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

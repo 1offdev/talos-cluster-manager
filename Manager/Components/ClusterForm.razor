@@ -51,7 +51,7 @@
                     <details>
                         <summary>Clone configuration or import a YAML template</summary>
                         <div class="stack">
-                            <p>Copies versions, labels, sizing, topology and parent placement. Generates a new name and clears VIPs, folder and child pool requests. Review all settings before deployment.</p>
+                            <p>Copies versions, pod networking, labels, sizing, topology and parent placement. Generates a new name and clears VIPs, folder and child pool requests. Review all settings before deployment.</p>
                             @if (sources.Length > 0)
                             {
                                 <label>Copy settings from
@@ -222,6 +222,17 @@
                                 </select><Icon Name="chevron-down" /></div>
                             </div>
                         </div>
+                        <div>
+                            <FieldTitle For="pod-network" Title="Pod network (CNI)">The network plugin connects pods across nodes. Flannel is the Talos default. Cilium can enforce network policies and Hubble records network flows. Changing plugins later requires a migration.</FieldTitle>
+                            <div class="select"><select id="pod-network" @bind="cilium">
+                                <option value="">Flannel</option>
+                                <option value="@CiliumBootstrap.Version">Cilium @CiliumBootstrap.Version + Hubble (lab)</option>
+                            </select><Icon Name="chevron-down" /></div>
+                            @if (cilium != "")
+                            {
+                                <p>Retains kube-proxy. Nodes need access to quay.io, UDP 8472 for VXLAN and TCP 4244 for Hubble. Restrict these ports to cluster nodes.</p>
+                            }
+                        </div>
                         <FieldTitle For="labels" Title="Cluster labels">Searchable in this manager only. Separate key=value pairs with commas. Keep secrets out of labels.</FieldTitle>
                         <input id="labels" maxlength="256" placeholder="env=dev, team=platform" @bind="labels" />
                         <div class="pair">
@@ -345,6 +356,19 @@
                     </div>
                 }
                 <p class="capacity-versions">Talos @talos · Kubernetes @kubernetes · DHCP</p>
+                @if (cilium == "")
+                {
+                    <p>Pod network · Flannel</p>
+                }
+                else
+                {
+                    <p><strong>Cilium @cilium + Hubble Relay</strong></p>
+                    <p class="warning">Lab only. Kubernetes @kubernetes is outside Cilium’s published test matrix. Verify connectivity and policies before running workloads.</p>
+                    @if (review != null)
+                    {
+                        <label><input id="accept-cilium" type="checkbox" @bind="acceptCilium" /> Deploy this combination for testing</label>
+                    }
+                }
                 <p>Control-plane workloads @(schedule ? "allowed" : "disabled")</p>
                 @if (controlCount == 1) { <p class="warning">No control-plane redundancy. A reboot interrupts API access.</p> }
                 @if (separate && controlCount > 1 || groups.Any(g => g.Separate))
@@ -380,7 +404,7 @@
             {
                 <button type="button" @onclick="Edit">Edit settings</button>
             }
-            <button class="primary" type="submit" disabled="@(!Resolved || (review?.Groups?.Any(g => g.Folder != null) == true && !acceptOverrides) || (review?.NewPool != null && !acceptPool) || (review?.Folder?.Occupied == true && !acceptOccupied))">
+            <button class="primary" type="submit" disabled="@(!Resolved || (review?.CiliumVersion != null && !acceptCilium) || (review?.Groups?.Any(g => g.Folder != null) == true && !acceptOverrides) || (review?.NewPool != null && !acceptPool) || (review?.Folder?.Occupied == true && !acceptOccupied))">
                 @(busy ?? (review is null ? "Run preflight" : "Deploy")) <Icon Name="arrow-right" />
             </button>
         </div>

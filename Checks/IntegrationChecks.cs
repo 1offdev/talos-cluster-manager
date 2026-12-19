@@ -87,6 +87,19 @@ internal static class IntegrationChecks
             }
             finally { dir.Delete(true); }
         }
+        var falcon = AddOn.Get("falcon") with { Sha256 = Convert.ToHexStringLower(SHA256.HashData("fixture"u8)) };
+        foreach (var scenario in new[] { "ok", "existing", "denied", "wait", "rollout" })
+        {
+            var capture = new Commands { Scenario = scenario };
+            Task Install() => new IntegrationInstaller(capture, root, falcon, default).Install(job, new(), client);
+            if (scenario == "ok") await Install();
+            else await Reject(Install);
+            if (!capture.Inspected || capture.Mutations != (scenario is "existing" or "denied" ? 0 : 1) ||
+                capture.Waited != (scenario is "ok" or "wait" or "rollout") ||
+                capture.Verified != (scenario is "ok" or "rollout"))
+                throw new Exception($"Incorrect Falcon sequence for {scenario}.");
+        }
+        Console.WriteLine("PASS Falcon operator conflict, permissions, CRD establishment and rollout checks");
         await IntegrationHealthChecks.Run(db, factory, vault, job, new Scratch(root));
         Console.WriteLine("PASS integration queue, credential protection, restored pause, digest rejection and controller command sequences");
     }
@@ -162,6 +175,8 @@ internal static class IntegrationChecks
 
     private sealed class Commands : ITools
     {
+        internal string? Scenario;
+        internal bool Inspected, Waited;
         internal int Mutations;
         internal bool Secret, Verified;
         public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
@@ -174,8 +189,24 @@ internal static class IntegrationChecks
                     throw new Exception("Secret exposed to Helm.");
                 Secret = true;
             }
+            if (Scenario != null)
+            {
+                if (args is ["get", "-f", var path, "--ignore-not-found", "-o", "name"] && path.EndsWith("falcon.yaml"))
+                {
+                    Inspected = true;
+                    return Task.FromResult(new Result(Scenario == "denied" ? 1 : 0, Scenario == "existing" ? Sensitive : "", Sensitive));
+                }
+                if (args[0] == "create" && (!Inspected || tool != "kubectl" || args is not ["create", "-f", _]))
+                    throw new Exception("Unexpected Falcon mutation.");
+                if (args[0] == "wait")
+                    Waited = Mutations == 1 && args.Contains("--for=condition=Established") &&
+                        args.Count(a => a.EndsWith(".falcon.crowdstrike.com")) == 5;
+                if (args[0] == "rollout" && (!Waited || !args.Contains("deployment/falcon-operator-controller-manager")))
+                    throw new Exception("Unexpected Falcon rollout.");
+            }
             if (args[0] is "create" or "install") Mutations++;
             if (args[0] == "rollout" || args.Contains("--wait=watcher")) Verified = true;
+            if (Scenario == args[0]) return Task.FromResult(new Result(1, Sensitive, Sensitive));
             var output = args[1] switch
             {
                 "--raw=/version" => """{"major":"1","minor":"37"}""",

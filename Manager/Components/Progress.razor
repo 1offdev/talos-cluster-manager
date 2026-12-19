@@ -184,6 +184,10 @@
                     <p>Checks run about every 15 seconds while the dashboard is open.</p>
                 </section>
             }
+            @if (Administrator && Job.Status == "Complete" && Job.HasKubeconfig)
+            {
+                <CniReview Job="Job" @key="Job.Id" />
+            }
             @if (Job.Status == "Complete" && Job.History.LastOrDefault() is { } latest)
             {
                 <div class="row">
@@ -268,6 +272,10 @@
         <div class="ops-health" id="deployment-health" tabindex="-1">
             <Observability Job="Job" @key="Job.Id" />
         </div>
+    }
+    else if (current == "Security")
+    {
+        <SecurityReview Id="Job.Id" @key="Job.Id" OpenIntegrations='() => SelectSection("Integrations")' />
     }
     else if (current is "Configuration" or "Integrations" or "Maintenance" or "Talos OS")
     {
@@ -380,6 +388,7 @@
         yield return "Virtual machines";
         if ((Administrator || ClusterAdministrator) && TalosDashboard.Available(Job)) yield return "Talos dashboard";
         if (Monitor) yield return "Health";
+        if (Administrator && !Job.Plan.Imported && Job.Status == "Complete") yield return "Security";
         yield return "Activity";
         if (ShowMaintain) yield return "Maintenance";
         if (ShowConfigure) yield return "Configuration";

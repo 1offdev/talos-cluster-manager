@@ -9,7 +9,7 @@ using YamlDotNet.RepresentationModel;
 // substituting a local renderer for all writes and never invoking kubectl.
 internal static class IntegrationCandidateChecks
 {
-    internal static async Task CheckFlux(string root)
+    internal static async Task CheckRelease(string root, string id)
     {
         var services = new ServiceCollection();
         ImageFactory.Register(services);
@@ -17,11 +17,11 @@ internal static class IntegrationCandidateChecks
         using var provider = services.BuildServiceProvider();
         using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(IntegrationAssets.Client);
         var renderer = new Renderer();
-        var app = AddOn.Get("flux");
+        var app = AddOn.Get(id);
         var job = new Job { Name = "example", Vip = "192.0.2.1", Plan = new("example", "192.0.2.1", new()) };
         await new IntegrationInstaller(renderer, root, app, default).Install(job, new(), client);
         Validate(app, renderer.Manifest, job.Name);
-        Console.WriteLine($"PASS Flux {app.Version} download, SHA-256 and controller manifests without cluster access");
+        Console.WriteLine($"PASS {app.Label} {app.Version} download, SHA-256 and controller manifests without cluster access");
     }
 
     internal static async Task Run(string root)
@@ -120,12 +120,13 @@ internal static class IntegrationCandidateChecks
                 return new(0, "", "");
             }
             if (tool != "kubectl") throw new SafeError("Unknown integration tool.");
-            if (args is ["create", "-f", var file] && file != "-") Manifest = await File.ReadAllTextAsync(file, ct);
+            if (args is ["create", "-f", var file, ..] && file != "-") Manifest = await File.ReadAllTextAsync(file, ct);
             var version = TalosEngine.Kubernetes.Split('.');
             return new(0, args[1] switch
             {
                 "--raw=/version" => JsonSerializer.Serialize(new { major = version[0], minor = version[1] }),
                 "can-i" => "yes",
+                "storageclass" => "true",
                 "nodes" => "vsphere://synthetic",
                 _ => ""
             }, "");

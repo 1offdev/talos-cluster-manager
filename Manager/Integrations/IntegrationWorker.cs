@@ -18,6 +18,8 @@ internal sealed partial class IntegrationWorker
 {
     internal static async Task Initialize(Store db)
     {
+        await PublicationWorker.Initialize(db);
+        await GitOwnership.Initialize(db);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TABLE IF NOT EXISTS Integrations (
                 JobId INTEGER NOT NULL, App TEXT NOT NULL, Version TEXT NOT NULL, Status TEXT NOT NULL,
@@ -66,6 +68,9 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
         var job = await db.Jobs.AsNoTracking().SingleAsync(j => j.Id == id);
         if (confirmation != job.Name) throw new SafeError("Type the exact cluster name to approve installation.");
         await RequireIdle(db, id);
+        if (await db.Database.SqlQuery<int>($"""
+            SELECT JobId AS Value FROM GitPublications WHERE JobId={id} AND App={app} AND State IN ('Queued','Running')
+            """).AnyAsync()) throw new SafeError("Wait for the draft pull request and check GitOps ownership.");
         settings.Validate(selected, job);
         foreach (var controller in selected.Dependencies)
         {
@@ -93,6 +98,7 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
     internal static async Task PauseRestored(Store db)
     {
         await Initialize(db);
+        await PublicationWorker.Pause(db, true);
         await db.Database.ExecuteSqlAsync($"""
             UPDATE Integrations SET Status='Paused', Settings=NULL, Message={Interrupted}, Changed={Now}
             WHERE Status IN ('Queued','Running')
@@ -178,6 +184,7 @@ internal sealed partial class IntegrationWorker(IDbContextFactory<Store> factory
                 "storage" => $"Verified {job.Name}-vsphere. Reference it explicitly in claims. No test disk was created.",
                 "listener" => $"Gateway {job.Name}-envoy reported the reserved VIP and a programmed HTTPS listener. Verify DNS, routing and TLS separately.",
                 "argo-sync" => "Argo CD confirmed Synced. Verify workload health and future revisions in Argo CD.",
+                "falcon" => "Falcon Operator rolled out and five definitions were established. Sensor deployment is separate.",
                 "flux-sync" => "Flux confirmed the source and Kustomization were ready. Check future revisions in Flux.",
                 _ => "Installation and rollout checks passed. Verify service functionality separately."
             };

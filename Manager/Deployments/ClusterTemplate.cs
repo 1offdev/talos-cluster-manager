@@ -33,13 +33,13 @@ internal static class LimitedYaml
 
 // Positive list only. Never serialize the deployment record as a template.
 internal record ClusterTemplate(string ApiVersion, string TalosVersion, string KubernetesVersion,
-    EnvironmentProfile Profile, string? Labels = null, string? VCenter = null)
+    EnvironmentProfile Profile, string? Labels = null, string? VCenter = null, string? CiliumVersion = null)
 {
     const string Schema = "talos-manager/v1";
     public static ClusterTemplate From(Plan p) => new(Schema, p.TalosVersion, p.KubernetesVersion,
         new("Template", p.Placement with { Pool = p.NewPool?.Parent ?? p.Placement.Pool },
             p.ControlCpu, p.ControlRam, p.WorkerCpu, p.WorkerRam, p.Disk,
-            new(p.ControlCount, p.WorkerCount, p.ScheduleControls, p.SeparateControls, p.Groups ?? [])), p.Labels, p.VCenter);
+            new(p.ControlCount, p.WorkerCount, p.ScheduleControls, p.SeparateControls, p.Groups ?? [])), p.Labels, p.VCenter, p.CiliumVersion);
 
     public string Export() => new SerializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance)
         .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitNull).Build().Serialize(this);
@@ -60,7 +60,7 @@ internal record ClusterTemplate(string ApiVersion, string TalosVersion, string K
             })!;
             if (template.ApiVersion != Schema || template.Profile.Layout is null) throw new InvalidDataException();
             Release.Validate(new("", "", template.Profile.Placement, Labels: template.Labels,
-                TalosVersion: template.TalosVersion, KubernetesVersion: template.KubernetesVersion));
+                TalosVersion: template.TalosVersion, KubernetesVersion: template.KubernetesVersion, CiliumVersion: template.CiliumVersion));
             return template;
         }
         catch (Exception ex) when (ex is not SafeError)

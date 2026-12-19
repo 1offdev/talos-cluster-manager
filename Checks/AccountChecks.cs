@@ -84,6 +84,10 @@ internal static class AccountChecks
         await Denied(() => service.ReviewRemoval("https://example.invalid/"));
         await Denied(() => service.RemoveConnection(null!, ""));
         await Denied(() => service.GitOpsFleet());
+        await Denied(() => service.PreviewExport(1, null!, null!, default));
+        await Denied(() => service.SubmitExport(1, null!, "", null!, "", null));
+        await Denied(() => service.VerifyOwner(1, "trivy", "flux", default));
+        await Denied(() => service.Publications(1));
         await Denied(() => service.VipAddresses());
         await Denied(() => service.Retry(2));
         await Denied(() => service.Cancel(1));
@@ -190,6 +194,8 @@ internal static class AccountChecks
         if (queued.Secrets != original || queued.Importing != null || queued.Status != "Queued" || fixture.Imports != 0)
             throw new Exception("Failed import recovery changed secrets or bypassed the worker.");
         Console.WriteLine("PASS confirmed import recovery, existing VM, stale confirmation, secrets and duplicate protection");
+        db.ChangeTracker.Clear();
+        await GitExportChecks.Queue(service, db, queued, vault, factory);
         Console.WriteLine("PASS protected legacy and explicit bindings, stale removal, confirmation and endpoint isolation");
     }
 }

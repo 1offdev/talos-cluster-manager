@@ -28,16 +28,7 @@ internal sealed partial class IntegrationInstaller
         const string driver = "csi.vsphere.vmware.com";
         await Run("kubectl", ["get", "csidriver/" + driver, "-o", "name"], "Check the vSphere CSI driver registration.");
         var name = cluster + "-vsphere";
-        var spec = new
-        {
-            apiVersion = "storage.k8s.io/v1",
-            kind = "StorageClass",
-            metadata = new { name },
-            provisioner = driver,
-            reclaimPolicy = "Retain",
-            volumeBindingMode = "WaitForFirstConsumer",
-            parameters = new { storagepolicyname = policy }
-        };
+        var spec = StorageManifest(name, policy);
         await DryRun(spec);
         await Create(spec, "storage class");
         var output = await Run("kubectl", ["get", "storageclass/" + name, "-o", "json"], "Could not verify storage class.");
@@ -48,7 +39,6 @@ internal sealed partial class IntegrationInstaller
 
     private async Task Listener(Plan plan, IntegrationOptions reviewed)
     {
-        var hostname = reviewed.Target;
         var secret = reviewed.Scope;
         const string group = "gateway.networking.k8s.io";
         var ns = app.Namespace;
@@ -77,6 +67,41 @@ internal sealed partial class IntegrationInstaller
             !poolSpec.TryGetProperty("autoAssign", out var automatic) || automatic.ValueKind != JsonValueKind.False)
             throw new SafeError("MetalLB must reserve exactly the gateway address with automatic allocation disabled.");
 
+        var (gatewayClass, gateway) = GatewayManifests(plan, reviewed);
+        await DryRun(gatewayClass);
+        await DryRun(gateway);
+        await Create(gatewayClass, "gateway class");
+        await Run("kubectl", ["wait", "--for=condition=Accepted", "gatewayclass." + group + "/" + name, "--timeout=90s"],
+            "Envoy has not accepted the gateway class.", timeout: 100);
+        await Create(gateway, "HTTPS gateway");
+        await Run("kubectl", ["wait", "--for=condition=Programmed", "gateway." + group + "/" + name, "-n", ns, "--timeout=240s"],
+            "Check gateway programming, MetalLB and certificate references.", timeout: 250);
+        var sample = await IntegrationProbe.Read(tools, dir, plan, app, ct, reviewed);
+        if (sample.State != "Healthy") throw new SafeError(sample.Detail);
+    }
+
+    internal static object StorageManifest(string name, string policy)
+    {
+        const string driver = "csi.vsphere.vmware.com";
+        return new
+        {
+            apiVersion = "storage.k8s.io/v1",
+            kind = "StorageClass",
+            metadata = new { name },
+            provisioner = driver,
+            reclaimPolicy = "Retain",
+            volumeBindingMode = "WaitForFirstConsumer",
+            parameters = new { storagepolicyname = policy }
+        };
+    }
+
+    internal static (object Class, object Listener) GatewayManifests(Plan plan, IntegrationOptions reviewed)
+    {
+        var hostname = reviewed.Target;
+        var secret = reviewed.Scope;
+        const string group = "gateway.networking.k8s.io";
+        var ns = AddOn.Get("listener").Namespace;
+        var name = plan.Name + "-envoy";
         var gatewayClass = new
         {
             apiVersion = group + "/v1",
@@ -111,15 +136,6 @@ internal sealed partial class IntegrationInstaller
                 }
             }
         };
-        await DryRun(gatewayClass);
-        await DryRun(gateway);
-        await Create(gatewayClass, "gateway class");
-        await Run("kubectl", ["wait", "--for=condition=Accepted", "gatewayclass." + group + "/" + name, "--timeout=90s"],
-            "Envoy has not accepted the gateway class.", timeout: 100);
-        await Create(gateway, "HTTPS gateway");
-        await Run("kubectl", ["wait", "--for=condition=Programmed", "gateway." + group + "/" + name, "-n", ns, "--timeout=240s"],
-            "Check gateway programming, MetalLB and certificate references.", timeout: 250);
-        var sample = await IntegrationProbe.Read(tools, dir, plan, app, ct, reviewed);
-        if (sample.State != "Healthy") throw new SafeError(sample.Detail);
+        return (gatewayClass, gateway);
     }
 }

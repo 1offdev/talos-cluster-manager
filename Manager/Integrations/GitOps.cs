@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Manager;
 
-public sealed record GitSource(string Url, string Branch, string Directory, string Namespace, string Username, string Token)
+public sealed record GitSource(string Url, string Branch, string Directory, string Namespace, string Username, string Token, bool PreserveNamespaces = false)
 {
     public override string ToString() => "Git source (redacted)";
 }
@@ -94,20 +94,21 @@ internal static class GitOps
             var spec = new Dictionary<string, object> { ["url"] = source.Url, ["interval"] = "1m", ["ref"] = new { branch = source.Branch } };
             if (privateRepo) spec["secretRef"] = new { name = secret };
             var repository = new { apiVersion = "source.toolkit.fluxcd.io/v1", kind = "GitRepository", metadata, spec };
+            var sync = new Dictionary<string, object>
+            {
+                ["interval"] = "5m",
+                ["path"] = source.Directory == "." ? "./" : "./" + source.Directory,
+                ["prune"] = false,
+                ["wait"] = true,
+                ["sourceRef"] = new { kind = "GitRepository", name }
+            };
+            if (!source.PreserveNamespaces) sync["targetNamespace"] = source.Namespace;
             var kustomization = new
             {
                 apiVersion = "kustomize.toolkit.fluxcd.io/v1",
                 kind = "Kustomization",
                 metadata,
-                spec = new
-                {
-                    interval = "5m",
-                    path = source.Directory == "." ? "./" : "./" + source.Directory,
-                    targetNamespace = source.Namespace,
-                    prune = false,
-                    wait = true,
-                    sourceRef = new { kind = "GitRepository", name }
-                }
+                spec = sync
             };
             return [repository, kustomization];
         }
@@ -123,7 +124,9 @@ internal static class GitOps
                     project = "default",
                     destination = new { server = "https://kubernetes.default.svc", @namespace = source.Namespace },
                     source = new { repoURL = source.Url, targetRevision = source.Branch, path = source.Directory },
-                    syncPolicy = new { automated = new { prune = false, selfHeal = false } }
+                    syncPolicy = source.PreserveNamespaces
+                        ? (object)new { automated = new { prune = false, selfHeal = false }, syncOptions = new[] { "ServerSideApply=true", "FailOnSharedResource=true" } }
+                        : new { automated = new { prune = false, selfHeal = false } }
                 }
             };
             return [application];

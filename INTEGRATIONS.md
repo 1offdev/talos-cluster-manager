@@ -1,5 +1,7 @@
 # Cluster integrations
 
+See [GitOps export and adoption](GITOPS-ADOPTION.md), [security checks](SECURITY-REVIEW.md), [security controllers](SECURITY-INTEGRATIONS.md), [Cilium and Hubble](CILIUM.md) and [GitHub Actions runners](RUNNERS.md).
+
 Sign in as the original local administrator. Open a completed, manager-created cluster and select **Integrations**. Select a controller, read the prerequisites, enter any dedicated service credentials, type the cluster name and choose **Install integration**. Installing a controller grants cluster permissions. Confirm compatibility with your Kubernetes, vSphere and vendor versions, available capacity, pod security policy and existing CRDs first. Use an isolated test cluster before production.
 
 The manager processes one queued installation at a time, independently of the browser. It verifies API access, the Kubernetes minor version, cluster role creation permission, destination namespace and release digest. The manager needs HTTPS access to GitHub releases, release asset hosts, raw.githubusercontent.com and codeload.github.com. The cluster must reach the container registries listed by each publisher. The URL and SHA-256 pins are in [Catalog.cs](Manager/Integrations/Catalog.cs).
@@ -13,10 +15,24 @@ A successful installation records the rollout outcome at that time. Background c
 | Envoy Gateway | 1.10.1 in `envoy-gateway-system` | Installs the controller and Gateway API CRDs. Requires a fresh installation. The optional HTTPS workflow below creates GatewayClass and Gateway resources. Supply your own routes. |
 | MetalLB | Chart 0.16.2 in `metallb-system` | Uses a privileged namespace and configures the cluster's reserved IPv4 gateway VIP as a single-address pool with L2 advertisement. Explicitly request pool `talos-gateway` on the intended LoadBalancer Service using `metallb.io/address-pool`. Verify network ownership and avoid competing load balancer controllers. |
 | F5 BIG-IP CIS | Chart 0.0.39, image 2.20.5 in `f5-system` | Requires a reserved F5 VIP, validated HTTPS BIG-IP endpoint, AS3, dedicated account and dedicated empty partition outside Common. The controller can modify BIG-IP. Uses NodePort backends, watches only `f5-system` and sets the default ingress address to the reserved VIP. Ingress class `f5` is opt-in. Protect write access to the namespace. |
-| GitHub Actions Runner Controller | 0.15.1 in `arc-systems` | Installs the official scale set controller and CRDs. Runner scale sets, GitHub authentication and workflow authorization are separate. |
+| [CrowdStrike Falcon Operator](#crowdstrike-falcon-operator) | 1.16.1 in `falcon-operator` | Controller and five cluster-wide definitions only. Sensor deployment and coverage verification are separate. |
+| GitHub Actions Runner Controller | 0.15.1 in `arc-systems` | Installs the official scale set controller and CRDs. Choose **Set up runners** after rollout to register a scale set. |
 | Prometheus and Grafana | kube-prometheus-stack 96.2.1 in `monitoring` | Includes privileged node exporters. Internal services and ephemeral metrics storage. Use the generated Grafana Secret and rotate its password. Check scrape targets and configure persistence separately. |
 | Argo CD | Chart 10.20.9 in `argocd` | Internal services. Secure the initial administrator credentials and review default project rights. |
 | Flux CD | 2.10.2 in `flux-system` | Installs the standard controllers and CRDs. Review controller permissions and network policies. |
+
+## CrowdStrike Falcon Operator
+
+1. Review the [pinned release](https://github.com/CrowdStrike/falcon-operator/releases/tag/v1.16.1) with your security team. The operator can read and modify Secrets across namespaces. Restrict who can create Falcon resources. Allow nodes to pull the operator image from `quay.io`.
+2. Select **CrowdStrike Falcon Operator** in **Integrations** and confirm the cluster name. No Falcon credentials are required. TCM checks for existing manifest objects before creation. If installation pauses, inspect any partial resources before retrying. Coordinate with existing GitOps owners to avoid duplicate management.
+3. Check operator readiness and list any component requests using the target cluster’s kubeconfig in a terminal.
+
+```sh
+kubectl -n falcon-operator get deployment/falcon-operator-controller-manager
+kubectl get falconadmissions,falconcontainers,falcondeployments,falconimageanalyzers,falconnodesensors -o name
+```
+
+An empty resource list is expected after a fresh install. A healthy operator alone provides no sensor coverage. Verify licensing, Talos kernel support and workload policies with CrowdStrike. Deploy approved components separately using the [vendor guides](https://github.com/CrowdStrike/falcon-operator/tree/v1.16.1/docs/resources) and Kubernetes Secret references. Verify coverage in Falcon. Review the [January 2027 Cluster Guard transition](https://github.com/CrowdStrike/falcon-operator/blob/main/FALCON_CLUSTER_GUARD.md) before adopting the standalone Linux DaemonSet, admission controller or runtime image assessment.
 
 ## Check integration health
 
@@ -112,7 +128,7 @@ Use vendor recovery procedures and verify BIG-IP, storage or network side effect
 
 ## Verification scope
 
-Deterministic checks cover authorization prerequisites, queue conflicts, restored pause, digest rejection, protected settings, controller health, GitOps revision drift, admission failures, VIP mismatches, alert lifecycle and command construction. All nine release artifacts were downloaded and hash-checked. The six Helm charts were rendered offline with Helm 4.3.3 using generated settings and Kubernetes 1.37.1. Browser verification used synthetic credentials, inventory, controller status and service admission responses. It exercised review, cancellation, confirmation, error and mobile layouts. Live controller installation, Git synchronization, registry access, external storage, routing and load balancing were not exercised.
+Deterministic checks cover authorization prerequisites, queue conflicts, restored pause, digest rejection, protected settings, controller health, GitOps revision drift, admission failures, VIP mismatches, alert lifecycle and command construction. See [verification results](FINAL-REPORT.md) for release digest and chart rendering checks. Browser verification used synthetic credentials, inventory, controller status and service admission responses. It exercised review, cancellation, confirmation, error and mobile layouts. Live controller installation, Git synchronization, registry access, external storage, routing and load balancing were not exercised.
 
 
 ## API references

@@ -51,3 +51,11 @@
     .gitops-review { grid-template-columns: 1fr; gap: .25rem; }
     .gitops-review dd + dt { margin-top: .5rem; }
 }
+
+.git-export {
+    max-block-size: 24rem;
+    max-inline-size: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: auto;
+}

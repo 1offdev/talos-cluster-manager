@@ -28,7 +28,9 @@
                     <label>Branch<input @bind="branch" /></label>
                     <label>Repository directory<input placeholder="clusters/example" @bind="directory" /></label>
                 </div>
-                <label>Existing destination namespace<input @bind="target" /></label>
+                <label><input type="checkbox" @bind="preserve" /> Sync infrastructure across namespaces</label>
+                <p>Enable for exported integrations. Preserve each manifest’s namespace and allow cluster-wide resources. Use a dedicated, trusted repository directory.</p>
+                @if (!preserve) { <label>Existing destination namespace<input @bind="target" /></label> }
                 <details>
                     <summary>Private repository</summary>
                     <label>Git username<input @bind="username" autocomplete="off" /></label>
@@ -47,7 +49,7 @@
                     <dt>Repository</dt><dd>@review.Url</dd>
                     <dt>Branch</dt><dd>@review.Branch</dd>
                     <dt>Directory</dt><dd>@(review.Directory == "." ? "Repository root" : review.Directory)</dd>
-                    <dt>Destination</dt><dd>@Job.Name / @review.Namespace</dd>
+                    <dt>Destination</dt><dd>@Job.Name / @(review.PreserveNamespaces ? "Manifest namespaces" : review.Namespace)</dd>
                 </dl>
                 <GitOpsManifest Job="Job" Controller="@controller" Source="review" />
                 <p class="warning">This starts automatic sync, including future commits. Trusted Git authors can make cluster-wide changes. The destination namespace is a default. Controllers can apply cluster-scoped resources. Automatic pruning stays off.</p>
@@ -77,7 +79,7 @@
     private GitSource? review;
     private string controller = "", url = "", branch = "main", directory = ".", target = "default", username = "", token = "", confirmation = "";
     private string? message;
-    private bool busy;
+    private bool busy, preserve;
     protected override void OnInitialized()
     {
         available = History.Where(r => r.App is "argo" or "flux" && r.Status == "Installed" &&
@@ -90,6 +92,7 @@
         branch = "main";
         directory = ".";
         target = "default";
+        preserve = false;
         message = null;
     }
 
@@ -97,7 +100,7 @@
     {
         try
         {
-            var proposed = new GitSource(url, branch, directory, target, username, token);
+            var proposed = new GitSource(url, branch, directory, preserve ? "default" : target, username, token, preserve);
             GitOps.Validate(Job, AddOn.Get(controller + "-sync"), proposed);
             review = proposed;
             confirmation = "";

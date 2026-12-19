@@ -32,10 +32,56 @@ internal record AddOn(string Id, string Label, string Version, string Namespace,
             "https://raw.githubusercontent.com/F5Networks/charts/gh-pages/stable/f5-bigip-ctlr-0.0.39.tgz",
             "8e19ce0608214a8ae3fb4cdbb8dd022e2612c785d0ce99a67c68417a7152723e",
             "CIS 2.20.5 can change BIG-IP configuration. Use a dedicated empty partition, trusted BIG-IP certificate, AS3 and a dedicated account. Only watches f5-system. Uses the reserved F5 VIP for default ingress."),
+        new("kyverno", "Kyverno", "1.20.0", "kyverno",
+            "https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml",
+            "a93cbe980ce77142f6a5b2c0fdee72a2aaa7b1d0434116d2adbed1909dc9483e",
+            "Installs admission, background, cleanup and reports controllers. No policies are added. Test policies in Audit mode before blocking workloads."),
+        new("trivy", "Trivy Operator", "0.39.0", "trivy-system",
+            "https://github.com/aquasecurity/helm-charts/releases/download/trivy-operator-0.39.0/trivy-operator-0.39.0.tgz",
+            "4a0ba2c97dd546fad3d4cd13ebe8139b007876a30904ad50e92b779017bd8aca",
+            "Starts workload vulnerability and configuration scans, up to two jobs at a time. Requires registry and database access. Node scans and global registry Secret access are disabled."),
+        new("external-secrets", "External Secrets Operator", "3.0.0", "external-secrets",
+            "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-3.0.0/external-secrets-3.0.0.tgz",
+            "94fd12937d82a2c26b809b1bf4b1d1425f89ee10d9e9ff420d45891f3cbed56a",
+            "Grants the controller access to Kubernetes Secrets. Configure a namespaced SecretStore and ExternalSecret separately. Cluster stores and push operations are disabled."),
+        new("cert-manager", "cert-manager", "1.22.0", "cert-manager",
+            "https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml",
+            "31988d40b809e2a07393c3fbcb954601bc262fb50e2c6bfb394f8acf57a348fd",
+            "Installs certificate controllers, webhook and leader election roles in kube-system. Choose an Issuer and create a Certificate separately."),
+        new("falco", "Falco", "9.2.2", "falco",
+            "https://github.com/falcosecurity/charts/releases/download/falco-9.2.2/falco-9.2.2.tgz",
+            "b8a1aa984c3d513ab1639be760e6a07a9eb203d4da77a45a1512d382b6d3687d",
+            "Creates a privileged namespace for runtime monitoring with modern eBPF and containerd access. Verify kernel BTF, runtime compatibility and overlap with other sensors. Review alerts in pod logs."),
+        new("kube-bench", "kube-bench", "0.17.0", "kube-bench",
+            "https://raw.githubusercontent.com/aquasecurity/kube-bench/v0.17.0/job.yaml",
+            "114ca7f6eb41e20bfcc141678c1d2ea2adf1a307d59fae59d2e3839dc9cf8e31",
+            "Runs one CIS assessment Job on one scheduled node with host process visibility and read-only host mounts in a privileged namespace. Verify results against Talos guidance. Job completion does not establish compliance."),
+        new("kubearmor", "KubeArmor", "1.7.8", "kubearmor",
+            "https://raw.githubusercontent.com/kubearmor/charts/f4427c5c83e8d89c29af2ebda1b832f9fdfd28b6/kubearmor-v1.7.8.tgz",
+            "3daabfc63a66caa66194572a8e7470d2f5f2de12332d4b9cc86da77e714df3af",
+            "Creates a privileged namespace with host access and an admission webhook. Verify BPF LSM and containerd support first. Default posture is audit, with relay disabled."),
+        new("sigstore", "Sigstore Policy Controller", "0.10.8", "cosign-system",
+            "https://github.com/sigstore/helm-charts/releases/download/policy-controller-0.10.8/policy-controller-0.10.8.tgz",
+            "71ecc9f1168dd7ad04b2f7456c2d492b5ca3e09a31883bb71f6369213ceeb814",
+            "Validates image signatures from Cosign. Sign images in CI, create a ClusterImagePolicy, then opt in a test namespace using policy.sigstore.dev/include=true. Admission may reject unsigned images."),
+        new("spire", "SPIRE", "0.31.1", "spire",
+            "https://github.com/spiffe/helm-charts-hardened/releases/download/spire-0.31.1/spire-0.31.1.tgz",
+            "fadcfc86674c88d83fd3a7a0d6379933fd1f6b0e5cd31b292e6e9571917ef6af",
+            "Installs a single server, node agents and SPIFFE CSI driver in a privileged namespace using the upstream beta chart. Requires a default storage class for a 1 GiB claim. Uses a cluster-local trust domain. Register workloads separately."),
+        new("velero", "Velero", "12.2.6", "velero",
+            "https://github.com/vmware-tanzu/helm-charts/releases/download/velero-12.2.6/velero-12.2.6.tgz",
+            "c76ed250a97f50df5ea6247d75e46f3da8c1de5c5b6897b6c4a478ab13462e1b",
+            "Installs the backup controller with cluster-admin access. No backups run yet. Configure a storage plugin, credentials, backup location, volume protection and schedules separately. Test a restore."),
+        new("falcon", "CrowdStrike Falcon Operator", "1.16.1", "falcon-operator",
+            "https://github.com/CrowdStrike/falcon-operator/releases/download/v1.16.1/falcon-operator.yaml",
+            "7d6b0b41fd2d91aa65aeadfd69da37e909255edb88c7d33df8c1389057751f9a",
+            "Installs a controller with cluster-wide access to Secrets and five resource definitions. This step deploys no sensors and enables no workload protection."),
         new("arc", "GitHub Actions Runner Controller", "0.15.1", "arc-systems",
             "https://codeload.github.com/actions/actions-runner-controller/tar.gz/refs/tags/gha-runner-scale-set-0.15.1",
             "23496beddf75bafb4231f179c85acc8877770924915861d098c71b6c8a0bacc3",
             "Installs the scale set controller and CRDs. Runner registration and workflow execution require separate runner scale sets."),
+        new("arc-runners", "GitHub Actions runner scale set", "0.15.1", RunnerSetup.Namespace, "", "",
+            "Registers ephemeral runners with GitHub or GitHub Enterprise Server. Workflow code executes on your nodes. Use a dedicated cluster and restrict access to trusted private repositories."),
         new("metrics", "Prometheus and Grafana", "96.2.1", "monitoring",
             "https://github.com/prometheus-community/helm-charts/releases/download/kube-prometheus-stack-96.2.1/kube-prometheus-stack-96.2.1.tgz",
             "16d64973df914b5c316bdf647dd849212592ce9e5891edbf120db3c2bec7f787",
@@ -52,6 +98,7 @@ internal record AddOn(string Id, string Label, string Version, string Namespace,
 
     internal string[] Dependencies => Id switch
     {
+        "arc-runners" => ["arc"],
         "storage" => ["csi"],
         "listener" => ["gateway", "metallb"],
         "argo-sync" => ["argo"],
@@ -62,7 +109,7 @@ internal record AddOn(string Id, string Label, string Version, string Namespace,
     internal static AddOn Get(string id) => Catalog.SingleOrDefault(x => x.Id == id) ?? throw new SafeError("Select a supported integration.");
 }
 
-public record IntegrationOptions(string User = "", string Password = "", string Target = "", string Scope = "", string Thumbprint = "", GitSource? Git = null)
+public record IntegrationOptions(string User = "", string Password = "", string Target = "", string Scope = "", string Thumbprint = "", GitSource? Git = null, RunnerOptions? Runners = null)
 {
     public override string ToString() => "Integration settings (redacted)";
 
@@ -71,6 +118,11 @@ public record IntegrationOptions(string User = "", string Password = "", string 
         if (job.Status != "Complete" || job.Plan.Imported || job.Plan.Maintenance != null || job.Plan.Upgrade != null || job.Kubeconfig == null)
             throw new SafeError("Select a completed managed cluster with no maintenance pending.");
         ValidateService(app.Id, job.Plan);
+        if (app.Id == "arc-runners")
+        {
+            RunnerSetup.Validate(Runners);
+            return;
+        }
         if (app.Id is "flux-sync" or "argo-sync")
         {
             GitOps.Validate(job, app, Git);

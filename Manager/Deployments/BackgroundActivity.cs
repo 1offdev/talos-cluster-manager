@@ -46,6 +46,14 @@ public partial class ConsoleService
             if (backups?.Operating == true)
                 items.Add(new(0, "Manager", "Running", "Litestream maintenance", Backup: true));
 
+            var publications = await db.Database.SqlQuery<ActiveInstall>($"""
+                SELECT p.JobId, j.Name AS Cluster, p.State AS Status, p.App
+                FROM GitPublications p JOIN Jobs j ON j.Id = p.JobId
+                WHERE p.State IN ('Queued','Running')
+                """).ToArrayAsync(ct);
+            foreach (var item in publications)
+                items.Add(new(item.JobId, item.Cluster, item.Status, $"GitOps draft pull request · {item.App}", true));
+
             var installs = await db.Database.SqlQuery<ActiveInstall>($"""
                 SELECT i.JobId, j.Name AS Cluster, i.Status, i.App
                 FROM Integrations i JOIN Jobs j ON j.Id = i.JobId

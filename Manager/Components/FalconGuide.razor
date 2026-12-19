@@ -1,0 +1,24 @@
+<div class="stack">
+    @if (!Installed)
+    {
+        <p>Review the <a href="@AddOn.Get("falcon").Url">release manifest</a> with your security team. Allow image pulls from <code>quay.io</code>. No Falcon credentials are needed here.</p>
+    }
+    else
+    {
+        <strong>Verify protection separately</strong>
+        <p>Use this cluster’s kubeconfig to check which components were requested. Confirm actual coverage in the Falcon console.</p>
+        <CommandBlock Label="Inspect the operator" Command="@($"kubectl -n falcon-operator get {Falcon.Controller}")" />
+        <CommandBlock Label="List Falcon resources" Command="@Inventory" />
+    }
+    <p>Confirm Talos and kernel support with CrowdStrike before deploying sensors. Use the
+        <a href="https://github.com/CrowdStrike/falcon-operator/tree/v1.16.1/docs/resources" target="_blank" rel="noopener noreferrer">component guides</a>
+        and reference a Kubernetes Secret for API credentials. Keep credentials out of Git.</p>
+    <p>CrowdStrike plans to combine the node sensor, admission controller and runtime image assessment in
+        <a href="https://github.com/CrowdStrike/falcon-operator/blob/main/FALCON_CLUSTER_GUARD.md" target="_blank" rel="noopener noreferrer">Falcon Cluster Guard in January 2027</a>.</p>
+</div>
+
+@code {
+    [Parameter] public bool Installed { get; set; }
+    private static readonly string Inventory = "kubectl get " +
+        string.Join(",", Falcon.Resources.Select(resource => resource + ".falcon.crowdstrike.com")) + " -o name";
+}

@@ -105,7 +105,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     find(".ops")
     inspect("details")
     for task, selector in [("Virtual machines", ".ops-machines"), ("Health", ".ops-health"),
-                           ("Configuration", ".ops-group fieldset"), ("Integrations", ".ops-group h2"),
+                           ("Security", "#security-review .review-filter"), ("Configuration", ".ops-group fieldset"), ("Integrations", ".ops-group h2"),
                            ("Diagnostics", "#deployment-tools"), ("Activity", "#deployment-activity"),
                            ("Teardown", ".ops-teardown"), ("Maintenance", "#maintenance-title")]:
         button = browser.find_element("xpath", f"//nav[@class='ops-nav']/button[normalize-space()='{task}']")
@@ -118,6 +118,14 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     picker = Select(find(".ops-nav select"))
     assert picker.first_selected_option.text == "Maintenance"
     inspect("maintenance-small")
+    picker.select_by_visible_text("Security")
+    assert "23 passed, 0 failed" in find("#security-review .review-findings").text
+    assert "sensitive-policy-value" not in find("#security-review").text
+    find(".review-filter input").send_keys(Keys.SPACE)
+    WebDriverWait(browser, 5).until(lambda d: "Flags present" not in find("#security-review").text)
+    Select(find("#security-review select")).select_by_visible_text("Image signature")
+    WebDriverWait(browser, 5).until(lambda d: "cosign verify" in find("#security-review code").text)
+    inspect("security-review-small")
     picker.select_by_visible_text("Talos OS")
     find(".ops-group .row h2")
     inspect("talos-small")

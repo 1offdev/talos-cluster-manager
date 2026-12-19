@@ -181,6 +181,7 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
                 throw new SafeError("Select an existing pool or request a new child pool.");
         }
         if (plan.Imported || plan.Upgrade != null) throw new SafeError("Imported clusters are read-only.");
+        if (plan.CiliumInstall != null) throw new SafeError("A new cluster cannot reuse an existing Cilium installation.");
         Topology.Validate(plan);
         Release.Validate(plan);
         VipPool.Validate(plan.Vip);
@@ -203,8 +204,10 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
 
     static SafeError Duplicate() => new("Name or VIP already reserved. Open the existing deployment.");
 
-    public async Task<int> Deploy(Plan plan, bool acceptOccupied, bool acceptPool = false, bool acceptOverrides = false)
+    public async Task<int> Deploy(Plan plan, bool acceptOccupied, bool acceptPool = false, bool acceptOverrides = false, bool acceptCilium = false)
     {
+        if (plan.CiliumVersion != null && !acceptCilium)
+            throw new SafeError("Confirm the Cilium lab compatibility warning before deploying.");
         if (plan.Groups?.Any(g => g.Folder != null) == true && !acceptOverrides)
             throw new SafeError("Confirm reuse of existing group folders.");
         if (plan.NewPool != null && !acceptPool)
@@ -221,7 +224,8 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         db.Jobs.Add(job);
         try { await db.SaveChangesAsync(); }
         catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 }) { throw Duplicate(); }
-        await Audit.Write(db, "admin", "Approval", $"Deploy {job.Name} · {job.Nodes.Length} VMs · {plan.TalosVersion} · Kubernetes {plan.KubernetesVersion}", job.Id);
+        var network = plan.CiliumVersion == null ? "Flannel" : $"Cilium {plan.CiliumVersion} (lab)";
+        await Audit.Write(db, "admin", "Approval", $"Deploy {job.Name} · {job.Nodes.Length} VMs · {plan.TalosVersion} · Kubernetes {plan.KubernetesVersion} · {network}", job.Id);
         await transaction.CommitAsync();
         return job.Id;
     }

@@ -1,0 +1,55 @@
+@inject ConsoleService Service
+@implements IDisposable
+
+<section class="stack">
+    <div class="row">
+        <h2>Pod networking</h2>
+        <button type="button" disabled="@busy" @onclick="Inspect">@(busy ? "Checking network…" : "Check migration risks")</button>
+    </div>
+    <p>Initial network · @(Job.Plan.Imported ? "Unknown" : Job.Plan.CiliumVersion == null ? "Flannel" : $"Cilium {Job.Plan.CiliumVersion} with Hubble Relay")</p>
+    @if (error != null) { <p role="alert" class="warning">@error</p> }
+    @if (sample is { } scan)
+    {
+        <div role="status">
+            <p>Detected by DaemonSet name · @scan.Observed · @scan.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC</p>
+            @if (!scan.NodesReady) { <p class="warning">Resolve node identity and readiness issues first.</p> }
+            <p>Review @scan.Claims persistent volume claims for data transfer and @scan.Policies network policies for changes to traffic enforcement.</p>
+            @if (scan.BudgetsBlocking > 0) { <p class="warning">@scan.BudgetsBlocking disruption budgets have no confirmed allowance for evictions. Check before draining nodes.</p> }
+        </div>
+        <p>This read-only check cannot establish that migration is safe. Build a parallel cluster with a new VIP, restore and test workloads, then switch traffic. Keep the original cluster for rollback. Never install a second network plugin over the first.</p>
+        <CommandBlock Label="Review network agents" Command="kubectl get daemonsets -A" />
+        <CommandBlock Label="Review disruption budgets" Command="kubectl get poddisruptionbudgets -A" />
+    }
+    @if (Job.Plan.CiliumVersion != null)
+    {
+        <p>Hubble Relay requires a client certificate. Use your local kubeconfig to inspect one agent’s recent flows. Flow data may be sensitive.</p>
+        <CommandBlock Label="Inspect Hubble flows" Command="kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --last 10" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    private readonly CancellationTokenSource stop = new();
+    private CniInspection? sample;
+    private string? error;
+    private bool busy;
+
+    private async Task Inspect()
+    {
+        if (busy) return;
+        busy = true;
+        sample = null;
+        error = null;
+        try { sample = await Service.InspectNetwork(Job.Id, stop.Token); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (SafeError ex) { error = ex.Message; }
+        catch (Exception) { error = "Network check unavailable. Check Kubernetes connectivity and credentials."; }
+        finally { busy = false; }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

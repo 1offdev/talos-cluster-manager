@@ -77,11 +77,25 @@ internal static class IntegrationProbe
         "listener" => [$"gatewayclass.gateway.networking.k8s.io/{cluster}-envoy", $"gateway.gateway.networking.k8s.io/{cluster}-envoy"],
         "cpi" => ["daemonset/vsphere-cpi"],
         "csi" => ["deployment/vsphere-csi-controller", "daemonset/vsphere-csi-node"],
+        "kyverno" => ["deployment/kyverno-admission-controller", "deployment/kyverno-background-controller",
+            "deployment/kyverno-cleanup-controller", "deployment/kyverno-reports-controller"],
+        "cert-manager" => ["deployment/cert-manager", "deployment/cert-manager-cainjector", "deployment/cert-manager-webhook"],
+        "trivy" => ["deployment/talos-trivy-trivy-operator"],
+        "external-secrets" => ["deployment/talos-external-secrets", "deployment/talos-external-secrets-webhook",
+            "deployment/talos-external-secrets-cert-controller"],
+        "falco" => ["daemonset/talos-falco"],
+        "kube-bench" => ["job/kube-bench"],
+        "kubearmor" => ["daemonset/kubearmor", "deployment/kubearmor-controller"],
+        "sigstore" => ["deployment/talos-sigstore-policy-controller-webhook"],
+        "spire" => ["statefulset/talos-spire-server", "daemonset/talos-spire-agent", "daemonset/talos-spire-spiffe-csi-driver"],
+        "velero" => ["deployment/velero"],
+        "falcon" => [Falcon.Controller, .. Falcon.Definitions],
         "gateway" => ["deployment/envoy-gateway"],
         "metallb" => ["daemonset/talos-metallb-frr-k8s", "daemonset/talos-metallb-speaker",
             "deployment/talos-metallb-frr-k8s-statuscleaner", "deployment/talos-metallb-controller"],
         "f5" => ["deployment/talos-f5-f5-bigip-ctlr"],
         "arc" => ["deployment/talos-arc-gha-rs-controller"],
+        "arc-runners" => [RunnerSetup.Target(cluster)],
         "metrics" => ["deployment/talos-metrics-grafana", "deployment/talos-metrics-kube-state-metrics",
             "deployment/talos-metrics-kube-prometh-operator", "daemonset/talos-metrics-prometheus-node-exporter",
             "prometheus.monitoring.coreos.com/talos-metrics-kube-prometh-prometheus"],
@@ -124,6 +138,7 @@ internal static class IntegrationProbe
                 "gitrepositories" => "GitRepository",
                 "kustomizations" => "Kustomization",
                 "applications" => "Application",
+                "autoscalingrunnersets" => "AutoscalingRunnerSet",
                 var value => value
             };
             var resource = items.SingleOrDefault(i => Text(i, "metadata", "name") == name &&
@@ -138,8 +153,25 @@ internal static class IntegrationProbe
         if (app == "listener") return Gateway(now, plan, ordered[0], ordered[1], reviewed);
         if (app == "flux-sync") return Flux(now, ordered[0], ordered[1]);
         if (app == "argo-sync") return Argo(now, ordered[0]);
+        if (app == "arc-runners")
+        {
+            var scaleSet = ordered[0];
+            if (Current(scaleSet) && Text(scaleSet, "status", "phase") == "Running")
+                return new(now, "Healthy", $"ARC reports Running. Use {RunnerSetup.Name(plan.Name)} in runs-on and verify a trusted workflow.");
+            return new(now, "Degraded", "Scale set pending or outdated. Check the ARC listener, GitHub access and controller version.");
+        }
+        if (app == "kube-bench")
+        {
+            var conditions = Field(ordered[0], "status", "conditions");
+            if (conditions.ValueKind == JsonValueKind.Array && conditions.EnumerateArray().Any(c =>
+                Text(c, "type") == "Complete" && Text(c, "status") == "True"))
+                return new(now, "Healthy", "One assessment Job completed. Review its logs for findings. Compliance is unverified.");
+            return new(now, "Degraded", "Assessment incomplete. Check Job events and pod logs.");
+        }
         var unready = ordered.FindIndex(r => !Ready(r));
         if (unready >= 0) return new(now, "Degraded", $"Check readiness and rollout of {targets[unready]}.");
+        if (app == "velero") return new(now, "Healthy", "Controller ready. Check backup locations, recent backups and restore tests separately.");
+        if (app == "falcon") return new(now, "Healthy", "Operator ready and five definitions established. Sensor coverage is unverified.");
         return new(now, "Healthy", $"{ordered.Count} of {targets.Length} monitored resources ready.");
     }
 
@@ -221,6 +253,12 @@ internal static class IntegrationProbe
     private static bool Ready(JsonElement item)
     {
         var kind = Text(item, "kind");
+        if (kind == "CustomResourceDefinition")
+        {
+            var conditions = Field(item, "status", "conditions");
+            return conditions.ValueKind == JsonValueKind.Array && conditions.EnumerateArray().Any(c =>
+                Text(c, "type") == "Established" && Text(c, "status") == "True");
+        }
         if (kind == "Prometheus") return Condition(item, "Available") == "ready";
         if (!Current(item)) return false;
         bool daemon = kind == "DaemonSet";

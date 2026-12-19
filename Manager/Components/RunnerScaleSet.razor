@@ -1,0 +1,106 @@
+@inject ConsoleService Service
+
+<div class="stack">
+    <p class="warning">@AddOn.Get("arc-runners").Impact Avoid untrusted pull requests. A separate namespace alone cannot isolate hostile code from the network.</p>
+    @if (review == null)
+    {
+        <label>GitHub organization or repository URL
+            <input id="runner-url" type="url" @bind="url" maxlength="512" placeholder="https://github.example.org/team/project" />
+        </label>
+        <p>Use the HTTPS page URL on GitHub or GitHub Enterprise Server (GHES). The controller must trust the server certificate. Verify your GHES version supports this chart.</p>
+        <label>Runner credentials
+            <select id="runner-credentials" @bind="mode" @bind:after="ClearToken">
+                <option value="existing">Existing Kubernetes Secret</option>
+                <option value="create">Personal access token · create namespace and Secret</option>
+            </select>
+        </label>
+        @if (mode == "existing")
+        {
+            <label>Secret name in arc-runners<input id="runner-secret" @bind="secret" maxlength="63" /></label>
+            <p>Prepare an isolated namespace with no workloads. Supply <code>github_token</code> or a GitHub App with <code>github_app_id</code>, <code>github_app_installation_id</code> and <code>github_app_private_key</code>.</p>
+        }
+        else
+        {
+            <label>Personal access token<input id="runner-token" type="password" @bind="token" maxlength="1024" autocomplete="new-password" /></label>
+            <p>For a fine-grained token, grant repository Administration read and write for one repository, or organization Administration read and Self-hosted runners read and write for an organization.</p>
+            <p>Use a dedicated, expiring token. TCM protects it while queued and creates the Secret <code>github-config</code> in a new namespace. Restrict Secret access and plan rotation.</p>
+        }
+        <a href="https://docs.github.com/en/actions/tutorials/use-actions-runner-controller/authenticate-to-the-api" target="_blank" rel="noopener noreferrer">Review GitHub permissions and authentication options</a>
+        <div class="pair">
+            <label>Minimum idle runners<input id="runner-min" type="number" min="0" max="20" @bind="min" /></label>
+            <label>Maximum total runners<input id="runner-max" type="number" min="1" max="20" @bind="max" /></label>
+        </div>
+        <p>Zero idle runners saves capacity between jobs. Each runner requests 0.5 CPU and 1 GiB of memory, with limits of 2 CPU and 4 GiB. Scaling creates pods on available nodes.</p>
+        <div class="actions">
+            <button type="button" @onclick="Cancelled">Cancel</button>
+            <button type="button" @onclick="Review">Review runner scale set</button>
+        </div>
+    }
+    else
+    {
+        <div class="well stack">
+            <strong>Register @RunnerSetup.Name(Job.Name) with @review.Url</strong>
+            <p>Verify the destination can receive these credentials and that no other cluster uses this scale set name in the same GitHub runner group.</p>
+            <p>Namespace <strong>arc-runners</strong> · @(review.Token == "" ? "Use" : "Create") Secret <strong>@review.Secret</strong> · @review.Min idle · @review.Max maximum.</p>
+            <p>Non-root runner 2.339.1 with no Docker daemon or Kubernetes token. Container actions, service containers and jobs requiring elevated privileges need a different setup.</p>
+            <CommandBlock Label="Workflow YAML after registration" Command="@($"runs-on: {RunnerSetup.Name(Job.Name)}")" />
+            <div>
+                <ConfirmationLabel For="runner-confirm" Value="@Job.Name" Purpose="authorize runner registration" />
+                <input id="runner-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" disabled="@busy" />
+            </div>
+            <div class="actions">
+                <button type="button" @onclick="Back" disabled="@busy">Back</button>
+                <button type="button" class="primary" disabled="@(busy || confirmation != Job.Name)" @onclick="Install">Register runners</button>
+            </div>
+        </div>
+    }
+    @if (message != null) { <p role="alert" class="warning">@message</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = default!;
+    [Parameter] public EventCallback Queued { get; set; }
+    [Parameter] public EventCallback Cancelled { get; set; }
+    private string mode = "existing", url = "", token = "", secret = RunnerSetup.Credential, confirmation = "";
+    private int min, max = 2;
+    private RunnerOptions? review;
+    private string? message;
+    private bool busy;
+
+    private void ClearToken() => token = "";
+
+    private void Back()
+    {
+        review = null;
+        confirmation = "";
+        message = null;
+    }
+
+    private void Review()
+    {
+        try
+        {
+            var candidate = new RunnerOptions(url, mode == "create" ? RunnerSetup.Credential : secret, min, max, token);
+            if (mode == "create" && token == "") throw new SafeError("Enter a personal access token.");
+            RunnerSetup.Validate(candidate);
+            message = null;
+            review = candidate;
+            ClearToken();
+        }
+        catch (SafeError e) { message = e.Message; }
+    }
+
+    private async Task Install()
+    {
+        if (busy || review == null) return;
+        busy = true;
+        try
+        {
+            await Service.Install(Job.Id, "arc-runners", new(Runners: review), confirmation);
+            await Queued.InvokeAsync();
+        }
+        catch (SafeError e) { Back(); message = e.Message; }
+        catch (Exception) { Back(); message = "Submission uncertain. Inspect integration history before retrying."; }
+        finally { busy = false; }
+    }
+}

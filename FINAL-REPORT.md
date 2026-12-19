@@ -1,6 +1,26 @@
 # Talos Cluster Manager · 19 December 2026
 
-## Unreleased · Independent vCenter setup and cleanup
+## Preview 18 · GitOps, security and GitHub runners
+
+- [Integration delivery](GITOPS-ADOPTION.md) supports direct installation, downloadable YAML, reviewed draft pull requests to GitHub or GHES, and point-in-time verification of Flux or Argo CD ownership. Use **Sync infrastructure across namespaces** on new infrastructure bootstraps. No existing sync was modified.
+- [Security review](SECURITY-REVIEW.md) adds read-only posture checks. [Security integrations](SECURITY-INTEGRATIONS.md) documents eleven optional installations, including Falcon, Kyverno, Trivy Operator and Sigstore Policy Controller. Policies, credentials, storage providers and protection coverage still require operator configuration.
+- [Runner scale sets](RUNNERS.md) support personal repositories and organizations. The defaults are zero idle and two maximum, without nested Docker. Use trusted workloads and isolate the runner network. [Cilium with Hubble Relay](CILIUM.md) is an explicit lab option. Kubernetes 1.37 is outside the published Cilium 1.20.6 test matrix. Existing clusters get a migration risk check and a parallel migration guide. There is no automatic in-place network replacement.
+- The Release build and Linux publish passed. All 66 application checks, the privacy scan, 20 upstream integration candidate checks, 11 pinned security package checks and seven security Helm index digest comparisons passed. Both controller directories rendered with kubectl kustomize. Browser checks covered desktop and mobile security review, the namespace setting, manifest download fidelity, failed verification, direct runner confirmation and credential redaction.
+- Kubernetes, GitHub and GHES mutations used test adapters. No real pull request, controller reconciliation, runner registration, workflow execution, network migration, live vCenter deployment or production security enforcement was tested. Export reconstructs catalog settings and reviewed inputs. Reconcile prerequisites in order, including the MetalLB pool after its controller. Argo CD handoff from an existing Helm release requires manual review.
+
+### Network verification · 19 December 2026
+
+The unused hostname `charts.kyverno.io` failed with a proxy CONNECT 502. Remove that policy entry if it was added for this work. The working Kyverno chart index is `https://kyverno.github.io/kyverno/index.yaml`. Direct Kyverno and cert-manager installs use pinned GitHub release manifests. Their chart indexes are optional. All seven [security chart indexes](SECURITY-INTEGRATIONS.md), including SPIRE, returned HTTP 200. The Cilium index and checked documentation endpoints also returned 200.
+
+GitHub asset hosts can return 404 at the root. The official release downloads through `release-assets.githubusercontent.com` succeeded. The anonymous registry challenge at `ghcr.io/v2/` returned the expected 401. Do not infer a failed download from either root response.
+
+## Preview 18 · CrowdStrike Falcon Operator
+
+[Deployment details → Integrations → CrowdStrike Falcon Operator](INTEGRATIONS.md#crowdstrike-falcon-operator) offers optional installation of v1.16.1, release tracking, conflict checks, and ongoing deployment and CRD health checks. No Falcon credentials are collected. Sensor deployment and coverage verification remain with the security team.
+
+The Release build, application checks, privacy scan and official manifest download with SHA-256 and resource validation passed. Isolated tests covered conflicting objects, denied access, readiness failures and redaction. Chromium verified desktop and mobile review layouts, the confirmation gate, cancellation and mobile follow-up commands using synthetic data. No live cluster, CrowdStrike tenant or Talos sensor compatibility test was performed.
+
+## Preview 17 · Independent vCenter setup and cleanup
 
 **vCenter settings → Prepare vCenter, export scripts or verify access** adds read-only setup export and limited-account verification. The review tabs offer copyable and downloadable Bash/govc and PowerCLI programs. These reproduce the reviewed inventory work independently. TCM still uses its own implementation when applying through the wizard. [Operator steps and prerequisites](ACCESS-AND-CONFIGURATION.md#run-setup-independently) cover dry runs, credential prompts, confirmations, verification and cleanup.
 
@@ -9,7 +29,7 @@
 - Release build, privacy scan, 58 application checks and 14 loopback simulator checks passed. Chromium tested read-only export, clipboard, exact download contents, keyboard navigation, mobile and desktop layouts, service verification, guided setup and cleanup with and without prior ownership records.
 - Both script variants ran against isolated TLS vSphere simulators, including repeat setup and cleanup. The PowerCLI test used PowerShell 7.7.1, VMware.VimAutomation.Core 13.5.2, fixture role definitions, synthetic prompts and simulated directory responses. Real SSO directory behavior and production permissions remain lab checks. No live infrastructure changes or cluster deployment were performed.
 
-## Unreleased · Software sources and cache transfers
+## Preview 16 · Software sources and cache transfers
 
 [Administration → Software sources](OPERATIONS.md#software-sources-and-cache) adds mirror settings, reachability checks, manual uploads, digest verification and optional S3 caching. Migration previews include per-object sizes, local and approved remote totals, additional space and projected usage. The local limit defaults to 4 GiB with a 1 GiB disk reserve. Moves verify S3 contents before local removal. Restores keep S3 objects. After interruption, preview again to continue.
 

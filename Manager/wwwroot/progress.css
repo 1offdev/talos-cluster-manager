@@ -202,3 +202,20 @@ talos-screens:not([running]) [data-running],
 .rollout ol { list-style: none; margin: 0; padding: 0; }
 .rollout li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; border-top: 1px solid var(--divider); padding: .45rem .5rem; }
 .rollout li[aria-current] { background: var(--selected); color: var(--link); font-weight: 600; }
+
+.review-filter { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.review-findings > div {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    border-block-start: 1px solid var(--divider);
+    padding-block: .875rem;
+    gap: .375rem .875rem;
+    overflow-wrap: anywhere;
+}
+.review-findings dd:last-child { grid-column: 1 / -1; }
+.review-findings dd:first-of-type { font-weight: 550; }
+.review-findings dd p { color: var(--muted); }
+@container deployment (min-width: 48rem) {
+    .review-findings > div { grid-template-columns: 12rem 7.5rem minmax(0,1fr); }
+    .review-findings dd:last-child { grid-column: 3; }
+}

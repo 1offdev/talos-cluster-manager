@@ -8,6 +8,7 @@ public sealed partial class TalosEngine(ITools tools, IHttpClientFactory clients
     public const string Kubernetes = "1.37.1";
 
     internal ArtifactStore? Artifacts { get; init; }
+    internal CiliumBootstrap Cilium(string dir) => new(tools, dir, Artifacts);
     public Task<string> Image(CancellationToken ct, string version = TalosEngine.Version) => Artifacts?.Fetch("ova-" + version, ct) ?? ImageFactory.Acquire(clients, ct, version: version);
 
     public async Task<string> Secrets(string dir, CancellationToken ct, string version = TalosEngine.Version)
@@ -30,6 +31,12 @@ public sealed partial class TalosEngine(ITools tools, IHttpClientFactory clients
             features:
               tx-checksum-ip-generic: false
             """;
+        // Talos 1.14 generates CNI manifests on control planes only. Retain kube-proxy.
+        const string removeFlannel = """
+            apiVersion: v1alpha1
+            kind: KubeFlannelCNIConfig
+            $patch: delete
+            """;
         var vip = JsonSerializer.Serialize(new
         {
             apiVersion = "v1alpha1",
@@ -42,7 +49,8 @@ public sealed partial class TalosEngine(ITools tools, IHttpClientFactory clients
             "--with-secrets", "secrets.yaml", "--talos-version", plan.TalosVersion,
             "--install-image", $"factory.talos.dev/vmware-installer/{ImageFactory.Schematic}:{plan.TalosVersion}",
             "--kubernetes-version", plan.KubernetesVersion, "--with-docs=false", "--with-examples=false",
-            "--config-patch", flannel, "--config-patch-control-plane", vip,
+            plan.CiliumVersion == null ? "--config-patch" : "--config-patch-control-plane",
+            plan.CiliumVersion == null ? flannel : removeFlannel, "--config-patch-control-plane", vip,
             "--force"
         ], "Talos configuration generation failed. Check the pinned CLI version, VIP and cluster name.", ct);
 

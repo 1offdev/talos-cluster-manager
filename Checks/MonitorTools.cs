@@ -28,6 +28,12 @@ sealed class MonitorTools : ITools, IDashboardStream
     public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
         string? cwd = null, int seconds = 120, string? input = null)
     {
+        if (tool == "kubectl" && args is [.., "get", var path] && path.StartsWith("--raw=/") &&
+            path.Contains("limit=250") && File.ReadAllText(Path.Combine(cwd!, "kubeconfig")) == "test")
+            return Task.FromResult(new Result(0, SecurityPostureChecks.Fixture(path[6..]), ""));
+        if (tool == "kubectl" && args is ["get", .., "--request-timeout=6s", "-o", "json"] &&
+            args[1].EndsWith("/machine-test-bootstrap") && File.ReadAllText(Path.Combine(cwd!, "kubeconfig")) == "test")
+            return Task.FromResult(new Result(1, "", "synthetic-private-value"));
         if (tool != "kubectl" || args[^2] != "get" || !args.Contains("--server") ||
             args[^1] is not ("--raw=/readyz" or "--raw=/api/v1/nodes" or "--raw=/apis/metrics.k8s.io/v1beta1/nodes") ||
             File.ReadAllText(Path.Combine(cwd!, "kubeconfig")) != "sensitive-value")

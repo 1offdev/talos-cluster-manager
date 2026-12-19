@@ -49,7 +49,8 @@ internal static class Audit
             CREATE TRIGGER IF NOT EXISTS AuditVipRemoved AFTER DELETE ON Vips BEGIN
                 INSERT INTO AuditEvents(Stamp,Actor,Category,Action) VALUES(unixepoch(),'admin','Inventory','Released VIP ' || OLD.Address);
             END;
-            CREATE TRIGGER IF NOT EXISTS AuditIntegrationStart AFTER INSERT ON Integrations BEGIN
+            DROP TRIGGER IF EXISTS AuditIntegrationStart;
+            CREATE TRIGGER AuditIntegrationStart AFTER INSERT ON Integrations WHEN NEW.Status='Queued' BEGIN
                 INSERT INTO AuditEvents(Stamp,Actor,Category,Action,JobId)
                 VALUES(unixepoch(),'admin','Integration','Queued ' || NEW.App || ' ' || NEW.Version,NEW.JobId);
             END;

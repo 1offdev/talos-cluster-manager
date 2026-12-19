@@ -35,18 +35,20 @@ internal sealed partial class IntegrationInstaller(ITools tools, string dir, Add
 
     private async Task<string> Download(HttpClient client)
     {
-        var path = Path.Combine(dir, app.Id + (app.Url.EndsWith(".yaml", StringComparison.Ordinal) ? ".yaml" : ".tgz"));
+        var source = app.Id == "arc-runners" ? AddOn.Get("arc") : app;
+        var path = Path.Combine(dir, source.Id + (source.Url.EndsWith(".yaml", StringComparison.Ordinal) ? ".yaml" : ".tgz"));
         if (artifacts == null)
-            await File.WriteAllBytesAsync(path, await IntegrationAssets.Fetch(client, app, ct), ct);
+            await File.WriteAllBytesAsync(path, await IntegrationAssets.Fetch(client, source, ct), ct);
         else
         {
-            try { await artifacts.Fetch("integration-" + app.Id, ct, path); }
+            try { await artifacts.Fetch("integration-" + source.Id, ct, path); }
             catch (SafeError e) when (e is not ReleaseDownloadError) { throw new ReleaseDownloadError(e.Message); }
         }
-        if (app.Id != "arc") return path;
+        if (source.Id != "arc") return path;
         await using var archive = new GZipStream(File.OpenRead(path), CompressionMode.Decompress);
         await TarFile.ExtractToDirectoryAsync(archive, dir, false, ct);
-        return Path.Combine(dir, $"actions-runner-controller-gha-runner-scale-set-{app.Version}", "charts", "gha-runner-scale-set-controller");
+        var chart = app.Id == "arc-runners" ? RunnerSetup.Chart : "gha-runner-scale-set-controller";
+        return Path.Combine(dir, $"actions-runner-controller-gha-runner-scale-set-{source.Version}", "charts", chart);
     }
 
     internal async Task Install(Job job, IntegrationOptions options, HttpClient client)
@@ -59,6 +61,11 @@ internal sealed partial class IntegrationInstaller(ITools tools, string dir, Add
         if (info.RootElement.GetProperty("major").GetString() != expected[0] ||
             info.RootElement.GetProperty("minor").GetString() != expected[1])
             throw new SafeError("Refresh the deployment. Its recorded Kubernetes minor version differs from the server.");
+        if (app.Id == "arc-runners")
+        {
+            await InstallRunners(job, options.Runners, () => Download(client));
+            return;
+        }
         if (app.Id is "storage" or "listener")
         {
             await ConfigureService(job, options);
@@ -90,10 +97,31 @@ internal sealed partial class IntegrationInstaller(ITools tools, string dir, Add
         }
 
         var path = await Download(client);
+        if (app.Id is "kyverno" or "cert-manager" or "kube-bench")
+        {
+            await InstallSecurityManifest(path);
+            return;
+        }
+        if (SecurityApps.IsChart(app.Id)) await CheckSecurityChart();
+        if (app.Id == "falcon")
+        {
+            // Inspect every manifest object, including cluster roles left by a partial installation.
+            var conflicts = await Run("kubectl", ["get", "-f", path, "--ignore-not-found", "-o", "name"],
+                "Cannot inspect Falcon resources. Verify read access to CRDs, cluster roles and bindings.");
+            if (!string.IsNullOrWhiteSpace(conflicts))
+                throw new SafeError("Existing Falcon resources found. Review ownership with the security team before retrying.");
+            await Run("kubectl", ["create", "-f", path],
+                "Falcon creation failed. Inspect partial resources, admission rules and cluster permissions.", timeout: 180);
+            await Run("kubectl", ["wait", "--for=condition=Established", .. Falcon.Definitions, "--timeout=90s"],
+                "Falcon definitions did not become established. Check CRD conditions and naming conflicts.", timeout: 100);
+            await Run("kubectl", ["rollout", "status", Falcon.Controller, "-n", ns, "--timeout=300s"],
+                "Falcon rollout failed. Check pod events, scheduling and image access to quay.io.", timeout: 320);
+            return;
+        }
         if (app.Id is not ("cpi" or "flux" or "gateway"))
         {
             var labels = new Dictionary<string, string>();
-            if (app.Id is "csi" or "metrics" or "metallb") labels.Add("pod-security.kubernetes.io/enforce", "privileged");
+            if (SecurityApps.Privileged(app.Id) || app.Id is "csi" or "metrics" or "metallb") labels.Add("pod-security.kubernetes.io/enforce", "privileged");
             await Create(new { apiVersion = "v1", kind = "Namespace", metadata = new { name = ns, labels } }, "namespace");
         }
         if (app.Id is "csi" or "flux" or "gateway")
@@ -129,7 +157,7 @@ internal sealed partial class IntegrationInstaller(ITools tools, string dir, Add
             return;
         }
 
-        object values = new { };
+        object values = SecurityApps.IsChart(app.Id) ? SecurityApps.Values(app.Id, job.Name) : new { };
         if (app.Id == "cpi")
         {
             await Secret("vsphere-cloud-secret", new Dictionary<string, string>

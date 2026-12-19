@@ -151,6 +151,7 @@ public static class ManagerHost
         builder.Services.AddSingleton<ObservationMonitor>();
         if (tools.Ready) builder.Services.AddHostedService<MonitoringWorker>();
         if (tools.Ready) builder.Services.AddHostedService<IntegrationWorker>();
+        if (tools.Ready) builder.Services.AddHostedService<PublicationWorker>();
         builder.Services.AddSingleton<Dispatcher>();
         builder.Services.AddSingleton<MachineConfig>();
         if (tools.Ready) builder.Services.AddHostedService<MachineWorker>();

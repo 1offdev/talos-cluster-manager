@@ -254,6 +254,18 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             foreach (var file in files.Append("secrets.yaml"))
                 File.Delete(Path.Combine(dir, file));
             await File.WriteAllTextAsync(Path.Combine(dir, "talosconfig"), saved["talosconfig"], ct);
+            CiliumBootstrap? cilium = null;
+            if (plan.CiliumVersion != null)
+            {
+                Release.Validate(plan);
+                cilium = (talos as TalosEngine)?.Cilium(dir) ?? throw new SafeError("Cilium bootstrap is unavailable.");
+                if (plan.CiliumInstall == null)
+                {
+                    enter("Cilium chart verification");
+                    await Checkpoint("Verifying Cilium chart and Hubble settings");
+                    await cilium.Prepare(plan, ct);
+                }
+            }
             using var imageLease = (talos as TalosEngine)?.Artifacts?.UseImages();
             string? ova = null;
             if (nodes.Any(n => n.Id == null))
@@ -316,6 +328,19 @@ public sealed partial class Dispatcher(Scratch scratch, IDbContextFactory<Store>
             else if (!await talos.Bootstrapped(dir, first, ct))
                 throw new SafeError("Cannot confirm etcd membership. Verify quorum and the first node before retrying.");
             job.BootstrapConfirmed = true;
+            if (cilium != null)
+            {
+                enter("Cilium network bootstrap");
+                await Checkpoint("Waiting for the Kubernetes API before installing networking");
+                await cilium.WaitForApi(first, ct);
+                job.Kubeconfig = vault.Seal("kubeconfig-" + job.Id, await File.ReadAllTextAsync(Path.Combine(dir, "kubeconfig"), ct));
+                await Checkpoint("Checking Cilium installation state");
+                await cilium.Install(plan, async intent =>
+                {
+                    job.Plan = job.Plan with { CiliumInstall = intent };
+                    await Checkpoint("Installing Cilium and Hubble Relay");
+                }, ct);
+            }
             enter("Cluster readiness checks");
             await Checkpoint("Checking Talos, etcd, Kubernetes API and all expected nodes");
             await talos.Ready(dir, plan, nodes, ct);

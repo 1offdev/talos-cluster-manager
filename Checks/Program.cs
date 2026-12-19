@@ -43,7 +43,15 @@ try
     if (args is ["--check-sources"]) { await SourceChecks.Run(root); return; }
     await Toolchain.Current.Prepare(true, false, default);
     if (!Toolchain.Current.Ready) throw new Exception(Toolchain.Current.Problem);
-    if (args is ["--check-flux-release"]) { await IntegrationCandidateChecks.CheckFlux(root); return; }
+    if (args is ["--check-flux-release"]) { await IntegrationCandidateChecks.CheckRelease(root, "flux"); return; }
+    if (args is ["--check-exports"]) { await GitExportChecks.Render(root); return; }
+    if (args is ["--check-security-releases"])
+    {
+        foreach (var app in AddOn.Catalog.Where(x => SecurityApps.IsSecurity(x.Id)))
+            await IntegrationCandidateChecks.CheckRelease(root, app.Id);
+        return;
+    }
+    if (args is ["--check-falcon-release"]) { await IntegrationCandidateChecks.CheckRelease(root, "falcon"); return; }
     if (args is ["--check-integrations"]) { await IntegrationCandidateChecks.Run(root); return; }
     await ArtifactBucketChecks.Run(root);
     await ImageChecks.Run(root);
@@ -64,6 +72,11 @@ try
     await ObservationChecks.Run(root);
     IntegrationCandidateChecks.Regression();
     await IntegrationChecks.Run(root);
+    await SecurityPostureChecks.Run();
+    await SecurityAppChecks.Run(root);
+    await RunnerChecks.Run(root);
+    await GitOwnershipChecks.Run(root);
+    await GitExportChecks.Run();
     await ProfileChecks.Run(root);
     await AccountChecks.Run(root);
     await MachineChecks.Run(root);

@@ -1,0 +1,85 @@
+@inject ConsoleService Service
+@implements IAsyncDisposable
+
+<section class="ops-group stack" id="security-review">
+    <div class="row">
+        <div>
+            <h2>Cluster security</h2>
+            <p>Read-only checks refresh every minute while open. Review items may include intentional exceptions.</p>
+        </div>
+        <button type="button" disabled="@busy" @onclick="Refresh">Refresh checks</button>
+    </div>
+    @if (busy)
+    {
+        <div class="work-status" role="status"><i class="work-spinner" aria-hidden="true"></i>Checking cluster configuration…</div>
+    }
+    @if (error)
+    {
+        <p role="alert" class="warning">Checks unavailable. Verify your administrator session, cluster status and API access. Retrying in one minute.</p>
+    }
+    @if (sample != null)
+    {
+        <div class="row">
+            <p role="status">@(DateTime.UtcNow - sample.Checked > TimeSpan.FromMinutes(2) ? "Stale" : "Checked") · @sample.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC</p>
+            <label class="review-filter"><input type="checkbox" @bind="attention" /> Needs review (@sample.Findings.Count(f => f.Attention))</label>
+        </div>
+        @if (attention && !sample.Findings.Any(f => f.Attention)) { <p>No checks flagged for review.</p> }
+        <dl class="review-findings">
+            @foreach (var item in sample.Findings.Where(f => !attention || f.Attention))
+            {
+                <div @key="item.Title">
+                    <dt>@item.Title</dt>
+                    <dd class="@(item.Attention ? "warning" : null)">@item.State</dd>
+                    <dd>@item.Detail <p>@item.Advice</p></dd>
+                </div>
+            }
+        </dl>
+    }
+    <div class="row">
+        <h2>Security integrations</h2>
+        <button type="button" @onclick="OpenIntegrations">Manage integrations</button>
+    </div>
+    @if (history == null)
+    {
+        <p>@(busy ? "Reading installation history…" : "Installation history unavailable.")</p>
+    }
+    else if (history.Length == 0)
+    {
+        <p>No security installations recorded here. Check your GitOps repository for tools deployed independently.</p>
+    }
+    else
+    {
+        <dl class="review-findings">
+            @foreach (var item in history)
+            {
+                <div @key="item.App">
+                    <dt>@(AddOn.Catalog.FirstOrDefault(a => a.Id == item.App)?.Label ?? item.App) · @item.Version</dt>
+                    <dd>@item.Status</dd>
+                    @if (item.Health is { } health)
+                    {
+                        <dd>
+                            <strong class="@(health.Stale || health.NeedsAttention ? "warning" : null)">@(health.Stale ? "Stale" : health.State)</strong>
+                            · @health.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC
+                            <p>@health.Detail</p>
+                        </dd>
+                    }
+                    else
+                    {
+                        <dd>@(item.Status == "Installed" ? "Health check pending." : "See Integrations for progress and recovery steps.")</dd>
+                    }
+                </div>
+            }
+        </dl>
+    }
+    <h2>Independent verification</h2>
+    <label>Review with your own tools
+        <select @bind="command">
+            @foreach (var check in Commands.Keys)
+            {
+                <option value="@check">@check</option>
+            }
+        </select>
+    </label>
+    <CommandBlock Label="@command" Command="@Commands[command]"
+        Hint='@(command == "Image signature" ? "Run Cosign with your trusted public key and replace the example image and digest. Use a verified digest in deployment manifests. Configure admission checks separately." : "Run kubectl with this cluster’s kubeconfig. Keep the results private.")' />
+</section>

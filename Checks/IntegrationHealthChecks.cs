@@ -139,6 +139,19 @@ internal static class IntegrationHealthChecks
                 action != null && health.Action?.Contains(action, StringComparison.OrdinalIgnoreCase) != true)
                 throw new Exception($"Unexpected {app} health. Expected {state}, got {health.State}.");
         }
+        var falcon = new List<object>
+        {
+            new { kind = "Deployment", metadata = new { name = "falcon-operator-controller-manager", generation = 1 },
+                spec = new { replicas = 1 }, status = new { observedGeneration = 1, updatedReplicas = 1, readyReplicas = 1 } }
+        };
+        foreach (var name in Falcon.Resources)
+            falcon.Add(new { kind = "CustomResourceDefinition", metadata = new { name = name + ".falcon.crowdstrike.com" },
+                status = new { conditions = new[] { new { type = "Established", status = "True", message = Sensitive } } } });
+        var response = JsonSerializer.Serialize(new { items = falcon });
+        Expect("falcon", response, "Healthy");
+        Expect("falcon", response.Replace("True", "False"), "Degraded");
+        Expect("falcon", response.Replace("falconnodesensors", "other"), "Missing");
+        Expect("falcon", response.Replace("readyReplicas", "unavailableReplicas"), "Degraded");
         Expect("argo-sync", Argo(plan), "Healthy");
         Expect("argo-sync", Argo(plan, sync: "OutOfSync"), "Out of sync", "diff");
         var app = JsonNode.Parse(Argo(plan, sync: "Unknown"))!;

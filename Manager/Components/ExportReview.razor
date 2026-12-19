@@ -1,0 +1,133 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject ConsoleService Service
+@inject IJSRuntime JS
+@inject ArtifactStore Artifacts
+
+<fieldset class="stack" disabled="@busy">
+    <legend>@(Verify ? "Verify reconciliation" : "Prepare infrastructure for GitOps")</legend>
+    @if (review == null)
+    {
+        <div class="pair">
+            <label>Integration
+                <select id="export-app" @bind="app" @bind:after="Reset">
+                    <option value="">Choose an integration</option>
+                    @foreach (var option in AddOn.Catalog.Where(x => GitExport.Supports(x.Id)))
+                    {
+                        <option value="@option.Id">@option.Label · @option.Version @(History.Any(e => e.App == option.Id && e.Status == "Installed") ? "· installed" : "")</option>
+                    }
+                </select>
+            </label>
+            <label>Controller
+                <select id="export-controller" @bind="controller" @bind:after="ClearFeedback">
+                    <option value="flux">Flux CD</option>
+                    <option value="argo">Argo CD</option>
+                </select>
+            </label>
+        </div>
+        @if (Verify)
+        {
+            <p>Check the current bootstrap revision, controller ownership and workload readiness. Successful verification records the result and starts health monitoring. This does not modify Kubernetes.</p>
+            <button type="button" disabled="@(app == "")" @onclick="Check">Verify ownership</button>
+        }
+        else
+        {
+            <p>Generate one file per component from the approved version and settings below. Use the same directory for related components. Existing live customizations and credentials are excluded.</p>
+            <label>Repository directory<input id="export-directory" @bind="directory" maxlength="190" /></label>
+            @if (app != "")
+            {
+                var selected = AddOn.Get(app);
+                @if (app == "metallb")
+                {
+                    <label><input type="checkbox" @bind="poolOnly" /> Export the VIP pool and advertisement separately</label>
+                    <p>Reconcile the controller first. After its resource definitions are ready, export the pool for @(Job.Plan.GatewayVip ?? "a reserved gateway VIP") to a second stage. A fresh cluster needs these stages in order.</p>
+                }
+                else { <p class="warning">@selected.Impact</p> }
+                @if (selected.Dependencies.Length > 0)
+                {
+                    <p>Reconcile @string.Join(" and ", selected.Dependencies.Select(x => AddOn.Get(x).Label)) first.</p>
+                }
+                @if (app == "arc-runners")
+                {
+                    <label>GitHub organization or repository URL<input type="url" @bind="target" placeholder="https://github.com/owner/repository" /></label>
+                    <label>Existing GitHub Secret in arc-runners<input @bind="scope" /></label>
+                    <div class="pair">
+                        <label>Minimum idle runners<input type="number" min="0" max="20" @bind="min" /></label>
+                        <label>Maximum runners<input type="number" min="1" max="20" @bind="max" /></label>
+                    </div>
+                }
+                @if (app == "cpi")
+                {
+                    <label>vCenter host<input @bind="target" /></label>
+                    <label>Datacenter<input @bind="scope" /></label>
+                    <label>SHA-1 certificate thumbprint<input @bind="thumbprint" /></label>
+                }
+                @if (app == "f5")
+                {
+                    <label>BIG-IP HTTPS origin<input @bind="target" /></label>
+                    <label>Dedicated partition<input @bind="scope" /></label>
+                }
+                @if (app == "listener")
+                {
+                    <label>HTTPS hostname<input @bind="target" /></label>
+                    <label>Existing TLS Secret in talos-ingress<input @bind="scope" /></label>
+                }
+                @if (app == "storage") { <label>Storage policy<input @bind="scope" /></label> }
+                @if (app is "cpi" or "csi" or "f5")
+                {
+                    <p>Provision <code>@Secret</code> in @selected.Namespace separately with your secret manager before sync.</p>
+                }
+                @if (History.Any(h => h.App == app))
+                {
+                    @if (!poolOnly && !GitExport.Raw(selected) && controller == "argo")
+                    {
+                        <p class="warning">Argo CD cannot adopt an existing Helm release automatically. Export for independent review or choose Flux. Draft publication is blocked for this combination.</p>
+                    }
+                    <p class="warning">Review the existing resources and compare values before merging. Do not uninstall the existing release. Stop manual Helm changes after adoption.</p>
+                }
+                <button type="button" @onclick="Preview">Review manifest</button>
+            }
+        }
+    }
+    else
+    {
+        <strong>@review.Path</strong>
+        <p>@AddOn.Get(controller).Label · @AddOn.Get(app).Label @AddOn.Get(app).Version · @review.Body.Length.ToString("N0") characters</p>
+        <div class="actions">
+            <button type="button" @onclick="ResetReview">Back</button>
+            <button type="button" @onclick="Download">Download YAML</button>
+            <CopyValue Value="@review.Body" Label="full manifest" />
+        </div>
+        <pre class="scroll git-export" tabindex="0" aria-label="Manifest preview"><code>@PageText</code></pre>
+        @if (Pages > 1)
+        {
+            <div class="actions">
+                <button type="button" disabled="@(page == 0)" @onclick="() => page--">Previous</button>
+                Page @(page + 1) of @Pages
+                <button type="button" disabled="@(page + 1 == Pages)" @onclick="() => page++">Next</button>
+            </div>
+        }
+        <p>Sync <code>@directory</code> with <strong>Sync infrastructure across namespaces</strong> enabled. In a directory with an existing kustomization file, add the filename to its resources list. Verify GitOps ownership after reconciliation.</p>
+        @if (Mode == "pr" || publish)
+        {
+            <h3>Draft pull request</h3>
+            @if (Blocked) { <p class="warning">Use Flux or plan a manual migration of this existing Helm release before using Argo CD.</p> }
+            <p>TCM checks monitored workloads on @Job.Name before creating a branch. Review CRDs, policies and all target clusters separately.</p>
+            <label>GitHub.com or GitHub Enterprise Server clone URL<input id="pr-url" type="url" placeholder="https://github.com/owner/cluster-infra.git" @bind="repository" @bind:after="ClearConfirmation" /></label>
+            <label>Base branch<input @bind="branch" @bind:after="ClearConfirmation" /></label>
+            <p>Use a token limited to this repository with Contents and Pull requests write access. Verify the hostname before entering it. TCM encrypts the token until the attempt ends. Use a separate read-only token for sync.</p>
+            <label>Repository token<input type="password" autocomplete="new-password" @bind="token" /></label>
+            <p class="warning">Creates a branch and a new file only. Branch creation can trigger CI. Merging may grant cluster-wide access or change workloads. Review permissions and secret references first.</p>
+            @if (Previous != null)
+            {
+                <p>Check the previous branch <code>@Previous.Head</code> before creating another.</p>
+            }
+            <ConfirmationLabel For="pr-confirm" Value="@Job.Name" Purpose="create a draft pull request" />
+            <input id="pr-confirm" autocomplete="off" @bind="confirm" @bind:event="oninput" />
+            <button type="button" class="primary" disabled="@(Blocked || confirm != Job.Name || Previous?.State is "Running" or "Queued")" @onclick="Submit">Create draft pull request</button>
+        }
+        else { <button type="button" @onclick="() => publish = true">Deploy through GitOps</button> }
+    }
+    @if (busy) { <div class="work-status" role="status"><i class="work-spinner" aria-hidden="true"></i>Working…</div> }
+    @if (message != null) { <p role="status">@message</p> }
+</fieldset>

@@ -107,7 +107,8 @@ public static class TalosChecks
                 !runner.Contains("workload: runner") || !runner.Contains("env: test") ||
                 !runner.Contains("runner:NoSchedule") || runner.Contains("Layer2VIPConfig") || !runner.Contains("name: flannel.1"))
                 throw new Exception("Group machine config incomplete.");
-            foreach (var invalid in new[] { plan with { Labels = "a=b,a=c" }, plan with { KubernetesVersion = "latest" }, plan with { TalosVersion = "latest" } })
+            await CiliumChecks.Run(engine, plan, dir, secrets, ct);
+            foreach (var invalid in new[] { plan with { Labels = "a=b,a=c" }, plan with { KubernetesVersion = "latest" }, plan with { TalosVersion = "latest" }, plan with { CiliumVersion = "latest" } })
             {
                 try { Release.Validate(invalid); throw new Exception("Invalid release or labels accepted"); }
                 catch (SafeError) { }

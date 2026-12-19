@@ -60,6 +60,10 @@ Keep the dashboard on loopback. The data directory and encryption keys must stay
 
 The quick install uses [`v0.1.0-preview.17`](https://github.com/1offdev/talos-cluster-manager/releases/tag/v0.1.0-preview.17). The [administrator terminal](OPERATIONS.md#browser-terminal) supports tabs, split views and read-only queries. The console groups **Infrastructure** and **Administration** in a sidebar, with a menu on smaller screens. Other additions include the [audit log](AUDIT.md), [local groups and OpenID Connect mappings](ACCESS-AND-CONFIGURATION.md), expiring grants, member passkeys, [fleet health](MONITORING.md), restore inspections and [software update checks](OPERATIONS.md#release-comparison).
 
+### Cluster security and automation
+
+Use [Security](SECURITY-REVIEW.md) to check a managed cluster and review [optional security tools](SECURITY-INTEGRATIONS.md). [Export integrations to Git](GITOPS-ADOPTION.md) for reuse with Flux or Argo CD. [GitHub Actions runner scale sets](RUNNERS.md) support GitHub.com and GitHub Enterprise Server. [Cilium and Hubble Relay](CILIUM.md) are available for new lab clusters.
+
 ## Administrator security
 
 Open **My security** for your own credentials and sessions. Configure the provider under **Administration → Single sign-on**. The current local administrator password confirms changes and remains available for recovery. Both additional sign-in methods are optional.

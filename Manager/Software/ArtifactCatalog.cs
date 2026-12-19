@@ -23,6 +23,7 @@ internal static class ArtifactCatalog
         foreach (var image in Release.Supported)
             yield return new("ova-" + image.Version, "Talos VMware", "VMware OVA", image.Version,
                 ImageFactory.Url(image), image.Digest, image.Size, image);
+        yield return CiliumBootstrap.Chart;
         foreach (var app in AddOn.Catalog.Where(app => app.Url != ""))
             yield return new("integration-" + app.Id, app.Label, "Integration", app.Version, app.Url,
                 app.Sha256, 16L << 20, Integration: app);

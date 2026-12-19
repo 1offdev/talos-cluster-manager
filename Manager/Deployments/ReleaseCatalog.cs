@@ -26,6 +26,17 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
         new("gateway", "envoyproxy/gateway", "v"),
         new("metallb", "metallb/metallb", "metallb-chart-"),
         new("f5", "F5Networks/charts", "f5-bigip-ctlr-"),
+        new("kyverno", "kyverno/kyverno", "v"),
+        new("trivy", "aquasecurity/helm-charts", "trivy-operator-"),
+        new("external-secrets", "external-secrets/external-secrets", "helm-chart-"),
+        new("cert-manager", "cert-manager/cert-manager", "v"),
+        new("falco", "falcosecurity/charts", "falco-"),
+        new("kube-bench", "aquasecurity/kube-bench", "v"),
+        new("kubearmor", "kubearmor/charts", "v"),
+        new("sigstore", "sigstore/helm-charts", "policy-controller-"),
+        new("spire", "spiffe/helm-charts-hardened", "spire-"),
+        new("velero", "vmware-tanzu/helm-charts", "velero-"),
+        new("falcon", "CrowdStrike/falcon-operator", "v"),
         new("arc", "actions/actions-runner-controller", "gha-runner-scale-set-"),
         new("metrics", "prometheus-community/helm-charts", "kube-prometheus-stack-"),
         new("argo", "argoproj/argo-helm", "argo-cd-"),
@@ -52,7 +63,8 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
         Tools.Contains(this) ? Toolchain.Current.Pin(Id).Version : AddOn.Get(Id).Version;
     internal string Page => $"https://github.com/{Project}/" + (Id == "f5" ? "tree/gh-pages/stable" : "releases");
     internal string Path => $"repos/{Project}/" + (Id == "f5" ? "contents/stable?ref=gh-pages" :
-        Tools.Contains(this) ? "releases/latest" : "releases?per_page=100");
+        // Kyverno publishes hundreds of assets per release. Its 100-entry response exceeds both client limits.
+        Id == "kyverno" ? "releases?per_page=20" : Tools.Contains(this) ? "releases/latest" : "releases?per_page=100");
 
     private static (Version Core, int Preview)? Order(string? version)
     {

@@ -38,6 +38,13 @@ This checklist tracks source changes separately from lab validation. A checked i
 - [x] Copyable setup, recovery and diagnostic commands with manual fallback
 - [x] Consistent first-run navigation and appearance across page transitions
 
+## Preview 18
+
+- [x] [GitOps exports and draft pull requests](GITOPS-ADOPTION.md), multi-namespace bootstrap and ownership checks
+- [x] [Security posture review](SECURITY-REVIEW.md) and [opt-in security controllers](SECURITY-INTEGRATIONS.md)
+- [x] [Runner scale set setup](RUNNERS.md) for GitHub.com and GHES
+- [x] [Cilium and Hubble Relay](CILIUM.md) for new lab clusters and read-only network migration review
+
 ## Lab validation
 
 Use a disposable cluster with approved addresses, tested backups and permission to make changes. Start with [the lab checklist](LAB-CHECKS.md).
@@ -46,6 +53,9 @@ Use a disposable cluster with approved addresses, tested backups and permission 
 - [ ] Creation through teardown, manager restart during provisioning and recovery from a stale database
 - [ ] Talos and Kubernetes rolling maintenance, rollback, scaling and worker replacement
 - [ ] S3 retention and recovery drills, offline etcd verification and separate cluster recovery exercise
+- [ ] Isolated GitOps adoption, fresh-cluster reconciliation and independently tested secret delivery
+- [ ] Security webhook, kernel sensor, backup restore and Cilium networking checks
+- [ ] Private GitHub repository runner registration, network isolation and scale-to-zero
 - [ ] GitOps continuity while the manager is stopped, webhook delivery, storage and gateway behavior
 - [ ] Linux Compose deployment behind HTTPS, update and rollback with persistent data
 

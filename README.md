@@ -58,7 +58,7 @@ Keep the dashboard on loopback. The data directory and encryption keys must stay
 - **GitOps** lets administrators review Flux and Argo CD across clusters, preview sync resources and copy CLI checks.
 - **Deployment details** offers [maintenance and worker changes](MAINTENANCE.md), [background monitoring and alerts](MONITORING.md) and [optional integrations and GitOps bootstrap](INTEGRATIONS.md). Flux and Argo CD reconcile directly from Git even when the manager is offline.
 
-The quick install uses [`v0.1.0-preview.19`](https://github.com/1offdev/talos-cluster-manager/releases/tag/v0.1.0-preview.19). The [administrator terminal](OPERATIONS.md#browser-terminal) supports tabs, split views and read-only queries. The console groups **Infrastructure** and **Administration** in a sidebar, with a menu on smaller screens. Other additions include the [audit log](AUDIT.md), [local groups and OpenID Connect mappings](ACCESS-AND-CONFIGURATION.md), expiring grants, member passkeys, [fleet health](MONITORING.md), restore inspections and [software update checks](OPERATIONS.md#release-comparison).
+The quick install uses [`v0.1.0-preview.20`](https://github.com/1offdev/talos-cluster-manager/releases/tag/v0.1.0-preview.20). The [administrator terminal](OPERATIONS.md#browser-terminal) supports tabs, split views and read-only queries. The console groups **Infrastructure** and **Administration** in a sidebar, with a menu on smaller screens. Other additions include the [audit log](AUDIT.md), [local groups and OpenID Connect mappings](ACCESS-AND-CONFIGURATION.md), expiring grants, member passkeys, [fleet health](MONITORING.md), restore inspections and [software update checks](OPERATIONS.md#release-comparison).
 
 ### Offline guidance
 

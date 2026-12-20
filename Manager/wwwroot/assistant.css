@@ -77,7 +77,7 @@
 }
 @media (max-width: 32rem) {
     .masthead:has(.ask-toggle) .brand span { display: none; }
-    #ask-panel { width: 100vw; border-inline: 0; }
+    #ask-panel { width: 100%; border-inline: 0; }
     .ask-compose input { font-size: 1rem; }
 }
 @media (max-width: 23rem) {
@@ -107,3 +107,68 @@
     text-decoration: none;
 }
 .ask-turn .ask-open:hover { background: var(--selected); }
+
+.ask-tools, .ask-selection {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+.ask-tools { padding: .625rem 1rem; border-bottom: 1px solid var(--line); }
+.ask-tools button { flex: 1; min-width: 0; min-height: 2.25rem; padding-inline: .25rem; font-size: .8125rem; }
+.ask-tools svg { flex: none; }
+.ask-selection {
+    justify-content: space-between;
+    margin-bottom: .625rem;
+    padding-left: .625rem;
+    background: var(--selected);
+    border-radius: .25rem;
+    font-size: .8125rem;
+}
+.ask-selection button { background: transparent; border-color: transparent; font-size: 1.125rem; }
+.ask-shield:popover-open {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: crosshair;
+    touch-action: pinch-zoom;
+}
+.ask-outline {
+    position: fixed;
+    pointer-events: none;
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+    border-radius: .25rem;
+}
+.ask-instructions {
+    position: fixed;
+    inset: auto 0 1rem;
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 1rem);
+    padding: .5rem .625rem .5rem 1rem;
+    border-radius: .375rem;
+    border: 1px solid var(--link);
+    color: var(--text);
+    background: var(--canvas);
+    display: flex;
+    gap: .875rem;
+    align-items: center;
+    font-size: .875rem;
+    pointer-events: none;
+}
+.ask-instructions.above { inset-block: 1rem auto; }
+.ask-instructions small { color: var(--muted); }
+.ask-instructions button { pointer-events: auto; }
+@media (max-width: 89.99rem) {
+    body:has(.ask-shield) #ask-panel { visibility: hidden; }
+}
+@media (max-width: 40rem) {
+    .ask-instructions small { display: none; }
+}

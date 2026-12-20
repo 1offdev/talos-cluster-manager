@@ -8,7 +8,7 @@
             <Icon Name="queue-list" />Deployment details
         </button>
     }
-    <button type="button" aria-current="@(view == View.Connection ? "page" : null)" @onclick="EditEndpoint">
+    <button type="button" aria-current="@(view == View.Connection ? "page" : null)" data-ask-topic="vcenter" data-ask-label="vCenter settings" @onclick="EditEndpoint">
         <Icon Name="computer-desktop" />vCenter settings
     </button>
 </ConsoleNav>
@@ -38,7 +38,7 @@
             @if (!adding && saved != null && endpoints.Length > 1)
             {
                 <label for="saved-vcenter">Saved connection</label>
-                <select id="saved-vcenter" value="@saved.Url" @onchange="ChooseEndpoint">
+                <select data-ask-label="Saved vCenter" data-ask-help="Choose the endpoint to manage. Existing clusters retain their original binding." id="saved-vcenter" value="@saved.Url" @onchange="ChooseEndpoint">
                     @foreach (var endpoint in endpoints) { <option value="@endpoint">@endpoint</option> }
                 </select>
             }
@@ -80,7 +80,7 @@
                 {
                     <label class="switcher">
                         <span class="sr-only">Select deployment</span>
-                        <select name="deployment" value="@selected" @onchange="ChangeDeployment">
+                        <select data-ask-value="choice" data-ask-label="Deployment" data-ask-help="Switches the active deployment and its details." name="deployment" value="@selected" @onchange="ChangeDeployment">
                             @foreach (var item in jobs)
                             {
                                 <option value="@item.Id">@item.Name · @item.Status</option>
@@ -91,7 +91,7 @@
                 @if (endpoints.Length > 1 && view is View.Clusters or View.Machines or View.Review)
                 {
                     <label>vCenter for new clusters and recovery
-                        <select name="vcenter" value="@saved.Url" @onchange="ChooseEndpoint">
+                        <select data-ask-label="vCenter for new clusters" data-ask-help="Existing deployments keep their original vCenter connection." name="vcenter" value="@saved.Url" @onchange="ChooseEndpoint">
                             @foreach (var endpoint in endpoints) { <option value="@endpoint">@endpoint</option> }
                         </select>
                     </label>
@@ -102,12 +102,12 @@
             <div class="actions">
                 @if (view == View.Clusters)
                 {
-                    <button type="button" @onclick="EditEndpoint"><Icon Name="pencil-square" />Edit vCenter</button>
+                    <button type="button" data-ask-topic="vcenter" data-ask-label="vCenter settings" @onclick="EditEndpoint"><Icon Name="pencil-square" />Edit vCenter</button>
                     <button type="button" @onclick="() => { adding = true; view = View.Connection; }"><Icon Name="plus" />Add vCenter</button>
                 }
                 @if (view is View.Clusters or View.Machines or View.Status or View.Vips)
                 {
-                    <button type="button" class="@(view is View.Clusters or View.Machines ? "primary" : null)" @onclick="() => view = View.Create"><Icon Name="plus" /> New cluster</button>
+                    <button type="button" class="@(view is View.Clusters or View.Machines ? "primary" : null)" data-ask-topic="create" data-ask-label="New cluster" @onclick="() => view = View.Create"><Icon Name="plus" /> New cluster</button>
                 }
             </div>
         </div>

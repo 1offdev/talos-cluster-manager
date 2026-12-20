@@ -1,5 +1,16 @@
 # Talos Cluster Manager · 20 December 2026
 
+## Ask TCM · Screen selection
+
+- **Explain item** answers immediately and preserves the draft. **Select & ask** attaches the item to questions until removed. The browser rechecks the selection on each submission. Clicking a target does not run its action.
+- The picker reads numeric, date and checkbox state and reviewed text settings, option captions and read-only metrics. Calculations can include the displayed cluster plan, named groups and log rotation limits. Selected Network cells show the VM’s last recorded IPv4 and MAC addresses. Supported VIP fields, fleet totals and capacity values use the displayed configuration. Ambiguous sizing questions prompt for a specific field. The picker skips arbitrary text and secrets and uses no inference, external service or live infrastructure query. Answers can contain safe settings and share the existing session history.
+- Release build and publish, 71 isolated test groups, focused assistant, license and privacy checks passed. Chromium tests covered keyboard selection and cancellation, disabled navigation, sign-out and submit interception, password getter isolation, mobile width, light and dark themes, preserved drafts and recalculation after changing worker RAM. Chromium also verified separate IP and MAC answers on two fixture VMs and a 12 GiB projection from the worker summary. Browser tests used isolated fixtures. No live vCenter changes or deployment tests.
+
+## Machine navigation
+
+- Machine names now open diagnostics in place of the inventory. Previously they appended details after the table, which could leave the result off-screen. Back to machines preserves the filters and returns focus to the originating button when available.
+- Tested with a filtered list at desktop and phone widths in Chromium, including opening the last row, loading its report and returning. Verified Ask TCM can select a machine name without opening the report.
+
 ## Preview 20 · Ask TCM conversation and navigation
 
 - Greetings, product identity and the current model setting are handled before topic search. Only predefined destinations can be opened. The guide respects connection prerequisites, account roles and deployment section availability. It does not pass AI text to navigation or command handlers.

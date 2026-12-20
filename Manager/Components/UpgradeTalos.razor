@@ -1,7 +1,7 @@
 @inject ConsoleService Service
 @implements IDisposable
 
-<section class="stack">
+<section data-ask-topic="upgrade" class="stack">
     <div class="row">
         <h2>Talos OS</h2>
     </div>
@@ -16,26 +16,27 @@
                 }
                 else
                 {
-                    <p>@(review == null ? "Recorded" : review.Versions.Count == 1 ? "Running" : $"Running on all {review.Versions.Count} nodes") · @Job.Plan.TalosVersion</p>
+                    <p data-ask-value="display" data-ask-label="Talos OS version"
+                        data-ask-help="Recorded means the saved plan. Running means the version check verified the machines.">@(review == null ? "Recorded" : review.Versions.Count == 1 ? "Running" : $"Running on all {review.Versions.Count} nodes") · @Job.Plan.TalosVersion</p>
                 }
             </div>
             <div>
                 @if (Target != null)
                 {
-                    <strong>Next approved patch · @Target</strong>
+                    <strong data-ask-value="display" data-ask-label="Next approved Talos patch" data-ask-topic="upgrade">Next approved patch · @Target</strong>
                     <p>@(Target == TalosEngine.Version ? "Latest approved Talos release" : $"Then upgrade separately to {TalosEngine.Version}")</p>
                 }
                 else
                 {
-                    <strong>Latest approved · @TalosEngine.Version</strong>
+                    <strong data-ask-value="display" data-ask-label="Approved Talos version" data-ask-topic="upgrade">Latest approved · @TalosEngine.Version</strong>
                     <p>No newer verified patch in this manager release.</p>
                 }
             </div>
             <div>
-                <strong>Kubernetes · @Job.Plan.KubernetesVersion</strong>
+                <strong data-ask-value="display" data-ask-label="Recorded Kubernetes version" data-ask-topic="kubernetes">Kubernetes · @Job.Plan.KubernetesVersion</strong>
                 @if (MaintenanceIntent.NextKubernetes(Job.Plan.KubernetesVersion) is { } patch && Job.Allows(ClusterAction.Upgrade))
                 {
-                    <button class="text-link" type="button" disabled="@busy" @onclick="ReviewKubernetes">Review Kubernetes @patch in Maintenance</button>
+                    <button data-ask-topic="kubernetes" class="text-link" type="button" disabled="@busy" @onclick="ReviewKubernetes">Review Kubernetes @patch in Maintenance</button>
                 }
                 else
                 {
@@ -47,7 +48,8 @@
     @if (Job.Plan.Upgrade is { } state)
     {
         var total = state.Rollback?.Source.Nodes.Length ?? Job.Nodes.Length;
-        <p>@(state.Rollback?.Source.To ?? Job.Plan.TalosVersion) → @state.Target · @state.Verified of @total nodes verified</p>
+        <p data-ask-value="display" data-ask-label="Verified nodes"
+            data-ask-help="These nodes have passed verification in this operation. Check the pending node before resuming.">@(state.Rollback?.Source.To ?? Job.Plan.TalosVersion) → @state.Target · @state.Verified of @total nodes verified</p>
         <progress aria-label="Verified nodes" value="@state.Verified" max="@total"></progress>
         @if (state.Pending != null)
         {
@@ -76,7 +78,7 @@
         {
             <p>Previous installation · @candidate.Source.From. Check versions to review rollback. The manager uses boot IDs to detect whether a VM has restarted since the upgrade.</p>
         }
-        <div><button type="button" disabled="@busy" @onclick="Check">@(checking ? "Checking nodes…" : "Check Talos versions")</button></div>
+        <div><button data-ask-label="Check Talos versions" data-ask-help="Compare running node versions with the saved version and the next patch approved by this manager release." type="button" disabled="@busy" @onclick="Check">@(checking ? "Checking nodes…" : "Check Talos versions")</button></div>
         @if (review != null)
         {
             @if (!RollingBack && Match && Job.Status == "Complete")
@@ -91,7 +93,7 @@
                         <tbody>
                             @foreach (var node in Ordered)
                             {
-                                <tr><td>@node.Name</td><td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td><td>@review.Versions.GetValueOrDefault(node.Name)</td></tr>
+                                <tr><td data-ask-value="display" data-ask-label="Machine">@node.Name</td><td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td><td>@review.Versions.GetValueOrDefault(node.Name)</td></tr>
                             }
                         </tbody>
                     </table>
@@ -117,7 +119,7 @@
                     <p>etcd stores Kubernetes cluster state. Back it up separately from application data on persistent volumes. Verify both backups before continuing.</p>
                 </details>
                 <WindowPicker @ref="window" />
-                <label><input id="upgrade-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
+                <label><input data-ask-label="Upgrade backup confirmation" id="upgrade-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
                 <div>
                     <ConfirmationLabel For="upgrade-name" Value="@Job.Name" Purpose="@($"confirm the rolling upgrade to Talos {Target}")" />
                     <input id="upgrade-name" autocomplete="off" @bind="name" @bind:event="oninput" />
@@ -134,7 +136,7 @@
             {
                 @if (!confirmRollback)
                 {
-                    <div><button type="button" disabled="@busy" @onclick="ToggleRollback">Review rollback</button></div>
+                    <div><button data-ask-topic="rollback" type="button" disabled="@busy" @onclick="ToggleRollback">Review rollback</button></div>
                 }
                 else
                 {
@@ -146,15 +148,15 @@
                         <p class="warning">Recovery allows the most recently upgraded node to be NotReady. All other nodes, etcd and the API must respond normally.</p>
                     }
                     <p class="warning">The manager drains and reboots one VM at a time. Single replicas can go offline. A single control plane interrupts API access. A failed drain may leave a node cordoned.</p>
-                    <label><input id="rollback-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
-                    <label><input id="rollback-risk" type="checkbox" @bind="risk" /> I accept downtime and compatibility risks and confirm no other maintenance is in progress.</label>
+                    <label><input data-ask-label="Rollback backup confirmation" id="rollback-backup" type="checkbox" @bind="backedUp" /> I have current etcd and workload backups.</label>
+                    <label><input data-ask-label="Rollback risk confirmation" id="rollback-risk" type="checkbox" @bind="risk" /> I accept downtime and compatibility risks and confirm no other maintenance is in progress.</label>
                     <div>
                         <ConfirmationLabel For="rollback-name" Value="@Job.Name" Purpose="confirm rollback" />
                         <input id="rollback-name" autocomplete="off" @bind="name" @bind:event="oninput" />
                     </div>
                     <div class="actions">
                         <button type="button" disabled="@busy" @onclick="ToggleRollback">Cancel</button>
-                        <button type="button" class="primary" disabled="@(busy || !risk || !backedUp || name != Job.Name)" @onclick="Rollback">
+                        <button data-ask-topic="rollback" type="button" class="primary" disabled="@(busy || !risk || !backedUp || name != Job.Name)" @onclick="Rollback">
                             @(RollingBack ? "Resume rolling rollback" : "Start rolling rollback")
                         </button>
                     </div>

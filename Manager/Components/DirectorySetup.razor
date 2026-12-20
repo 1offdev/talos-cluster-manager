@@ -4,7 +4,7 @@
 @inject SingleSignOn Sso
 
 <PageTitle>Directory search · Talos Cluster Manager</PageTitle>
-<main id="workspace" tabindex="-1" class="workspace stack">
+<main data-ask-topic="directory" id="workspace" tabindex="-1" class="workspace stack">
     <div class="user-heading">
         <a href="/security" data-enhance-nav="false">Single sign-on</a>
         <h1>Directory search</h1>
@@ -32,7 +32,7 @@
                     <h2>Connection</h2>
                     <div>
                         <label for="directory-kind">Directory</label>
-                        <select id="directory-kind" name="kind">
+                        <select data-ask-label="Directory provider" data-ask-help="Choose the read-only search API for your identity provider. Discovery helps link users and never grants sign-in by itself." data-ask-value="choice" id="directory-kind" name="kind">
                             <option value="scim" selected="@(kind == "scim")">SCIM 2.0</option>
                             <option value="keycloak" selected="@(kind == "keycloak")">Keycloak</option>
                             <option value="entra" selected="@(kind == "entra")">Microsoft Entra ID</option>
@@ -48,7 +48,7 @@
                         </div>
                         <div>
                             <label for="directory-mapping">Attribute matching the signed OIDC subject (sub)</label>
-                            <select id="directory-mapping" name="mapping">
+                            <select data-ask-label="SCIM identity mapping" data-ask-help="Verify that this immutable attribute matches the signed OIDC subject exactly. If neither matches, link manually." data-ask-value="choice" id="directory-mapping" name="mapping">
                                 <option value="">Choose an immutable identifier</option>
                                 <option value="id" selected="@(current?.Mapping == "id")">id</option>
                                 <option value="externalId" selected="@(current?.Mapping == "externalId")">externalId</option>
@@ -74,7 +74,7 @@
                         <input id="directory-secret" type="password" name="secret" maxlength="4096" required autocomplete="new-password" />
                         <p>Use separate credentials from sign-in. Re-enter the credential to replace settings.</p>
                     </div>
-                    <label><input type="checkbox" name="confirmed" required /> I verified the directory belongs to this issuer and the identity mapping is correct.</label>
+                    <label><input data-ask-label="Directory verification" type="checkbox" name="confirmed" required /> I verified the directory belongs to this issuer and the identity mapping is correct.</label>
                     <div>
                         <label for="directory-password">Current administrator password</label>
                         <input type="password" name="admin-password" id="directory-password" required autocomplete="current-password" />
@@ -87,7 +87,7 @@
                         <button class="danger" name="action" value="disable" formnovalidate>Disable discovery</button>
                     }
                     <a href="/users" data-enhance-nav="false">Users</a>
-                    <button class="primary" name="action" value="save">Test and save</button>
+                    <button data-ask-label="Test and save directory" data-ask-help="Tests a username search. Check identity mapping separately before linking users." class="primary" name="action" value="save">Test and save</button>
                 </div>
             </form>
         </div>

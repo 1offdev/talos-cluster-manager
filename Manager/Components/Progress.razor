@@ -2,14 +2,14 @@
 @implements IDisposable
 @inject ConsoleService Service
 
-<div class="ops">
+<div class="ops" data-ask-context="@SelectionContext.For(Job.Plan)">
     <div class="ops-heading row">
         <div role="status">
             <div class="ops-name">
                 <StepTitle>@Job.Plan.Name</StepTitle>
-                <span class="badge" data-status="@Job.Status">@Job.Status</span>
+                <span data-ask-value="display" data-ask-label="Deployment status" class="badge" data-status="@Job.Status">@Job.Status</span>
             </div>
-            <p><strong>Node plan</strong> · @Job.Plan.LayoutSummary()</p>
+            <p data-ask-topic="topology"><strong>Node plan</strong> · @Job.Plan.LayoutSummary()</p>
             @if (Job.Plan.Profile != null) { <p>Environment · @Job.Plan.Profile</p> }
             <p>Updated @Job.Updated.ToString("yyyy-MM-dd HH:mm:ss") UTC</p>
             @if (Job.Plan.Imported) { <p>Imported for monitoring · Teardown disabled</p> }
@@ -19,11 +19,11 @@
             <div class="actions">
                 @if (CanGetKube)
                 {
-                    <a class="button" href="@($"/download/{Job.Id}/kubeconfig")" download><Icon Name="arrow-down-tray" /> kubeconfig</a>
+                    <a data-ask-topic="downloads" class="button" href="@($"/download/{Job.Id}/kubeconfig")" download><Icon Name="arrow-down-tray" /> kubeconfig</a>
                 }
                 @if (CanGetTalos)
                 {
-                    <a class="button" href="@($"/download/{Job.Id}/talosconfig")" download><Icon Name="arrow-down-tray" /> talosconfig</a>
+                    <a data-ask-topic="downloads" class="button" href="@($"/download/{Job.Id}/talosconfig")" download><Icon Name="arrow-down-tray" /> talosconfig</a>
                 }
             </div>
         }
@@ -45,11 +45,11 @@
     <nav class="ops-nav" aria-label="Deployment sections">
         @foreach (var section in Sections())
         {
-            <button @key="section" type="button" aria-pressed="@(current == section ? "true" : "false")"
+            <button data-ask-topic="@SectionTopic(section)" data-ask-label="@section" @key="section" type="button" aria-pressed="@(current == section ? "true" : "false")"
                     @onclick="() => SelectSection(section)">@section</button>
         }
         <label>Deployment section
-            <select @key="Job.Status" @bind:get="current" @bind:set="SelectSection">
+            <select data-ask-topic="@SectionTopic(current)" data-ask-label="Deployment section" data-ask-value="choice" @key="Job.Status" @bind:get="current" @bind:set="SelectSection">
                 @foreach (var section in Sections())
                 {
                     <option @key="section" value="@section">@section</option>
@@ -88,7 +88,7 @@
             {
                 <p>Existing VMs are retained. Resolve any reported issues before retrying. The worker checks the existing deployment first.</p>
             }
-            <div><button class="primary" type="button" disabled="@busy" @onclick="() => Change(true)">Retry deployment</button></div>
+            <div><button class="primary" type="button" disabled="@busy" data-ask-topic="retry" data-ask-label="Retry deployment" @onclick="() => Change(true)">Retry deployment</button></div>
             @if (Administrator && Job.Importing != null && Job.Plan.Folder?.Id != null && !Job.BootstrapStarted)
             {
                 <ImportRecovery @key="Job.Updated" Id="Job.Id" Changed="Changed" />
@@ -127,13 +127,13 @@
         }
         else if (Job.Status is "Queued" or "Running" && Job.Allows(ClusterAction.Cancel))
         {
-            <div><button type="button" @onclick="() => confirm = true">Cancel deployment</button></div>
+            <div><button type="button" data-ask-topic="cancel" data-ask-label="Cancel deployment" @onclick="() => confirm = true">Cancel deployment</button></div>
         }
         @if (current == "Overview" && Job.Status is "Running" or "Queued" && Job.History.Length != 0)
         {
             <div>
                 <strong>Latest activity</strong>
-                <ol class="events" role="list">
+                <ol data-ask-label="Deployment activity" data-ask-help="These entries show progress and outcomes, newest first. Check the last completed step and any remaining resources before retrying." class="events" role="list">
                     @foreach (var entry in Job.History.Reverse().Take(3))
                     {
                         <li>@entry</li>
@@ -146,14 +146,14 @@
     {
         <div class="ops-overview">
             <dl class="ops-facts">
-                <div><dt>@(Job.Status == "Destroyed" ? "Former VIP" : "Kubernetes VIP")</dt><dd>@Job.Plan.Vip</dd></div>
-                <div><dt>Talos</dt><dd>@Job.Plan.TalosVersion</dd></div>
-                <div><dt>Kubernetes</dt><dd>@Job.Plan.KubernetesVersion</dd></div>
-                <div><dt>Planned nodes</dt><dd>@(Job.Plan.ControlCount + Job.Plan.TotalWorkers) total · @Job.Plan.ControlCount control plane@(Job.Plan.ControlCount == 1 ? "" : "s")</dd></div>
+                <div data-ask-label="Kubernetes VIP" data-ask-help="@($"Recorded API address — {SelectionContext.Address(Job.Plan.Vip)}.")" data-ask-topic="vip"><dt>@(Job.Status == "Destroyed" ? "Former VIP" : "Kubernetes VIP")</dt><dd>@Job.Plan.Vip</dd></div>
+                <div data-ask-label="Talos version" data-ask-topic="upgrade"><dt>Talos</dt><dd data-ask-value="display">@Job.Plan.TalosVersion</dd></div>
+                <div data-ask-label="Kubernetes version" data-ask-topic="kubernetes"><dt>Kubernetes</dt><dd data-ask-value="display">@Job.Plan.KubernetesVersion</dd></div>
+                <div data-ask-topic="topology"><dt>Planned nodes</dt><dd>@(Job.Plan.ControlCount + Job.Plan.TotalWorkers) total · @Job.Plan.ControlCount control plane@(Job.Plan.ControlCount == 1 ? "" : "s")</dd></div>
             </dl>
             @if (Monitor)
             {
-                <section class="readiness" aria-label="Kubernetes readiness">
+                <section class="readiness" data-ask-topic="field:Kubernetes readiness" aria-label="Kubernetes readiness">
                     <FieldTitle Title="@FieldGuide.KubernetesReadiness.Title">@FieldGuide.KubernetesReadiness.Answer</FieldTitle>
                     @if (Sample == null)
                     {
@@ -165,7 +165,7 @@
                             <span class="badge" data-status="@(Sample.Stale ? "Stale" : Sample.Api)">API @(Sample.Stale ? "Stale" : Sample.Api)</span>
                             @if (!Sample.Stale && Sample.Reported != null)
                             {
-                                <strong>@Sample.Ready / @Job.Nodes.Length nodes ready</strong>
+                                <strong data-ask-value="display" data-ask-label="Nodes ready">@Sample.Ready / @Job.Nodes.Length nodes ready</strong>
                             }
                             <span>Checked @Sample.Checked.ToString("HH:mm:ss") UTC</span>
                         </div>
@@ -234,13 +234,13 @@
                         @foreach (var node in Job.Nodes)
                         {
                             <tr @key="node.Name">
-                                <td data-label="Name">@node.Name @(node.Removed ? "· Removed" : node.Removing ? "· Removal unconfirmed" : "")</td>
-                                <td data-label="Role">@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
-                                <td data-label="Node IP">@(node.Ip ?? "—")
+                                <td data-ask-value="display" data-ask-label="Name" data-ask-topic="machines" data-label="Name">@node.Name @(node.Removed ? "· Removed" : node.Removing ? "· Removal unconfirmed" : "")</td>
+                                <td data-ask-value="display" data-ask-label="Role" data-ask-topic="topology" data-label="Role">@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
+                                <td data-ask-label="Node IP" data-ask-help="@SelectionContext.Network(node.Ip, node.Mac)" data-label="Node IP">@(node.Ip ?? "—")
                                     @if (node.PreviousIp != null) { <p>Was @node.PreviousIp</p> }
                                 </td>
-                                <td data-label="MAC">@(node.Mac ?? "—")</td>
-                                <td data-label="Status">
+                                <td data-ask-label="MAC" data-ask-help="@SelectionContext.Network(node.Ip, node.Mac)" data-label="MAC">@(node.Mac ?? "—")</td>
+                                <td data-ask-value="display" data-ask-label="Status" data-ask-topic="health" data-label="Status">
                                     @if (Monitor)
                                     {
                                         var status = Sample?.NodeStatus(node) ?? "Checking";
@@ -252,7 +252,7 @@
                                     }
                                 </td>
                                 <td data-label="VM ID">
-                                    @(node.Id ?? (Job.Importing == node.Name ? "Unconfirmed" : "—"))
+                                    <span data-ask-label="VM ID" data-ask-topic="machines" data-ask-value="display">@(node.Id ?? (Job.Importing == node.Name ? "Unconfirmed" : "—"))</span>
                                     @if (node.Id != null)
                                     {
                                         <CopyValue Value="@node.Id" Label="@($"VM ID for {node.Name}")" />
@@ -327,7 +327,7 @@
             }
             else
             {
-                <ol class="events" role="list" tabindex="0" aria-label="Deployment activity, newest first">
+                <ol data-ask-label="Deployment activity" data-ask-help="These entries show progress and outcomes, newest first. Check the last completed step and any remaining resources before retrying." class="events" role="list" tabindex="0" aria-label="Deployment activity, newest first">
                     @foreach (var item in Job.History.Reverse())
                     {
                         @if (item.Length > 23 && item.AsSpan(19).StartsWith(" UTC · "))
@@ -363,15 +363,16 @@
     protected override void OnAfterRender(bool firstRender)
     {
         Help.BindSections(FromGuide, Sections().ToArray());
-        Help.Set(current switch
-        {
-            "Virtual machines" => "machines", "Talos dashboard" => "dashboard", "Health" => "health",
-            "Security" => "security", "Configuration" => "downloads", "Integrations" => "integrations",
-            "Maintenance" => "maintenance", "Talos OS" => "upgrade", "Teardown" => "teardown",
-            "Activity" => "retry", _ => "health"
-        });
+        Help.Set(SectionTopic(current));
     }
 
+    private static string SectionTopic(string section) => section switch
+    {
+        "Virtual machines" => "machines", "Talos dashboard" => "dashboard", "Health" => "health",
+        "Security" => "security", "Configuration" => "downloads", "Integrations" => "integrations",
+        "Maintenance" => "maintenance", "Talos OS" => "upgrade", "Teardown" => "teardown",
+        "Activity" => "retry", _ => "health"
+    };
     [Parameter] public bool ClusterAdministrator { get; set; }
     [Parameter] public bool Administrator { get; set; }
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;

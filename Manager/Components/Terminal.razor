@@ -5,7 +5,7 @@
 
 <PageTitle>Terminal · Talos Cluster Manager</PageTitle>
 <HeadContent><link rel="stylesheet" href="@Assets["terminal.css"]" /></HeadContent>
-<main id="workspace" tabindex="-1" class="workspace terminal">
+<main data-ask-topic="terminal" id="workspace" tabindex="-1" class="workspace terminal">
     <div class="term-heading">
         <h1>Terminal</h1>
         <span>Read only</span>
@@ -19,7 +19,7 @@
                 </button>
             }
         </div>
-        <button type="button" id="wrap-terminal" aria-pressed="false" title="Wrap long lines in all panes">Wrap lines</button>
+        <button data-ask-label="Wrap lines" data-ask-help="Wraps long output in all panes to fit the available width. Turn it off to preserve table alignment." type="button" id="wrap-terminal" aria-pressed="false" title="Wrap long lines in all panes">Wrap lines</button>
         <button type="button" id="terminal-sidebar" aria-controls="navigation" aria-expanded="true">Hide sidebar</button>
         <button type="button" id="expand-terminal" aria-pressed="false">Expand</button>
     </div>
@@ -41,7 +41,7 @@
     <template id="term-pane">
         <section class="term-pane">
             <div class="term-tools">
-                <select aria-label="Target" data-cluster="@SelectedCluster">
+                <select data-ask-label="Terminal target" data-ask-help="Choose the cluster or vCenter to query in this pane. Check the target before running a command." aria-label="Target" data-cluster="@SelectedCluster">
                     <option value="0">Local tools</option>
                     @foreach (var cluster in clusters)
                     {
@@ -63,7 +63,7 @@
             <div class="term-output" tabindex="0" role="region" aria-label="Command output"></div>
             <div class="term-line">
                 <span aria-hidden="true">&gt;</span>
-                <input type="text" aria-label="Command" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a command or help" />
+                <input data-ask-label="Read-only command" data-ask-help="Use Help for supported queries. TCM supplies connection settings for the selected target. Keep credentials out of commands." type="text" aria-label="Command" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a command or help" />
                 <button type="button" data-action="run">Run</button>
             </div>
             <div class="term-status" role="status">Ready</div>

@@ -23,25 +23,25 @@
 }
 else
 {
-    <section id="log-settings" hidden="@(!showSettings)" aria-label="Log settings">
+    <section data-ask-topic="logs" id="log-settings" hidden="@(!showSettings)" aria-label="Log settings">
         @if (showSettings)
         {
             <div class="well stack">
-                <div class="log-fields">
+                <div class="log-fields" data-ask-context="@($"logs,{files},{size}")">
                     <label>Minimum level
-                        <select @bind="minimum">
+                        <select data-ask-label="Minimum log level" data-ask-help="Only events at this severity or higher are retained. Errors alone skip warning references such as denied sign-ins." data-ask-value="choice" @bind="minimum">
                             <option value="Information">Information</option>
                             <option value="Warning">Warning</option>
                             <option value="Error">Error</option>
                         </select>
                     </label>
                     <label>Maximum file size
-                        <select @bind="size">
+                        <select data-ask-label="Maximum log file size" data-ask-help="Multiply this size by the number of files to estimate local log storage. Docker logs have separate limits." data-ask-value="choice" @bind="size">
                             @foreach (var n in new[] { 1, 2, 5, 10, 20 }) { <option value="@n">@n MiB</option> }
                         </select>
                     </label>
                     <label>Files to keep
-                        <select @bind="files">
+                        <select data-ask-label="Files to keep" data-ask-help="Includes the active file. Rotation replaces the oldest file first. Reducing the limit can remove history immediately." data-ask-value="choice" @bind="files">
                             @for (var i = 1; i <= 10; i++) { <option value="@i">@i</option> }
                         </select>
                     </label>
@@ -53,9 +53,9 @@ else
                 }
                 @if (Shrinking)
                 {
-                    <label><input type="checkbox" @bind="confirmed" /> Remove files that exceed the new limits immediately, including the current file if oversized.</label>
+                    <label><input data-ask-label="Remove excess log history" type="checkbox" @bind="confirmed" /> Remove files that exceed the new limits immediately, including the current file if oversized.</label>
                 }
-                <label><input type="checkbox" @bind="debug" /> Enable debug logging for 15 minutes from save</label>
+                <label><input data-ask-label="Temporary debug logging" data-ask-help="Adds operation steps for up to 15 minutes after saving. Restarting ends debug logging early." data-ask-value="toggle" type="checkbox" @bind="debug" /> Enable debug logging for 15 minutes from save</label>
                 <p>Debug includes additional operation steps. It ends automatically on timeout or restart. Sensitive values stay excluded.</p>
                 <div class="actions">
                     <button type="button" @onclick="ToggleSettings">Cancel</button>
@@ -66,12 +66,12 @@ else
     </section>
     @if (notice != null) { <p role="status">@notice</p> }
     @if (Log.DiskError) { <p class="warning" role="alert">Log files unavailable. Check disk space and permissions on the data volume. Console and live events remain available.</p> }
-    <section class="stack log-view" aria-label="Manager events">
+    <section data-ask-topic="logs" class="stack log-view" aria-label="Manager events">
         <div class="row">
             <div class="log-filters">
                 <input type="search" aria-label="Search messages or references" placeholder="Search messages or references" maxlength="128" @bind="query" @bind:event="oninput" />
                 <div class="select">
-                    <select aria-label="Filter by severity" @bind="severity">
+                    <select data-ask-value="choice" data-ask-label="Severity filter" data-ask-help="Limits visible events without changing log retention." aria-label="Filter by severity" @bind="severity">
                         <option value="">All levels</option>
                         <option value="issues">Warnings and errors</option>
                         <option value="errors">Errors</option>
@@ -81,7 +81,7 @@ else
                     <Icon Name="chevron-down" />
                 </div>
                 <div class="select">
-                    <select aria-label="Filter by source" @bind="area">
+                    <select data-ask-value="choice" data-ask-label="Log source filter" data-ask-help="Shows messages from one part of the manager." aria-label="Filter by source" @bind="area">
                         <option value="">All sources</option>
                         @foreach (var name in entries.Select(e => e.Area).Append(area).Where(a => a.Length > 0).Distinct().Order())
                         {
@@ -97,7 +97,7 @@ else
             </div>
             <div class="actions">
                 <span class="user-state @(paused ? "" : "enabled")" role="status">@(paused ? "Paused" : "Live")</span>
-                <button type="button" @onclick="TogglePause">@(paused ? "Resume" : "Pause")</button>
+                <button data-ask-label="Pause or resume live logs" data-ask-help="Pausing holds the displayed events for inspection. The manager continues logging." type="button" @onclick="TogglePause">@(paused ? "Resume" : "Pause")</button>
             </div>
         </div>
         <div class="row">

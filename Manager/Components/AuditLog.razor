@@ -15,7 +15,7 @@
             <label>Search events<input name="term" type="search" value="@Term" maxlength="100" placeholder="Action, actor or cluster" /></label>
             <label>Exact actor<input name="actor" value="@Actor" maxlength="48" placeholder="admin or system:jobs" /></label>
             <label>Category
-                <select name="category">
+                <select data-ask-value="choice" data-ask-label="Audit category" data-ask-help="Limits results to events in this category." name="category">
                     <option value="">All categories</option>
                     @foreach (var category in Categories)
                     {
@@ -23,9 +23,9 @@
                     }
                 </select>
             </label>
-            <label>Cluster ID<input name="jobId" type="number" min="1" value="@JobId" placeholder="All clusters" /></label>
-            <label>From (UTC)<input type="date" name="from" value="@From" /></label>
-            <label>Through (UTC)<input type="date" name="through" value="@Through" /></label>
+            <label>Cluster ID<input data-ask-label="Cluster ID" name="jobId" type="number" min="1" value="@JobId" placeholder="All clusters" /></label>
+            <label>From (UTC)<input data-ask-label="From (UTC)" type="date" name="from" value="@From" /></label>
+            <label>Through (UTC)<input data-ask-label="Through (UTC)" type="date" name="through" value="@Through" /></label>
         </div>
         <div class="actions">
             <button class="primary" type="submit"><Icon Name="magnifying-glass" /> Search</button>

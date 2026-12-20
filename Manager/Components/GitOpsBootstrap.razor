@@ -1,7 +1,7 @@
 @inject ConsoleService Service
 @if (available.Length > 0)
 {
-    <details class="well" open="@(Controller != null)">
+    <details data-ask-topic="gitops" class="well" open="@(Controller != null)">
         <summary>Bootstrap GitOps</summary>
         @if (busy) { <p class="work-status" role="status"><i class="work-spinner" aria-hidden="true"></i>Submitting repository sync…</p> }
         <fieldset class="stack" disabled="@busy">
@@ -10,7 +10,7 @@
                 @if (Controller == null)
                 {
                     <label>Installed controller
-                        <select @bind="controller">
+                        <select data-ask-label="Installed controller" data-ask-help="Select which installed controller will reconcile this repository. Avoid having two controllers manage the same resources." data-ask-value="choice" @bind="controller">
                             @foreach (var id in available) { <option value="@id">@(id == "flux" ? "Flux" : "Argo CD")</option> }
                         </select>
                     </label>
@@ -25,12 +25,12 @@
                 }
                 <label>HTTPS clone URL<input type="url" maxlength="512" autocomplete="off" placeholder="https://git.example.org/team/platform.git" @bind="url" /></label>
                 <div class="pair">
-                    <label>Branch<input @bind="branch" /></label>
-                    <label>Repository directory<input placeholder="clusters/example" @bind="directory" /></label>
+                    <label>Branch<input data-ask-value="setting" data-ask-label="Branch" data-ask-help="The controller watches this branch for changes." @bind="branch" /></label>
+                    <label>Repository directory<input data-ask-value="setting" data-ask-label="Repository directory" data-ask-help="Choose a relative path containing the manifests for this cluster. A single dot selects the repository root." placeholder="clusters/example" @bind="directory" /></label>
                 </div>
-                <label><input type="checkbox" @bind="preserve" /> Sync infrastructure across namespaces</label>
+                <label><input data-ask-label="Sync across namespaces" data-ask-help="Preserves manifest namespaces for infrastructure deployments. Even a default destination namespace allows cluster-scoped resources. Trust every Git author." data-ask-value="toggle" type="checkbox" @bind="preserve" /> Sync infrastructure across namespaces</label>
                 <p>Enable for exported integrations. Preserve each manifest’s namespace and allow cluster-wide resources. Use a dedicated, trusted repository directory.</p>
-                @if (!preserve) { <label>Existing destination namespace<input @bind="target" /></label> }
+                @if (!preserve) { <label>Existing destination namespace<input data-ask-value="setting" data-ask-label="Destination namespace" data-ask-help="The existing Kubernetes namespace for the synced resources." @bind="target" /></label> }
                 <details>
                     <summary>Private repository</summary>
                     <label>Git username<input @bind="username" autocomplete="off" /></label>
@@ -45,11 +45,11 @@
             else
             {
                 <dl class="gitops-review">
-                    <dt>Controller</dt><dd>@AddOn.Get(controller).Label</dd>
+                    <dt>Controller</dt><dd data-ask-value="display" data-ask-label="GitOps controller" data-ask-topic="gitops">@AddOn.Get(controller).Label</dd>
                     <dt>Repository</dt><dd>@review.Url</dd>
-                    <dt>Branch</dt><dd>@review.Branch</dd>
-                    <dt>Directory</dt><dd>@(review.Directory == "." ? "Repository root" : review.Directory)</dd>
-                    <dt>Destination</dt><dd>@Job.Name / @(review.PreserveNamespaces ? "Manifest namespaces" : review.Namespace)</dd>
+                    <dt>Branch</dt><dd data-ask-value="display" data-ask-label="Branch" data-ask-topic="gitops">@review.Branch</dd>
+                    <dt>Directory</dt><dd data-ask-value="display" data-ask-label="Directory" data-ask-topic="gitops">@(review.Directory == "." ? "Repository root" : review.Directory)</dd>
+                    <dt>Destination</dt><dd data-ask-value="display" data-ask-label="Destination" data-ask-topic="gitops">@Job.Name / @(review.PreserveNamespaces ? "Manifest namespaces" : review.Namespace)</dd>
                 </dl>
                 <GitOpsManifest Job="Job" Controller="@controller" Source="review" />
                 <p class="warning">This starts automatic sync, including future commits. Trusted Git authors can make cluster-wide changes. The destination namespace is a default. Controllers can apply cluster-scoped resources. Automatic pruning stays off.</p>
@@ -62,7 +62,7 @@
                 </div>
                 <div class="actions">
                     <button type="button" @onclick="() => review = null">Back</button>
-                    <button type="button" class="primary" disabled="@(confirmation != Job.Name)" @onclick="Start">Start GitOps sync</button>
+                    <button data-ask-label="Start GitOps sync" data-ask-help="Starts automatic reconciliation including future commits. Verify the branch and path first. Automatic pruning stays off." type="button" class="primary" disabled="@(confirmation != Job.Name)" @onclick="Start">Start GitOps sync</button>
                 </div>
             }
             @if (message != null) { <p role="status">@message</p> }

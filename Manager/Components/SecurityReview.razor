@@ -21,7 +21,7 @@
     {
         <div class="row">
             <p role="status">@(DateTime.UtcNow - sample.Checked > TimeSpan.FromMinutes(2) ? "Stale" : "Checked") · @sample.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC</p>
-            <label class="review-filter"><input type="checkbox" @bind="attention" /> Needs review (@sample.Findings.Count(f => f.Attention))</label>
+            <label class="review-filter"><input data-ask-label="Needs review" type="checkbox" @bind="attention" /> Needs review (@sample.Findings.Count(f => f.Attention))</label>
         </div>
         @if (attention && !sample.Findings.Any(f => f.Attention)) { <p>No checks flagged for review.</p> }
         <dl class="review-findings">
@@ -29,7 +29,7 @@
             {
                 <div @key="item.Title">
                     <dt>@item.Title</dt>
-                    <dd class="@(item.Attention ? "warning" : null)">@item.State</dd>
+                    <dd data-ask-value="display" data-ask-label="Security finding" data-ask-topic="security" class="@(item.Attention ? "warning" : null)">@item.State</dd>
                     <dd>@item.Detail <p>@item.Advice</p></dd>
                 </div>
             }
@@ -54,7 +54,7 @@
             {
                 <div @key="item.App">
                     <dt>@(AddOn.Catalog.FirstOrDefault(a => a.Id == item.App)?.Label ?? item.App) · @item.Version</dt>
-                    <dd>@item.Status</dd>
+                    <dd data-ask-value="display" data-ask-label="Integration status" data-ask-topic="integrations">@item.Status</dd>
                     @if (item.Health is { } health)
                     {
                         <dd>
@@ -73,7 +73,7 @@
     }
     <h2>Independent verification</h2>
     <label>Review with your own tools
-        <select @bind="command">
+        <select data-ask-value="choice" data-ask-label="Independent verification" data-ask-help="Select a check to see the corresponding command. Selecting it does not run it." @bind="command">
             @foreach (var check in Commands.Keys)
             {
                 <option value="@check">@check</option>

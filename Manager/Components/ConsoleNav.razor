@@ -7,13 +7,13 @@
             {
                 @if (Unavailable || Navigate.HasDelegate)
                 {
-                    <button type="button" disabled="@Unavailable" @onclick="() => Navigate.InvokeAsync(item.Key)" aria-current="@(Current == item.Key ? "page" : null)">
+                    <button data-ask-label="@item.Label" data-ask-topic="@item.Topic" type="button" disabled="@Unavailable" @onclick="() => Navigate.InvokeAsync(item.Key)" aria-current="@(Current == item.Key ? "page" : null)">
                         <Icon Name="@item.Icon" />@item.Label
                     </button>
                 }
                 else
                 {
-                    <a href="/?view=@item.Key"><Icon Name="@item.Icon" />@item.Label</a>
+                    <a data-ask-label="@item.Label" data-ask-topic="@item.Topic" href="/?view=@item.Key"><Icon Name="@item.Icon" />@item.Label</a>
                 }
             }
             @if (Navigate.HasDelegate)
@@ -22,19 +22,19 @@
             }
             else
             {
-                <a href="/?view=Connection"><Icon Name="computer-desktop" />vCenter settings</a>
+                <a data-ask-topic="vcenter" data-ask-label="vCenter settings" href="/?view=Connection"><Icon Name="computer-desktop" />vCenter settings</a>
             }
         </section>
         <section aria-labelledby="management-title">
             <h2 id="management-title">Administration</h2>
             @foreach (var item in Management)
             {
-                <a href="@item.Key" aria-current="@(Current == item.Key ? "page" : null)"><Icon Name="@item.Icon" />@item.Label</a>
+                <a data-ask-label="@item.Label" data-ask-topic="@item.Topic" href="@item.Key" aria-current="@(Current == item.Key ? "page" : null)"><Icon Name="@item.Icon" />@item.Label</a>
             }
         </section>
         <section aria-labelledby="personal-title">
             <h2 id="personal-title">My account</h2>
-            <a href="/my-security" aria-current="@(Current == "/my-security" ? "page" : null)"><Icon Name="shield-check" />My security</a>
+            <a data-ask-topic="passkeys" data-ask-label="My security" href="/my-security" aria-current="@(Current == "/my-security" ? "page" : null)"><Icon Name="shield-check" />My security</a>
         </section>
     }
     else
@@ -42,13 +42,13 @@
         <section aria-labelledby="account-title">
             <h2 id="account-title">My workspace</h2>
             <AuthorizeView Roles="ClusterAdministrator">
-                <a href="/terminal" aria-current="@(Current == "/terminal" ? "page" : null)"><Icon Name="terminal" />Terminal</a>
+                <a data-ask-topic="terminal" data-ask-label="Terminal" href="/terminal" aria-current="@(Current == "/terminal" ? "page" : null)"><Icon Name="terminal" />Terminal</a>
             </AuthorizeView>
             <a href="/" aria-current="@(Current == "/" ? "page" : null)"><Icon Name="squares2-x2" />Assigned clusters</a>
-            <a href="/my-security" aria-current="@(Current == "/my-security" ? "page" : null)"><Icon Name="shield-check" />My security</a>
+            <a data-ask-topic="passkeys" data-ask-label="My security" href="/my-security" aria-current="@(Current == "/my-security" ? "page" : null)"><Icon Name="shield-check" />My security</a>
         </section>
     }
-    <p class="manager-version"><span class="sr-only">Talos Cluster Manager version </span>@ReleaseSource.ManagerBuild</p>
+    <p class="manager-version" data-ask-topic="version" data-ask-label="Running version"><span class="sr-only">Talos Cluster Manager version </span>@ReleaseSource.ManagerBuild</p>
 </nav>
 
 @code {
@@ -57,7 +57,14 @@
     [Parameter] public string? Current { get; set; }
     [Parameter] public EventCallback<string> Navigate { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
-    private record Item(string Key, string Label, string Icon);
+    private record Item(string Key, string Label, string Icon)
+    {
+        public string Topic => Key switch
+        {
+            "Clusters" => "create", "Review" => "fleet", "Vips" => "vip",
+            "/security" => "sso", "/backups" => "backup", _ => Key.TrimStart('/').ToLowerInvariant()
+        };
+    }
     private static readonly Item[] Inventory = [
         new("Clusters", "Clusters", "squares2-x2"),
         new("Machines", "Machines", "server-stack"),

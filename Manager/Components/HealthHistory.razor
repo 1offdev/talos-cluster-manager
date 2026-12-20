@@ -61,7 +61,8 @@
     {
         var issues = day.Sum(h => h.Issues);
         <details @key="day.Key">
-            <summary>@day.Key.ToString("ddd, MMM d") · @day.Sum(h => h.Good) passed · @issues @(issues == 1 ? "issue" : "issues") · @day.Sum(h => h.Unknown) unknown</summary>
+            <summary data-ask-value="display" data-ask-label="Daily checks"
+                data-ask-help="Expand the day for hourly totals. Multiple failed checks can come from one incident.">@day.Key.ToString("ddd, MMM d") · @day.Sum(h => h.Good) passed · @issues @(issues == 1 ? "issue" : "issues") · @day.Sum(h => h.Unknown) unknown</summary>
             <div class="scroll" tabindex="0" role="region" aria-label="Hourly checks">
                 <table>
                     <thead><tr><th scope="col">Hour (UTC)</th><th scope="col">Passed</th><th scope="col">Issues</th><th scope="col">Unknown</th></tr></thead>
@@ -70,7 +71,8 @@
                         {
                             <tr @key="row.Hour" class="@(row.Hour == CurrentHour?.Hour ? "current-hour" : null)">
                                 <th scope="row">@row.Time.ToString("HH:mm")</th>
-                                <td>@row.Good</td>
+                                <td data-ask-value="display" data-ask-label="Passed checks"
+                                    data-ask-help="Successful observations in this UTC hour. Gaps and unknown results are separate. Check counts do not measure uptime.">@row.Good</td>
                                 @foreach (var (count, kind) in new[] { (row.Issues, "issues"), (row.Unknown, "unknown checks") })
                                 {
                                     <td>

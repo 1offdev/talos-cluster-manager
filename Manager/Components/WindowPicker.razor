@@ -1,10 +1,10 @@
 <AuthorizeView Roles="Administrator">
-    <label><input type="checkbox" @bind="scheduled" /> Schedule a maintenance window</label>
+    <label><input data-ask-label="Schedule a maintenance window" data-ask-help="Checks run again at the scheduled start. Missing the window pauses the operation." type="checkbox" @bind="scheduled" /> Schedule a maintenance window</label>
     @if (scheduled)
     {
         <div class="pair">
-            <label>Start in UTC<input type="datetime-local" @bind="start" /></label>
-            <label>Start window in minutes<input type="number" min="5" max="1440" @bind="minutes" /></label>
+            <label>Start in UTC<input data-ask-label="Start in UTC" type="datetime-local" @bind="start" /></label>
+            <label>Start window in minutes<input data-ask-label="Start window in minutes" data-ask-help="Limits when an operation may start. Work can continue after the window closes." type="number" min="5" max="1440" @bind="minutes" /></label>
         </div>
         <p>Checks run again at execution. A missed window pauses the operation. Work already started can continue beyond the window.</p>
     }

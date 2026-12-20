@@ -13,14 +13,14 @@ else
         @if (repairing)
         {
             <p>Existing deployment · @vip</p>
-            <label><input type="checkbox" @bind="replace" /> Replace the pair of downloads if either is unreadable</label>
+            <label><input data-ask-label="Replace the pair of downloads if either is unreadable" type="checkbox" @bind="replace" /> Replace the pair of downloads if either is unreadable</label>
         }
         else
         {
             <p>Imports support monitoring and downloads only. Add the original address to the VIP pool first.</p>
             <label for="recovery-vip">Existing Kubernetes API VIP</label>
             <div class="select">
-                <select id="recovery-vip" @bind="vip">
+                <select data-ask-value="choice" data-ask-label="Recovery VIP" data-ask-help="Select an approved Kubernetes API address for the recovered cluster." id="recovery-vip" @bind="vip">
                     <option value="">Select approved VIP</option>
                     @foreach (var entry in Entries.Where(e => e.Available))
                     {

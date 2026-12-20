@@ -8,7 +8,7 @@
             <textarea id="vip-list" rows="2" spellcheck="false" aria-describedby="vip-format" maxlength="8192" placeholder="192.0.2.10, 192.0.2.11" @bind="input" @bind:event="oninput" disabled="@busy"></textarea>
         </div>
         <div>
-            <button type="button" class="primary" disabled="@(busy || string.IsNullOrWhiteSpace(input))" @onclick="Add"><Icon Name="plus" /> Add VIPs</button>
+            <button type="button" class="primary" disabled="@(busy || string.IsNullOrWhiteSpace(input))" data-ask-topic="field:Network-approved VIPs" data-ask-label="Add VIPs" @onclick="Add"><Icon Name="plus" /> Add VIPs</button>
         </div>
         <p id="vip-format">Enter up to 256 addresses separated by commas or new lines. Duplicates are skipped.</p>
     </div>
@@ -40,9 +40,10 @@
                     @foreach (var entry in Entries)
                     {
                         <tr @key="entry.Address">
-                            <td class="vip-address">@entry.Address</td>
-                            <td><span class="badge" data-status="@(entry.Available ? "Available" : "Assigned")">@(entry.Available ? "Available" : "In use")</span></td>
-                            <td>@(entry.Available ? "—" : string.Join(", ", entry.Uses))</td>
+                            <td data-ask-value="display" data-ask-label="Reserved VIP" data-ask-topic="vip" class="vip-address">@entry.Address</td>
+                            <td><span data-ask-value="display" data-ask-label="VIP availability"
+                                data-ask-help="Available means no known assignment in the manager. Verify the network reservation independently before deploying." class="badge" data-status="@(entry.Available ? "Available" : "Assigned")">@(entry.Available ? "Available" : "In use")</span></td>
+                            <td data-ask-label="VIP assignments" data-ask-value="display" data-ask-topic="vip">@(entry.Available ? "—" : string.Join(", ", entry.Uses))</td>
                             <td>
                                 @if (entry.Available)
                                 {
@@ -60,7 +61,7 @@
                                 <p>Remove <strong>@entry.Address</strong> from the approved pool? This changes only the manager’s list. Your network reservation stays in place.</p>
                                 <div class="actions">
                                     <button type="button" disabled="@busy" @onclick="() => confirm = null">Cancel</button>
-                                    <button type="button" class="danger" disabled="@busy" @onclick="() => Remove(entry.Address)">Remove VIP</button>
+                                    <button type="button" class="danger" disabled="@busy" data-ask-label="Remove VIP" data-ask-help="Remove an unused address from the manager pool. Release any external reservation separately." @onclick="() => Remove(entry.Address)">Remove VIP</button>
                                 </div>
                             </div></td></tr>
                         }

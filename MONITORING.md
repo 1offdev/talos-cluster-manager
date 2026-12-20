@@ -1,6 +1,6 @@
 # Cluster monitoring
 
-Open a completed deployment and select **Health**. Select a machine there or from **Machines** to inspect its placement, operating system, current service states and performance. Monitoring is read-only. Dashboard access requires permission to monitor a completed cluster. Reading logs requires separate permission. No monitoring agent, Metrics Server or additional workload installation is required.
+Open a completed deployment and select **Health**. Select a machine there or from **Machines** to inspect its placement, operating system, current service states and performance. In **Machines**, selecting a machine name opens its diagnostics in place of the inventory. **Back to machines** restores your filters and returns focus to the row when it still exists. Monitoring is read-only. Dashboard access requires permission to monitor a completed cluster. Reading logs requires separate permission. No monitoring agent, Metrics Server or additional workload installation is required.
 
 ## Reading the dashboard
 

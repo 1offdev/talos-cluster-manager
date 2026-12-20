@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys, secrets
 from selenium import webdriver
+from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.support.ui import WebDriverWait, Select
 from selenium.webdriver.common.keys import Keys
@@ -31,6 +32,13 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
             assert driver.execute_script('return getComputedStyle(document.documentElement).colorScheme') == theme
             driver.save_screenshot(str(root/(name+'-'+theme+'.png')))
             assert driver.execute_script('return document.documentElement.scrollWidth<=window.innerWidth')
+    def pick(element, instant=True):
+        click("Explain item" if instant else "Select & ask")
+        WebDriverWait(driver,5).until(lambda d: d.find_elements('css selector','.ask-shield'))
+        driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})", element)
+        ActionChains(driver).move_to_element(element).click().perform()
+        WebDriverWait(driver,5).until(lambda d: not d.find_elements('css selector','.ask-shield'))
+        wait("Asking about")
     def emulate(theme):
         driver.execute_cdp_cmd('Emulation.setEmulatedMedia',{'features':[{'name':'prefers-color-scheme','value':theme}]})
         return driver.execute_script('return getComputedStyle(document.body).backgroundColor')
@@ -121,6 +129,49 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
             button('.ask-toggle').click()
             wait('What would you like to do?')
             snapshot('assistant-start')
+            click('Explain item')
+            button('.ask-shield')
+            ActionChains(driver).send_keys(Keys.ESCAPE).perform()
+            WebDriverWait(driver,5).until(lambda d: not d.find_elements('css selector','.ask-shield'))
+            assert not driver.find_elements('css selector','.ask-turn')
+            click('Explain item')
+            button('.ask-shield')
+            ActionChains(driver).send_keys(Keys.TAB).perform()
+            WebDriverWait(driver,5).until(lambda d: button('.ask-outline').rect['width'] > 2)
+            driver.save_screenshot(str(root/'picker-keyboard.png'))
+            ActionChains(driver).send_keys(Keys.ENTER).perform()
+            wait('Asking about')
+            button('.ask-selection button').click()
+            WebDriverWait(driver,5).until(lambda d: not d.find_elements('css selector','.ask-selection'))
+            pick(button('.connection-form button[type=submit]'))
+            wait('First test TLS')
+            assert not driver.execute_script('return document.querySelector(".connection-form").matches(":user-invalid")')
+            field('vc-password').send_keys('private-canary')
+            driver.execute_script('''
+                const field = document.querySelector("#vc-password");
+                Object.defineProperty(field, "value", { configurable: true, get() {
+                    window.readPrivate = true;
+                    return "private-canary";
+                }});
+            ''')
+            pick(field('vc-password'))
+            wait('The field value is excluded')
+            wait('Rotating this password')
+            assert 'private-canary' not in field('ask-panel').text
+            assert not driver.execute_script('delete document.querySelector("#vc-password").value; return window.readPrivate')
+            pick(button('#navigation button:disabled'))
+            wait('Connect to vCenter to enable')
+            pick(button('[aria-label="Sign out"] svg'))
+            wait('Background deployments keep running')
+            assert field('vc-password').get_attribute('value') == 'private-canary'
+            snapshot('assistant-picker')
+            driver.set_window_size(390,844)
+            pick(field('appearance'))
+            wait('Current setting is Dark.')
+            driver.save_screenshot(str(root/'picker-phone.png'))
+            driver.set_window_size(1360,940)
+            click('Clear chat')
+            wait('What would you like to do?')
             ask('how goes it?')
             wait('All good here.')
             ask('who are you?')
@@ -312,6 +363,29 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
             driver.execute_script("arguments[0].scrollIntoView({block:'center',behavior:'instant'})",field('compute-resource'))
             snapshot('placement')
             if '--guide-links' in sys.argv:
+                driver.set_window_size(1650,980)
+                driver.find_element('xpath', '//summary[normalize-space(.)="Advanced settings"]').click()
+                driver.find_element('css selector','.ask-toggle').click()
+                field('ask-input')
+                pick(driver.find_element('css selector','.capacity-role[data-ask-topic="workers"] p span:nth-child(2)'), False)
+                wait('Asking about Worker RAM')
+                field('ask-input').send_keys(Keys.CONTROL,'a',Keys.NULL,'what happens if I increase this to 12 GiB?',Keys.ENTER)
+                wait('36 GiB RAM')
+                assert 'How do I add or remove workers?' not in field('ask-panel').text
+                field('ask-input').send_keys('next question')
+                pick(field('worker-ram').find_element('xpath','..'), False)
+                wait('Asking about Worker RAM')
+                assert field('ask-input').get_attribute('value') == 'next question'
+                field('worker-ram').send_keys(Keys.CONTROL,'a',Keys.NULL,'10')
+                field('ask-input').send_keys(Keys.CONTROL,'a',Keys.NULL,'What if I change this to 12 GiB?',Keys.ENTER)
+                wait('Current setting is 10.')
+                wait('36 GiB RAM')
+                snapshot('picker-ram')
+                pick(field('name'))
+                wait('Current setting is ' + field('name').get_attribute('value'))
+                pick(field('schedule'))
+                wait('Current setting is off.')
+                assert not field('schedule').is_selected()
                 print('PASS in-place create link with chat and draft preserved', flush=True)
                 sys.exit(0)
         snapshot('config')
@@ -495,6 +569,52 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         wait('Kubernetes node usage')
         assert len(driver.find_elements('css selector', '.readiness')) == 1
         snapshot('success')
+        if '--network-picker' in sys.argv:
+            click('Machines')
+            wait('02:00:00:00:00:02')
+            driver.set_window_size(1800,1020)
+            driver.find_element('css selector','.ask-toggle').click()
+            wait('What would you like to do?')
+            cells = driver.find_elements('css selector','td[data-label="Network"]')
+            pick(cells[1].find_element('css selector', 'small'), False)
+            field('ask-input').send_keys('what is my mac and ip here?', Keys.ENTER)
+            WebDriverWait(driver,5).until(lambda d: '02:00:00:00:00:02' in field('ask-panel').text)
+            answer = field('ask-panel').text
+            assert '192.0.2.2' in answer and '192.0.2.1' not in answer and 'Do node IP addresses' not in answer
+            pick(cells[0])
+            WebDriverWait(driver,5).until(lambda d: '02:00:00:00:00:01' in field('ask-panel').text)
+            assert '192.0.2.1' in field('ask-panel').text
+            snapshot('picker-network')
+            link = driver.find_elements('css selector','.machine-link')[-1]
+            name = link.text
+            pick(link)
+            wait('Displayed value is ' + name)
+            assert not driver.find_elements('css selector','.machine-detail')
+            field('ask-input').send_keys(Keys.ESCAPE)
+            WebDriverWait(driver,5).until(lambda d: not d.find_elements('id','ask-panel'))
+            field('fleet-search').send_keys('worker')
+            WebDriverWait(driver,5).until(lambda d: len(d.find_elements('css selector','.machine-link')) == 2)
+            for width in (1600,390):
+                driver.set_window_size(width,900)
+                target = driver.find_elements('css selector','.machine-link')[-1]
+                name = target.text
+                target.click()
+                wait('Back to machines')
+                assert name in driver.find_element('css selector','.machine-detail').text
+                assert not driver.find_element('css selector','.fleet-view').is_displayed()
+                WebDriverWait(driver,5).until(lambda d: d.execute_script('''
+                    const b = document.querySelector(".machine-detail button");
+                    const rect = b.getBoundingClientRect();
+                    return document.activeElement === b && rect.top >= document.querySelector(".masthead").getBoundingClientRect().bottom && rect.bottom < innerHeight;
+                '''))
+                wait('Configured capacity')
+                snapshot('machine-detail-' + str(width))
+                click('Back to machines')
+                WebDriverWait(driver,5).until(lambda d: d.switch_to.active_element == target)
+                assert field('fleet-search').get_attribute('value') == 'worker'
+            print('PASS machine drill-down, immediate visibility, filter and focus return',flush=True)
+            print('PASS network answers stay with the selected machine',flush=True)
+            sys.exit(0)
         if '--rollout' in sys.argv:
             # Let the post-deployment inventory reconciliation record NIC identities before review.
             wait('MAC unknown →')

@@ -1,11 +1,11 @@
 @inject ConsoleService Service
 
-<form class="connection-form" method="post" @onsubmit="Submit" @onsubmit:preventDefault>
+<form data-ask-topic="vcenter" class="connection-form" method="post" @onsubmit="Submit" @onsubmit:preventDefault>
     <fieldset class="stack" disabled="@busy">
         <div>
             <StepTitle>Connect to vCenter</StepTitle>
             <p>Use a dedicated vSphere account with VM permissions limited to the folder managed by Talos.</p>
-            <a href="/vcenter-setup" data-enhance-nav="false">Prepare vCenter, export scripts or verify access</a>
+            <a data-ask-topic="service" data-ask-label="Prepare vCenter" href="/vcenter-setup" data-enhance-nav="false">Prepare vCenter, export scripts or verify access</a>
             @if (Saved != null || cleanupRecords)
             {
                 <p><a href="/vcenter-setup?mode=cleanup" data-enhance-nav="false">@(Saved != null ? "Remove managed vCenter environment" : "Review remaining vCenter setup resources")</a></p>
@@ -36,7 +36,7 @@
             </div>
         </div>
         <div class="connection-options">
-            <details open="@(Saved?.CaPem.Length > 0)">
+            <details data-ask-topic="tls" open="@(Saved?.CaPem.Length > 0)">
                 <summary>Certificate trust</summary>
                 <p>TLS verification is required. For a private certificate authority, paste its PEM certificate below. The server certificate must cover the host in the URL.</p>
                 <FieldTitle For="ca" Title="@FieldGuide.TrustedCACertificate.Title">@FieldGuide.TrustedCACertificate.Answer</FieldTitle>
@@ -53,12 +53,12 @@
             <div role="status" class="success">Connection verified. @count datacenter@(count == 1 ? "" : "s") visible.</div>
         }
         <div class="actions provision-submit">
-            <span class="trust-note"><Icon Name="lock-closed" /> TLS verification required</span>
+            <span data-ask-topic="tls" data-ask-label="TLS verification" class="trust-note"><Icon Name="lock-closed" /> TLS verification required</span>
             @if (Saved is not null)
             {
                 <button type="button" @onclick="OnCancel">Cancel</button>
             }
-            <button type="submit" class="primary">
+            <button data-ask-label="Test or save connection" data-ask-help="First test TLS, credentials and inventory access. After a successful test, choose Save and continue to store this connection." type="submit" class="primary">
                 @(busy ? (tested ? "Saving…" : "Testing…") : (tested ? "Save and continue" : "Test connection"))
                 <Icon Name="arrow-right" />
             </button>

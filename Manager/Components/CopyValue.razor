@@ -1,7 +1,7 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
 
-<button type="button" class="copy" aria-label="Copy @Label" title="Copy @Label" @onclick="Copy">
+<button type="button" class="copy" data-ask-label="Copy value" data-ask-help="Copies the adjacent value to your clipboard. Selecting it here leaves your clipboard unchanged." aria-label="Copy @Label" title="Copy @Label" @onclick="Copy">
     @if (feedback == null)
     {
         <Icon Name="document-duplicate" />

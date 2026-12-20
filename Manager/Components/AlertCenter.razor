@@ -31,34 +31,34 @@
                 <fieldset class="well stack" disabled="@busy">
                     <legend>Alert rules for all completed clusters</legend>
                     <div class="pair">
-                        <label><input type="checkbox" @bind="edit.Api" /> Kubernetes API unavailable</label>
-                        <label><input type="checkbox" @bind="edit.Nodes" /> Missing or unready nodes</label>
-                        <label><input type="checkbox" @bind="edit.Etcd" /> etcd disagreement or outage</label>
-                        <label><input type="checkbox" @bind="edit.Services" /> Talos service failure</label>
-                        <label><input type="checkbox" @bind="edit.Integrations" /> Integration health and GitOps sync</label>
-                        <label><input type="checkbox" @bind="edit.Workloads" /> Unready workload pods</label>
-                        <label><input type="checkbox" @bind="edit.Inventory" /> Missing or powered-off VMs</label>
-                        <label><input type="checkbox" @bind="edit.Certificates" /> Client certificate renewal</label>
-                        <label><input type="checkbox" @bind="edit.Utilization" /> High VM utilization</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="Kubernetes API unavailable" type="checkbox" @bind="edit.Api" /> Kubernetes API unavailable</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="Missing or unready nodes" type="checkbox" @bind="edit.Nodes" /> Missing or unready nodes</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="etcd disagreement or outage" type="checkbox" @bind="edit.Etcd" /> etcd disagreement or outage</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="Talos service failure" type="checkbox" @bind="edit.Services" /> Talos service failure</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="Integration health and GitOps sync" type="checkbox" @bind="edit.Integrations" /> Integration health and GitOps sync</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="Unready workload pods" type="checkbox" @bind="edit.Workloads" /> Unready workload pods</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="Missing or powered-off VMs" type="checkbox" @bind="edit.Inventory" /> Missing or powered-off VMs</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="Client certificate renewal" type="checkbox" @bind="edit.Certificates" /> Client certificate renewal</label>
+                        <label><input data-ask-topic="alerts" data-ask-label="High VM utilization" type="checkbox" @bind="edit.Utilization" /> High VM utilization</label>
                     </div>
                     <div class="pair">
-                        <label>CPU threshold (%)<input type="number" min="1" max="100" @bind="edit.Cpu" disabled="@(!edit.Utilization)" /></label>
-                        <label>Memory threshold (%)<input type="number" min="1" max="100" @bind="edit.Memory" disabled="@(!edit.Utilization)" /></label>
-                        <label>Certificate warning (days)<input type="number" min="1" max="365" @bind="edit.Days" disabled="@(!edit.Certificates)" /></label>
-                        <label>Consecutive checks to trigger<input type="number" min="1" max="10" @bind="edit.Samples" /></label>
+                        <label>CPU threshold (%)<input data-ask-topic="alerts" data-ask-label="CPU threshold (%)" type="number" min="1" max="100" @bind="edit.Cpu" disabled="@(!edit.Utilization)" /></label>
+                        <label>Memory threshold (%)<input data-ask-topic="alerts" data-ask-label="Memory threshold (%)" type="number" min="1" max="100" @bind="edit.Memory" disabled="@(!edit.Utilization)" /></label>
+                        <label>Certificate warning (days)<input data-ask-topic="alerts" data-ask-label="Certificate warning (days)" type="number" min="1" max="365" @bind="edit.Days" disabled="@(!edit.Certificates)" /></label>
+                        <label>Consecutive checks to trigger<input data-ask-topic="alerts" data-ask-label="Consecutive checks to trigger" type="number" min="1" max="10" @bind="edit.Samples" /></label>
                     </div>
                     <p>One healthy check resolves an alert. A failed background sample always counts toward a monitoring alert.</p>
                     <section class="stack">
                         <h2>Activity notifications</h2>
                         <p>Record future outcomes in the activity list and send them to the same webhook when enabled. Clearing a category cancels its pending deliveries.</p>
                         <div class="pair">
-                            <label><input type="checkbox" @bind="edit.ActivityDeployments" /> Cluster deployments</label>
-                            <label><input type="checkbox" @bind="edit.ActivityMaintenance" /> Maintenance and machine configuration</label>
-                            <label><input type="checkbox" @bind="edit.ActivityUpgrades" /> Talos upgrades and rollbacks</label>
-                            <label><input type="checkbox" @bind="edit.ActivityTeardown" /> Cluster teardown</label>
-                            <label><input type="checkbox" @bind="edit.ActivityIntegrations" /> Integration installations</label>
-                            <label><input type="checkbox" @bind="edit.ActivityGitOps" /> GitOps sync configuration</label>
-                            <label><input type="checkbox" @bind="edit.ActivitySnapshots" /> etcd snapshots</label>
+                            <label><input data-ask-topic="notifications" data-ask-label="Cluster deployments" type="checkbox" @bind="edit.ActivityDeployments" /> Cluster deployments</label>
+                            <label><input data-ask-topic="notifications" data-ask-label="Maintenance and machine configuration" type="checkbox" @bind="edit.ActivityMaintenance" /> Maintenance and machine configuration</label>
+                            <label><input data-ask-topic="notifications" data-ask-label="Talos upgrades and rollbacks" type="checkbox" @bind="edit.ActivityUpgrades" /> Talos upgrades and rollbacks</label>
+                            <label><input data-ask-topic="notifications" data-ask-label="Cluster teardown" type="checkbox" @bind="edit.ActivityTeardown" /> Cluster teardown</label>
+                            <label><input data-ask-topic="notifications" data-ask-label="Integration installations" type="checkbox" @bind="edit.ActivityIntegrations" /> Integration installations</label>
+                            <label><input data-ask-topic="notifications" data-ask-label="GitOps sync configuration" type="checkbox" @bind="edit.ActivityGitOps" /> GitOps sync configuration</label>
+                            <label><input data-ask-topic="notifications" data-ask-label="etcd snapshots" type="checkbox" @bind="edit.ActivitySnapshots" /> etcd snapshots</label>
                         </div>
                         <p>Reports completion or pause, and whether snapshots were verified. An installed GitOps configuration can still be out of sync.</p>
                     </section>
@@ -67,7 +67,7 @@
                         <p>Send the cluster name, rule, timestamp, event ID and action to a trusted destination. Replacing the URL, credentials or format cancels pending deliveries.</p>
                         @if (inbox.HasWebhook)
                         {
-                            <label><input type="checkbox" @bind="clear" @bind:after="RemovalChanged" /> Disable and remove saved webhook and credentials</label>
+                            <label><input data-ask-label="Disable and remove saved webhook and credentials" type="checkbox" @bind="clear" @bind:after="RemovalChanged" /> Disable and remove saved webhook and credentials</label>
                         }
                         @if (!clear)
                         {
@@ -75,7 +75,7 @@
                                 <div>
                                     <label for="alert-format">Webhook format</label>
                                     <div class="select">
-                                        <select id="alert-format" @bind="edit.Format" @bind:after="TargetChanged">
+                                        <select data-ask-value="choice" data-ask-label="Notification format" data-ask-help="Choose a payload format understood by the receiving endpoint." id="alert-format" @bind="edit.Format" @bind:after="TargetChanged">
                                             <option value="JSON">Generic JSON</option>
                                             <option value="Slack">Slack incoming webhook</option>
                                             <option value="Teams">Teams Workflows</option>
@@ -101,7 +101,7 @@
                             <div>
                                 <label for="alert-auth">Webhook authentication</label>
                                 <div class="select">
-                                    <select id="alert-auth" @bind="credentials.Mode" @bind:after="ModeChanged">
+                                    <select data-ask-value="choice" data-ask-label="Webhook authentication" data-ask-help="Choose how the manager authenticates outgoing requests. Credentials stay out of chat." id="alert-auth" @bind="credentials.Mode" @bind:after="ModeChanged">
                                         @if (CanKeep)
                                         {
                                             <option value="Keep">Keep saved credentials · @ModeName(inbox.AuthMode)</option>
@@ -205,8 +205,8 @@
                                         else { <span>Deployment @alert.JobId</span> }
                                     </td>
                                     <td>@alert.Summary</td>
-                                    <td>@Stamp(alert.Opened)</td>
-                                    <td class="@(alert.Delivery == "Failed" ? "warning" : "")">@alert.Delivery</td>
+                                    <td data-ask-value="display" data-ask-label="Alert opened" data-ask-topic="alerts">@Stamp(alert.Opened)</td>
+                                    <td data-ask-value="display" data-ask-label="Alert delivery" data-ask-topic="notifications" class="@(alert.Delivery == "Failed" ? "warning" : "")">@alert.Delivery</td>
                                     <td>
                                         @if (alert.Resolved is long end)
                                         {
@@ -246,8 +246,8 @@
                                 <tr @key="item.Id">
                                     <td>@(job?.Name ?? $"Deployment {item.JobId}")</td>
                                     <td>@ActivityNotifications.Description(item.Code)</td>
-                                    <td>@Stamp(item.Opened)</td>
-                                    <td class="@(item.Delivery == "Failed" ? "warning" : "")">@item.Delivery</td>
+                                    <td data-ask-value="display" data-ask-label="Activity time" data-ask-topic="notifications">@Stamp(item.Opened)</td>
+                                    <td data-ask-value="display" data-ask-label="Activity delivery" data-ask-topic="notifications" class="@(item.Delivery == "Failed" ? "warning" : "")">@item.Delivery</td>
                                 </tr>
                             }
                         </tbody>

@@ -3,10 +3,10 @@
 @attribute [Authorize(Roles = "Administrator")]
 
 <PageTitle>Backups · Talos Cluster Manager</PageTitle>
-<main id="workspace" tabindex="-1" class="workspace stack">
+<main data-ask-topic="backup" id="workspace" tabindex="-1" class="workspace stack">
     <BackupForm @rendermode="new InteractiveServerRenderMode(prerender: false)" />
     <EtcdRestoreGuide />
-    <details class="well">
+    <details data-ask-topic="managerrestore" class="well">
         <summary>Disaster recovery · download an encrypted recovery kit</summary>
         <form method="post" action="/backups/kit" class="stack">
             <AntiforgeryToken />
@@ -14,10 +14,10 @@
             <label>Local administrator password<input type="password" name="password" autocomplete="current-password" required /></label>
             <label>Separate recovery passphrase · at least 20 characters<input type="password" name="phrase" minlength="20" maxlength="512" autocomplete="new-password" required /></label>
             <label>Repeat recovery passphrase<input type="password" name="confirm" minlength="20" maxlength="512" autocomplete="new-password" required /></label>
-            <div><button type="submit">Download recovery kit</button></div>
+            <div><button data-ask-label="Download recovery kit" data-ask-help="Store this encrypted kit offline, separate from its passphrase. Refresh it whenever S3 credentials, settings or protection keys change." type="submit">Download recovery kit</button></div>
         </form>
     </details>
-    <details class="well">
+    <details data-ask-topic="managerrestore" class="well">
         <summary>Start a fresh manager from a backup</summary>
         <ol class="recovery-steps">
             <li>

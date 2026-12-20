@@ -60,12 +60,12 @@
                 <details>
                     <summary>Placement IDs</summary>
                     <dl class="identifier">
-                        <dt>Datacenter</dt><dd>@p.Datacenter</dd>
-                        <dt>VM folder</dt><dd>@p.Folder</dd>
-                        <dt>Compute</dt><dd>@p.Compute</dd>
-                        <dt>Resource pool</dt><dd>@p.Pool</dd>
-                        <dt>Datastore</dt><dd>@p.Datastore</dd>
-                        <dt>Network</dt><dd>@p.Network</dd>
+                        <dt>Datacenter</dt><dd data-ask-value="display" data-ask-label="Datacenter" data-ask-topic="placement">@p.Datacenter</dd>
+                        <dt>VM folder</dt><dd data-ask-value="display" data-ask-label="VM folder" data-ask-topic="folder">@p.Folder</dd>
+                        <dt>Compute</dt><dd data-ask-value="display" data-ask-label="Compute" data-ask-topic="placement">@p.Compute</dd>
+                        <dt>Resource pool</dt><dd data-ask-value="display" data-ask-label="Resource pool" data-ask-topic="pool">@p.Pool</dd>
+                        <dt>Datastore</dt><dd data-ask-value="display" data-ask-label="Datastore" data-ask-topic="storage">@p.Datastore</dd>
+                        <dt>Network</dt><dd data-ask-value="display" data-ask-label="Network" data-ask-topic="dhcp">@p.Network</dd>
                     </dl>
                 </details>
                 <div class="scroll">
@@ -75,8 +75,10 @@
                             @foreach (var node in cluster.Nodes)
                             {
                                 <tr>
-                                    <td>@node.Name</td><td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
-                                    <td>@node.Id</td><td>@(node.Ip ?? "Unknown")</td><td>@(node.Mac ?? "Unknown")</td>
+                                    <td data-ask-value="display" data-ask-label="Machine">@node.Name</td><td>@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
+                                    <td data-ask-value="display" data-ask-label="VM ID">@node.Id</td>
+                                    <td data-ask-label="Guest IP" data-ask-help="@SelectionContext.Network(node.Ip, node.Mac)">@(node.Ip ?? "Unknown")</td>
+                                    <td data-ask-label="MAC" data-ask-help="@SelectionContext.Network(node.Ip, node.Mac)">@(node.Mac ?? "Unknown")</td>
                                 </tr>
                             }
                         </tbody>

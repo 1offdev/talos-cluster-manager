@@ -4,6 +4,22 @@ Open **Ask TCM** in the header after signing in. On a small screen, use the spee
 
 Try “How do I expand my cluster?” followed by “Can it happen automatically?” or “Where do I find it?” The assistant can use the current page, the deployment section and the previous topic. On the new cluster form, ask “Why is DRS disabled?” to include the current placement restriction when one is known.
 
+## Ask about the screen
+
+- Choose **Explain item**, then click or tap a field, label, status, link or button. Ask TCM explains it without activating it or discarding your draft.
+- Choose **Select & ask**, pick the item and type a specific question. For example, select **Worker RAM (GiB)** and ask “What if I change this to 12 GiB?” The answer uses the current plan, including named worker groups. The form stays unchanged.
+- In **Machines**, select the IP or MAC in a **Network** cell. Ask “What are the IP and MAC here?” to see the last recorded pair for that VM. A missing address stays unknown. The column heading explains DHCP.
+- While picking, use **Tab** or **Shift+Tab** to move between controls and headings, **Enter** to choose, or **Esc** to cancel. The picker times out after 50 seconds.
+- The selection stays above the question box for follow-ups. Each question checks the item again, including supported unsaved edits. Use **×** to remove it. Selection is local to this tab. Pick again if the screen changes.
+
+Any visible page item can be targeted. Coverage varies. Reviewed fields and actions have specific explanations. Other items suggest related topics or ask you to select a more specific field. A plan calculation describes the requested configuration, not measured utilization or admission by vCenter. Imported clusters omit the sizing snapshot.
+
+The picker reads numeric, checkbox and date controls by type. It reads only the checked state of a checkbox. Other values require explicit approval in the component, including dropdown labels, cluster and folder names, versions and read-only metrics. Selected network fields can include the displayed node IPv4 and MAC addresses or a reserved VIP. It does not capture screenshots, arbitrary page text, unreviewed text inputs, credentials, confirmation text, logs, command output or configuration files. Selection answers use the built-in guide and calculations even when Granite is enabled. The resulting answers, including any displayed settings, share the same session history as other questions.
+
+### Adding a field
+
+Use a stable `data-ask-label` and a reviewed `data-ask-topic` or `data-ask-help`. Use `data-ask-value="setting"` only for non-sensitive single-line settings, `choice` for safe option captions and `display` on a single reviewed read-only value. Never mark a container of mixed data. Use `data-ask-private` to exclude a sensitive control or subtree. Keep help metadata itself free of credentials and personal information. Test selection with synthetic values and check that unapproved data never enters chat.
+
 ## Following an answer
 
 Ask “How do I create my first cluster?” and choose **Open New cluster**. If vCenter setup is still pending, the answer points to **vCenter settings** first. The destination opens in the same tab. Chat history and your draft stay with you. Save any unfinished form before leaving it.

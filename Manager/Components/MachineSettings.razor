@@ -12,7 +12,7 @@
         @if (!Paused)
         {
             <label>Machine
-                <select @bind="vm" @bind:after="Reset">
+                <select data-ask-value="choice" data-ask-label="Machine" data-ask-help="Select a VM to compare its current settings with the recorded configuration." @bind="vm" @bind:after="Reset">
                     <option value="">Choose a VM</option>
                     @foreach (var node in Job.Nodes)
                     {
@@ -29,9 +29,9 @@
             </p>
             <p>The fingerprint summarizes all configuration documents, including settings hidden here. Upgrades, manual edits and formatting can change it.</p>
             <dl>
-                <dt>Role</dt><dd>@report.Current.Role</dd>
+                <dt>Role</dt><dd data-ask-value="display" data-ask-label="Role" data-ask-topic="topology">@report.Current.Role</dd>
                 <dt>Verified cluster</dt><dd>@Job.Name · https://@(Job.Vip):6443</dd>
-                <dt>Selected documents</dt><dd>@string.Join(", ", report.Current.Documents)</dd>
+                <dt>Selected documents</dt><dd data-ask-value="display" data-ask-label="Selected documents" data-ask-topic="maintenance">@string.Join(", ", report.Current.Documents)</dd>
                 <dt>Editable labels</dt><dd>@Labels(report.Current)</dd>
                 <dt>Fingerprint</dt><dd>@report.Current.Digest[..16]</dd>
             </dl>
@@ -92,7 +92,7 @@
                 <p>KubeNodeConfig holds node labels. Kubernetes can use them to decide where to run pods. Check which workloads select this label before changing it. Replacement VMs use generated settings.</p>
                 <div class="pair">
                     <label>Label
-                        <select @bind="key" @bind:after="Clear">
+                        <select data-ask-value="choice" data-ask-label="Label key" data-ask-help="Select which machine label to review or change." @bind="key" @bind:after="Clear">
                             @foreach (var option in MachineSnapshot.Editable) { <option>@option</option> }
                         </select>
                     </label>

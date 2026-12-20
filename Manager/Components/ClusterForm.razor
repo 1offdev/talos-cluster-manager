@@ -3,7 +3,8 @@
     protected override void OnAfterRender(bool firstRender) =>
         Help.Set("create", compute == "" ? "Choose a compute resource first." : SeparationIssue(controlCount));
 }
-<form class="cluster-form" method="post" @onsubmit="Submit" @onsubmit:preventDefault>
+<form class="cluster-form" data-ask-context="@SelectionContext.For(controlCount, workerCount, cpCpu, cpRam, workerCpu, workerRam, disk,
+    schedule, separate && controlCount > 1, cilium != "", groups.Select(g => g.ToGroup()).ToArray())" method="post" @onsubmit="Submit" @onsubmit:preventDefault>
     <fieldset disabled="@(busy is not null)">
         <div class="cluster-layout">
             <div class="cluster-fields stack">
@@ -16,7 +17,7 @@
                     <div>
                         <FieldTitle For="profile" Title="@FieldGuide.EnvironmentProfile.Title">@FieldGuide.EnvironmentProfile.Answer</FieldTitle>
                         <div class="select">
-                            <select id="profile" name="profile" @bind="profile" @bind:after="ApplyProfile">
+                            <select data-ask-value="choice" id="profile" name="profile" @bind="profile" @bind:after="ApplyProfile">
                                 <option value="">Custom placement and sizing</option>
                                 @foreach (var preset in profiles)
                                 {
@@ -29,13 +30,13 @@
                     <div class="pair">
                         <div>
                             <FieldTitle For="name" Title="@FieldGuide.ClusterName.Title">@FieldGuide.ClusterName.Answer</FieldTitle>
-                            <input id="name" name="name" required minlength="3" maxlength="32" @bind="name" @bind:event="oninput"
+                            <input data-ask-value="setting" id="name" name="name" required minlength="3" maxlength="32" @bind="name" @bind:event="oninput"
                                    pattern="[a-z][a-z0-9\-]+[a-z0-9]" title="Use 3–32 lowercase letters, numbers or hyphens. Start with a letter and end with a letter or number." />
                         </div>
                         <div>
                             <FieldTitle For="vip" Title="@FieldGuide.ReservedKubernetesVIP.Title">@FieldGuide.ReservedKubernetesVIP.Answer</FieldTitle>
                             <div class="select">
-                                <select id="vip" name="vip" required @bind="vip" disabled="@(!Entries.Any(e => e.Available))">
+                                <select data-ask-value="address" data-ask-help="@(vip == "" ? "No Kubernetes VIP selected." : $"Selected Kubernetes VIP — {SelectionContext.Address(vip)}.")" id="vip" name="vip" required @bind="vip" disabled="@(!Entries.Any(e => e.Available))">
                                     <option value="">@(Entries.Any(e => e.Available) ? "Select available VIP" : "No available VIPs")</option>
                                     @foreach (var entry in Entries.Where(e => e.Available && e.Address != gateway && e.Address != f5))
                                     {
@@ -54,13 +55,13 @@
                         </div>
                     }
                     <details>
-                        <summary>Clone configuration or import a YAML template</summary>
+                        <summary data-ask-topic="templates" data-ask-label="Clone configuration or import a YAML template">Clone configuration or import a YAML template</summary>
                         <div class="stack">
                             <p>Copies versions, pod networking, labels, sizing, topology and parent placement. Generates a new name and clears VIPs, folder and child pool requests. Review all settings before deployment.</p>
                             @if (sources.Length > 0)
                             {
                                 <label>Copy settings from
-                                    <select @bind="source">
+                                    <select data-ask-value="choice" data-ask-label="Source cluster" data-ask-help="Copies reusable settings from the selected deployment into this form." @bind="source">
                                         <option value="0">Choose a cluster</option>
                                         @foreach (var item in sources)
                                         {
@@ -84,15 +85,15 @@
                         <p class="success" role="status">Preflight passed. Deploy will create and start @Count VMs in @Endpoint.</p>
                     </div>
                     <div class="pair review-basics">
-                        <dl><dt>Cluster name</dt><dd>@review.Name</dd></dl>
-                        <dl><dt>Reserved Kubernetes VIP</dt><dd class="identifier">@review.Vip</dd></dl>
+                        <dl><dt>Cluster name</dt><dd data-ask-value="display" data-ask-label="Cluster name" data-ask-topic="field:Cluster name">@review.Name</dd></dl>
+                        <dl><dt>Reserved Kubernetes VIP</dt><dd data-ask-value="display" data-ask-label="Reserved Kubernetes VIP" data-ask-topic="vip" class="identifier">@review.Vip</dd></dl>
                         @if (review.Profile != null)
                         {
-                            <dl><dt>Environment profile</dt><dd>@review.Profile</dd></dl>
+                            <dl><dt>Environment profile</dt><dd data-ask-value="display" data-ask-label="Environment profile" data-ask-topic="field:Environment profile">@review.Profile</dd></dl>
                         }
                         @if (review.Labels != null) { <dl><dt>Labels</dt><dd>@review.Labels</dd></dl> }
-                        @if (review.GatewayVip != null) { <dl><dt>Gateway reservation</dt><dd>@review.GatewayVip</dd></dl> }
-                        @if (review.F5Vip != null) { <dl><dt>F5 reservation</dt><dd>@review.F5Vip</dd></dl> }
+                        @if (review.GatewayVip != null) { <dl><dt>Gateway reservation</dt><dd data-ask-value="display" data-ask-label="Gateway reservation" data-ask-topic="gateway">@review.GatewayVip</dd></dl> }
+                        @if (review.F5Vip != null) { <dl><dt>F5 reservation</dt><dd data-ask-value="display" data-ask-label="F5 reservation" data-ask-topic="gateway">@review.F5Vip</dd></dl> }
                     </div>
                 }
 
@@ -153,13 +154,13 @@
                             <div class="pair placement-destination">
                                 @if (review?.Folder is { } target)
                                 {
-                                    <dl><dt>Cluster VM folder</dt><dd>@target.Name · @(target.Id is null ? "Create on deploy" : $"Reuse {target.Id}")</dd></dl>
+                                    <dl><dt>Cluster VM folder</dt><dd data-ask-value="display" data-ask-label="Cluster VM folder" data-ask-topic="folder">@target.Name · @(target.Id is null ? "Create on deploy" : $"Reuse {target.Id}")</dd></dl>
                                 }
                                 else
                                 {
                                     <div>
                                         <FieldTitle For="cluster-folder" Title="@FieldGuide.ClusterVMFolder.Title">@FieldGuide.ClusterVMFolder.Answer</FieldTitle>
-                                        <input id="cluster-folder" maxlength="80" @bind="folderName" @bind:event="oninput" placeholder="@name" />
+                                        <input data-ask-value="setting" id="cluster-folder" maxlength="80" @bind="folderName" @bind:event="oninput" placeholder="@name" />
                                         <p>Defaults to the cluster name. Created if missing.</p>
                                     </div>
                                 }
@@ -167,7 +168,7 @@
                                 {
                                     <div>
                                         <FieldTitle For="new-pool" Title="@FieldGuide.NewChildResourcePool.Title">@FieldGuide.NewChildResourcePool.Answer</FieldTitle>
-                                        <input id="new-pool" name="new-pool" maxlength="80" @bind="childPool" @bind:event="oninput" />
+                                        <input data-ask-value="setting" id="new-pool" name="new-pool" maxlength="80" @bind="childPool" @bind:event="oninput" />
                                         <p>Leave blank to use the selected pool. New pools remain after teardown.</p>
                                     </div>
                                 }
@@ -177,22 +178,22 @@
                              inventory.Pools.FirstOrDefault(p => p.Id == pool) is { } selectedPool)
                         {
                             <div class="placement-preview" aria-label="Placement preview">
-                                <div>VM folder <strong>@(parent.Name.TrimEnd('/') + "/" + ClusterFolderName)</strong></div>
-                                <div>Resource pool <strong>@selectedPool.Name@(string.IsNullOrWhiteSpace(childPool) ? "" : " / " + childPool.Trim())</strong></div>
+                                <div>VM folder <strong data-ask-label="VM folder" data-ask-topic="folder" data-ask-value="display">@(parent.Name.TrimEnd('/') + "/" + ClusterFolderName)</strong></div>
+                                <div>Resource pool <strong data-ask-label="Resource pool" data-ask-topic="pool" data-ask-value="display">@selectedPool.Name@(string.IsNullOrWhiteSpace(childPool) ? "" : " / " + childPool.Trim())</strong></div>
                             </div>
                         }
                         @if (review?.NewPool is { } requested)
                         {
                             <div class="well stack">
                                 <p>The new resource pool will remain after teardown. vCenter will apply normal shares without explicit limits.</p>
-                                <label><input type="checkbox" id="accept-pool" name="accept-pool" @bind="acceptPool" /> Create child pool “@requested.Name” under the selected resource pool</label>
+                                <label><input data-ask-value="toggle" type="checkbox" id="accept-pool" name="accept-pool" data-ask-topic="pool" data-ask-label="Create child pool" data-ask-help="Confirm creation of a new CPU and memory resource pool under the chosen parent." @bind="acceptPool" /> Create child pool “@requested.Name” under the selected resource pool</label>
                             </div>
                         }
                         @if (review?.Folder is { Occupied: true } existing)
                         {
                             <div class="well stack">
                                 <p class="warning" role="alert">The folder “@existing.Name” is not empty. Existing items will stay in place.</p>
-                                <label><input type="checkbox" id="accept-folder" @bind="acceptOccupied" /> Add the cluster VMs to this folder</label>
+                                <label><input data-ask-value="toggle" type="checkbox" id="accept-folder" data-ask-topic="folder" data-ask-label="Reuse occupied folder" data-ask-help="Confirm placement alongside existing VMs. Check the parent path and existing contents first." @bind="acceptOccupied" /> Add the cluster VMs to this folder</label>
                             </div>
                         }
                     }
@@ -201,11 +202,11 @@
                 @if (review is null)
                 {
                     <details class="advanced-settings">
-                        <summary>Advanced settings</summary>
-                        <h3>Node topology</h3>
+                        <summary data-ask-label="Advanced settings" data-ask-topic="topology" data-ask-help="Expand to change the topology, versions, pod networking and VM sizing before preflight.">Advanced settings</summary>
+                        <h3 data-ask-topic="topology">Node topology</h3>
                         <FieldTitle For="topology" Title="@FieldGuide.TopologyPreset.Title">@FieldGuide.TopologyPreset.Answer</FieldTitle>
                         <div class="select">
-                            <select id="topology" @bind="preset" @bind:after="Preset">
+                            <select data-ask-value="choice" id="topology" @bind="preset" @bind:after="Preset">
                                 <option value="Standard">Standard · 3 control planes, 2 workers</option>
                                 <option value="Sandbox">Sandbox · 1 combined node</option>
                                 <option value="Development">Development · 1 control plane, 1 worker</option>
@@ -214,27 +215,27 @@
                             </select><Icon Name="chevron-down" />
                         </div>
                         <div class="pair">
-                            <div>
+                            <div data-ask-topic="controls">
                                 <label for="controls">Control planes</label>
-                                <div class="select"><select id="controls" @bind="controlCount" @bind:after='() => preset = "Custom"'>
+                                <div class="select"><select data-ask-value="choice" data-ask-label="Control planes" id="controls" @bind="controlCount" @bind:after='() => preset = "Custom"'>
                                     <option value="1">1</option><option value="3">3</option>
                                 </select><Icon Name="chevron-down" /></div>
                             </div>
-                            <div><label for="workers">General workers</label>
-                                <input id="workers" type="number" min="0" max="24" @bind="workerCount" @bind:event="oninput" @bind:after='() => preset = "Custom"' />
+                            <div data-ask-topic="workers"><label for="workers">General workers</label>
+                                <input data-ask-label="General workers" id="workers" data-ask-value="number" type="number" min="0" max="24" @bind="workerCount" @bind:event="oninput" @bind:after='() => preset = "Custom"' />
                             </div>
                         </div>
-                        <label><input id="schedule" type="checkbox" @bind="schedule" @bind:after='() => preset = "Custom"' /> Allow workloads on control planes</label>
+                        <label data-ask-topic="topology"><input data-ask-label="Allow workloads on control planes" id="schedule" data-ask-value="toggle" type="checkbox" @bind="schedule" @bind:after='() => preset = "Custom"' /> Allow workloads on control planes</label>
                         @if (controlCount > 1)
                         {
-                            <label><input type="checkbox" disabled="@(!separate && SeparationIssue(controlCount) != null)" @bind="separate" /> Separate control planes across ESXi hosts using DRS</label>
-                            <p>@(SeparationIssue(controlCount) ?? "DRS keeps these VMs on separate physical hosts. Preflight checks DRS, permissions and host capacity.")</p>
+                            <label data-ask-topic="drs" data-ask-label="Host separation"><input data-ask-value="toggle" type="checkbox" disabled="@(!separate && SeparationIssue(controlCount) != null)" @bind="separate" /> Separate control planes across ESXi hosts using DRS</label>
+                            <p data-ask-topic="drs">@(SeparationIssue(controlCount) ?? "DRS keeps these VMs on separate physical hosts. Preflight checks DRS, permissions and host capacity.")</p>
                         }
-                        <h3>Software and networking</h3>
+                        <h3 data-ask-topic="field:Pod network (CNI)" data-ask-label="Software and networking">Software and networking</h3>
                         <div class="pair">
                             <div>
                                 <FieldTitle For="talos-version" Title="@FieldGuide.TalosVersion.Title">@FieldGuide.TalosVersion.Answer</FieldTitle>
-                                <div class="select"><select id="talos-version" @bind="talos">
+                                <div class="select"><select data-ask-value="choice" id="talos-version" @bind="talos">
                                     @foreach (var release in Release.Supported)
                                     {
                                         <option value="@release.Version">@release.Version</option>
@@ -243,7 +244,7 @@
                             </div>
                             <div>
                                 <FieldTitle For="kubernetes-version" Title="@FieldGuide.KubernetesVersion.Title">@FieldGuide.KubernetesVersion.Answer</FieldTitle>
-                                <div class="select"><select id="kubernetes-version" @bind="kubernetes">
+                                <div class="select"><select data-ask-value="choice" id="kubernetes-version" @bind="kubernetes">
                                     @foreach (var version in Release.Kubernetes)
                                     {
                                         <option value="@version">@version</option>
@@ -253,7 +254,7 @@
                         </div>
                         <div>
                             <FieldTitle For="pod-network" Title="@FieldGuide.PodNetwork.Title">@FieldGuide.PodNetwork.Answer</FieldTitle>
-                            <div class="select"><select id="pod-network" @bind="cilium">
+                            <div class="select"><select data-ask-value="choice" id="pod-network" @bind="cilium">
                                 <option value="">Flannel</option>
                                 <option value="@CiliumBootstrap.Version">Cilium @CiliumBootstrap.Version + Hubble (lab)</option>
                             </select><Icon Name="chevron-down" /></div>
@@ -269,43 +270,43 @@
                             <OptionalVip Title="F5 virtual server VIP" Id="f5" Entries="Entries" @bind-Value="f5" Exclude="@(new[] { vip, gateway })" />
                         </div>
                         <p>Optional reservations only. Configure Gateway routing and F5 separately.</p>
-                        <h3>Hardware per node</h3>
-                        <div class="pair">
+                        <h3 data-ask-topic="@FieldGuide.CapacityRequired.Id">Hardware per node</h3>
+                        <div class="pair" data-ask-topic="@FieldGuide.CapacityRequired.Id">
                             <div>
                                 <FieldTitle For="cp-cpu" Title="@FieldGuide.ControlPlaneVCPUs.Title">@FieldGuide.ControlPlaneVCPUs.Answer</FieldTitle>
-                                <input type="number" name="cp-cpu" id="cp-cpu" min="2" max="64" required @bind="cpCpu" @bind:event="oninput" />
+                                <input data-ask-value="number" type="number" name="cp-cpu" id="cp-cpu" min="2" max="64" required @bind="cpCpu" @bind:event="oninput" />
                             </div>
                             <div>
                                 <FieldTitle For="cp-ram" Title="@FieldGuide.ControlPlaneRAM.Title">@FieldGuide.ControlPlaneRAM.Answer</FieldTitle>
-                                <input type="number" name="cp-ram" id="cp-ram" min="4" max="256" required @bind="cpRam" @bind:event="oninput" />
+                                <input data-ask-value="number" type="number" name="cp-ram" id="cp-ram" min="4" max="256" required @bind="cpRam" @bind:event="oninput" />
                             </div>
                             <div>
                                 <FieldTitle For="worker-cpu" Title="@FieldGuide.WorkerVCPUs.Title">@FieldGuide.WorkerVCPUs.Answer</FieldTitle>
-                                <input type="number" name="worker-cpu" id="worker-cpu" min="2" max="64" required @bind="workerCpu" @bind:event="oninput" />
+                                <input data-ask-value="number" type="number" name="worker-cpu" id="worker-cpu" min="2" max="64" required @bind="workerCpu" @bind:event="oninput" />
                             </div>
                             <div>
                                 <FieldTitle For="worker-ram" Title="@FieldGuide.WorkerRAM.Title">@FieldGuide.WorkerRAM.Answer</FieldTitle>
-                                <input type="number" name="worker-ram" id="worker-ram" min="4" max="256" required @bind="workerRam" @bind:event="oninput" />
+                                <input data-ask-value="number" type="number" name="worker-ram" id="worker-ram" min="4" max="256" required @bind="workerRam" @bind:event="oninput" />
                             </div>
                             <div>
                                 <FieldTitle For="disk" Title="@FieldGuide.DiskPerVM.Title">@FieldGuide.DiskPerVM.Answer</FieldTitle>
-                                <input type="number" name="disk" id="disk" min="50" max="2048" required @bind="disk" @bind:event="oninput" />
+                                <input data-ask-value="number" type="number" name="disk" id="disk" min="50" max="2048" required @bind="disk" @bind:event="oninput" />
                             </div>
                         </div>
                     </details>
                     <details>
-                        <summary>Named worker groups (@groups.Count)</summary>
+                        <summary data-ask-topic="taints">Named worker groups (@groups.Count)</summary>
                         <p>A worker group (also called a node pool) adds matching VMs to the base layout. Resize it later in Maintenance. Groups with host separation have a fixed size.</p>
                         <p>Use a node selector to target a label. A toleration lets a pod pass a matching taint. Pod anti-affinity can keep replicas on different nodes.</p>
                         <div class="actions">
                             <div class="select">
-                                <select aria-label="Worker group preset" id="group-type" @bind="groupType">
+                                <select data-ask-value="choice" data-ask-label="Worker group preset" data-ask-help="Sets starting values for a group of workers. Review sizing and scheduling before adding it." aria-label="Worker group preset" id="group-type" @bind="groupType">
                                     <option value="application">Application</option><option value="storage">Storage</option>
                                     <option value="runner">CI/CD · GitHub ARC</option><option value="database">Database</option>
                                     <option value="gateway">Gateway</option><option value="monitoring">Monitoring</option>
                                 </select><Icon Name="chevron-down" />
                             </div>
-                            <button type="button" disabled="@(groups.Count >= 12)" @onclick="AddGroup">Add worker group</button>
+                            <button data-ask-topic="taints" type="button" disabled="@(groups.Count >= 12)" @onclick="AddGroup">Add worker group</button>
                         </div>
                         @foreach (var g in groups)
                         {
@@ -320,20 +321,20 @@
                                     <p>The disk here holds Talos. Provide separate durable storage and verify erasure coding across physical failure domains.</p>
                                 }
                                 <div class="pair">
-                                    <label>Group name<input maxlength="15" required @bind="g.Name" /></label>
-                                    <label>Workers<input type="number" required min="1" max="24" @bind="g.Count" @bind:event="oninput" /></label>
-                                    <label>vCPUs per worker<input type="number" min="2" max="64" required @bind="g.Cpu" @bind:event="oninput" /></label>
-                                    <label>RAM per worker (GiB)<input type="number" min="4" max="256" required @bind="g.Ram" @bind:event="oninput" /></label>
-                                    <label>OS disk per worker (GiB)<input type="number" min="50" max="2048" required @bind="g.Disk" @bind:event="oninput" /></label>
-                                    <label>Node labels<input maxlength="256" @bind="g.Labels" /></label>
-                                    <label>Node taints<input maxlength="256" placeholder="workload=storage:NoSchedule" @bind="g.Taints" /></label>
+                                    <label>Group name<input data-ask-value="setting" maxlength="15" required data-ask-topic="taints" data-ask-label="Group name" data-ask-help="Choose a unique short name for a set of workers with the same sizing and placement." @bind="g.Name" /></label>
+                                    <label>Workers<input data-ask-value="number" type="number" required min="1" max="24" data-ask-topic="taints" data-ask-label="Workers in this group" data-ask-help="These VMs are added to the general workers. The entire cluster can have at most 25 VMs." @bind="g.Count" @bind:event="oninput" /></label>
+                                    <label>vCPUs per worker<input data-ask-value="number" type="number" min="2" max="64" required data-ask-topic="taints" data-ask-label="Group vCPUs per worker" data-ask-help="Each worker in this group gets this CPU allocation independently of the general workers." @bind="g.Cpu" @bind:event="oninput" /></label>
+                                    <label>RAM per worker (GiB)<input data-ask-value="number" type="number" min="4" max="256" required data-ask-topic="taints" data-ask-label="Group RAM per worker (GiB)" data-ask-help="Each worker in this group gets this amount of memory. Reserve headroom for the OS and system pods." @bind="g.Ram" @bind:event="oninput" /></label>
+                                    <label>OS disk per worker (GiB)<input data-ask-value="number" type="number" min="50" max="2048" required data-ask-topic="taints" data-ask-label="Group OS disk per worker (GiB)" data-ask-help="Each worker in this group gets a separate Talos OS disk. Plan persistent application storage separately." @bind="g.Disk" @bind:event="oninput" /></label>
+                                    <label>Node labels<input maxlength="256" data-ask-topic="taints" data-ask-label="Node labels" data-ask-help="Use key=value pairs to identify these workers to the scheduler." @bind="g.Labels" /></label>
+                                    <label>Node taints<input maxlength="256" placeholder="workload=storage:NoSchedule" data-ask-topic="taints" data-ask-label="Node taints" data-ask-help="Use NoSchedule to keep new pods off these workers unless they tolerate the taint." @bind="g.Taints" /></label>
                                 </div>
-                                <label><input type="checkbox" disabled="@(!g.Separate && SeparationIssue(g.Count) != null)" @bind="g.Separate" /> Separate these workers across ESXi hosts using DRS</label>
-                                <p>@(SeparationIssue(g.Count) ?? "DRS keeps these VMs on separate physical hosts. Preflight checks DRS, permissions and host capacity.")</p>
+                                <label data-ask-topic="drs" data-ask-label="Host separation"><input data-ask-value="toggle" type="checkbox" disabled="@(!g.Separate && SeparationIssue(g.Count) != null)" @bind="g.Separate" /> Separate these workers across ESXi hosts using DRS</label>
+                                <p data-ask-topic="drs">@(SeparationIssue(g.Count) ?? "DRS keeps these VMs on separate physical hosts. Preflight checks DRS, permissions and host capacity.")</p>
                                 @if (inventory != null && compute != "")
                                 {
                                     <details>
-                                        <summary>Override placement</summary>
+                                        <summary data-ask-topic="placement" data-ask-label="Override placement">Override placement</summary>
                                         <p>Existing VM folders are reused directly. Networks require DHCP and routing to the control planes and API VIP.</p>
                                         <div class="pair">
                                             <GroupPlacement Title="Resource pool" Options="inventory.Pools" @bind-Value="g.Pool" />
@@ -347,12 +348,12 @@
                         }
                     </details>
                     <details>
-                        <summary>Save environment profile</summary>
+                        <summary data-ask-topic="field:Environment profile" data-ask-label="Save environment profile">Save environment profile</summary>
                         <p>Save the selected inventory IDs, VM sizes, topology and worker groups for this vCenter. Cluster names, VIPs, child pools and cluster folders stay specific to each deployment.</p>
                         <div class="stack">
                             <div>
                                 <label for="profile-name">New profile name</label>
-                                <input id="profile-name" name="profile-name" maxlength="48" placeholder="Development" @bind="profileName" @bind:event="oninput" />
+                                <input data-ask-value="setting" id="profile-name" name="profile-name" maxlength="48" placeholder="Development" data-ask-topic="field:Environment profile" data-ask-label="New profile name" data-ask-help="Name a reusable set of placement, topology and sizing preferences for this vCenter." @bind="profileName" @bind:event="oninput" />
                             </div>
                             <div class="actions">
                                 @if (ActiveProfile != null)
@@ -369,27 +370,27 @@
                     }
                 }
             </div>
-            <section class="capacity-summary" aria-label="Capacity required">
+            <section data-ask-topic="@FieldGuide.CapacityRequired.Id" class="capacity-summary" aria-label="Capacity required">
                 <FieldTitle Title="@FieldGuide.CapacityRequired.Title">@FieldGuide.CapacityRequired.Answer</FieldTitle>
-                <div class="totals" aria-live="polite">
-                    <dl><dt>vCPUs</dt><dd>@(controlCount * cpCpu + workerCount * workerCpu + groups.Sum(g => g.Count * g.Cpu))</dd></dl>
-                    <dl><dt>RAM</dt><dd>@(controlCount * cpRam + workerCount * workerRam + groups.Sum(g => g.Count * g.Ram)) GiB</dd></dl>
-                    <dl><dt>Disk</dt><dd>@((controlCount + workerCount) * disk + groups.Sum(g => g.Count * g.Disk)) GiB</dd></dl>
+                <div data-ask-topic="field:Capacity required" class="totals" aria-live="polite">
+                    <dl><dt>vCPUs</dt><dd data-ask-value="display" data-ask-label="vCPUs" data-ask-topic="field:Capacity required">@(controlCount * cpCpu + workerCount * workerCpu + groups.Sum(g => g.Count * g.Cpu))</dd></dl>
+                    <dl><dt>RAM</dt><dd data-ask-value="display" data-ask-label="RAM" data-ask-topic="field:Capacity required">@(controlCount * cpRam + workerCount * workerRam + groups.Sum(g => g.Count * g.Ram)) GiB</dd></dl>
+                    <dl><dt>Disk</dt><dd data-ask-value="display" data-ask-label="Disk" data-ask-topic="field:Capacity required">@((controlCount + workerCount) * disk + groups.Sum(g => g.Count * g.Disk)) GiB</dd></dl>
                 </div>
-                <div class="capacity-count"><Icon Name="server-stack" /><strong>@Count @(Count == 1 ? "virtual machine" : "virtual machines")</strong></div>
-                <div class="capacity-role"><strong>@controlCount @(controlCount == 1 ? "control plane" : "control planes")</strong>
-                    <p>@cpCpu vCPU · @cpRam GiB RAM · @disk GiB disk each</p>
+                <div data-ask-topic="topology" class="capacity-count"><Icon Name="server-stack" /><strong>@Count @(Count == 1 ? "virtual machine" : "virtual machines")</strong></div>
+                <div data-ask-topic="controls" class="capacity-role"><strong>@controlCount @(controlCount == 1 ? "control plane" : "control planes")</strong>
+                    <p><span data-ask-topic="@FieldGuide.ControlPlaneVCPUs.Id">@cpCpu vCPU</span> · <span data-ask-topic="@FieldGuide.ControlPlaneRAM.Id">@cpRam GiB RAM</span> · <span data-ask-topic="@FieldGuide.DiskPerVM.Id">@disk GiB disk</span> each</p>
                 </div>
                 @if (workerCount > 0)
                 {
-                    <div class="capacity-role"><strong>@workerCount general @(workerCount == 1 ? "worker" : "workers")</strong>
-                        <p>@workerCpu vCPU · @workerRam GiB RAM · @disk GiB disk each</p>
+                    <div data-ask-topic="workers" class="capacity-role"><strong>@workerCount general @(workerCount == 1 ? "worker" : "workers")</strong>
+                        <p><span data-ask-topic="@FieldGuide.WorkerVCPUs.Id">@workerCpu vCPU</span> · <span data-ask-topic="@FieldGuide.WorkerRAM.Id">@workerRam GiB RAM</span> · <span data-ask-topic="@FieldGuide.DiskPerVM.Id">@disk GiB disk</span> each</p>
                     </div>
                 }
-                <p class="capacity-versions">Talos @talos · Kubernetes @kubernetes · DHCP</p>
+                <p class="capacity-versions" data-ask-topic="dhcp"><span data-ask-value="display" data-ask-topic="@FieldGuide.TalosVersion.Id">Talos @talos</span> · <span data-ask-value="display" data-ask-topic="@FieldGuide.KubernetesVersion.Id">Kubernetes @kubernetes</span> · DHCP</p>
                 @if (cilium == "")
                 {
-                    <p>Pod network · Flannel</p>
+                    <p data-ask-topic="@FieldGuide.PodNetwork.Id">Pod network · Flannel</p>
                 }
                 else
                 {
@@ -397,10 +398,10 @@
                     <p class="warning">Lab only. Kubernetes @kubernetes is outside Cilium’s published test matrix. Verify connectivity and policies before running workloads.</p>
                     @if (review != null)
                     {
-                        <label><input id="accept-cilium" type="checkbox" @bind="acceptCilium" /> Deploy this combination for testing</label>
+                        <label><input id="accept-cilium" data-ask-value="toggle" type="checkbox" data-ask-topic="cilium" data-ask-label="Deploy for testing" data-ask-help="Accept a Kubernetes and Cilium combination outside the published test matrix." @bind="acceptCilium" /> Deploy this combination for testing</label>
                     }
                 }
-                <p>Control-plane workloads @(schedule ? "allowed" : "disabled")</p>
+                <p data-ask-topic="topology">Control-plane workloads @(schedule ? "allowed" : "disabled")</p>
                 @if (controlCount == 1) { <p class="warning">No control-plane redundancy. A reboot interrupts API access.</p> }
                 @if (separate && controlCount > 1 || groups.Any(g => g.Separate))
                 {
@@ -418,7 +419,7 @@
                 }
                 @if (review?.Groups?.Any(g => g.Folder != null) == true)
                 {
-                    <label class="warning"><input type="checkbox" @bind="acceptOverrides" /> Reuse the selected existing group folders, including any non-empty folders</label>
+                    <label class="warning"><input data-ask-value="toggle" type="checkbox" data-ask-topic="folder" data-ask-label="Reuse group folders" data-ask-help="Confirm that group workers can share their destination folders with existing inventory." @bind="acceptOverrides" /> Reuse the selected existing group folders, including any non-empty folders</label>
                 }
             </section>
         </div>
@@ -435,7 +436,8 @@
             {
                 <button type="button" @onclick="Edit">Edit settings</button>
             }
-            <button class="primary" type="submit" disabled="@(!Resolved || (review?.CiliumVersion != null && !acceptCilium) || (review?.Groups?.Any(g => g.Folder != null) == true && !acceptOverrides) || (review?.NewPool != null && !acceptPool) || (review?.Folder?.Occupied == true && !acceptOccupied))">
+            <button data-ask-topic="create" data-ask-label="@(review is null ? "Run preflight" : "Deploy")"
+                    data-ask-help="@(review is null ? "Checks the proposed configuration before you commit. Resolve missing placement choices and review capacity first." : "Starts a background deployment that creates VMs. Check the review and acknowledge any warnings first.")" class="primary" type="submit" disabled="@(!Resolved || (review?.CiliumVersion != null && !acceptCilium) || (review?.Groups?.Any(g => g.Folder != null) == true && !acceptOverrides) || (review?.NewPool != null && !acceptPool) || (review?.Folder?.Occupied == true && !acceptOccupied))">
                 @(busy ?? (review is null ? "Run preflight" : "Deploy")) <Icon Name="arrow-right" />
             </button>
         </div>

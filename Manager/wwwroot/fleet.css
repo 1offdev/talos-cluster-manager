@@ -1,3 +1,6 @@
+.fleet-view[hidden] { display: none; }
+.machine-detail > .row { gap: .75rem; overflow-wrap: anywhere; }
+.machine-detail > .row button, .fleet-table .machine-link { scroll-margin-block: calc(var(--header-height) + 1rem); }
 .fleet-view {
     display: grid;
     gap: 1.25rem;

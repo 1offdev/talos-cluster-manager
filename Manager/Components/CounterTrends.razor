@@ -9,7 +9,7 @@
     <div class="row">
         <strong>vCenter performance</strong>
         <div class="select">
-            <select aria-label="History period in hours" @bind="hours">
+            <select data-ask-value="choice" data-ask-label="History period" data-ask-help="Limits the chart to the selected observation period." aria-label="History period in hours" @bind="hours">
                 <option value="1">Last hour</option>
                 <option value="6">Last 6 hours</option>
                 <option value="24">Last 24 hours</option>
@@ -34,7 +34,8 @@
                 var maximum = Math.Max(metric.Percent ? 100d : 1d, points.Max(p => p.Value) ?? 0);
                 var latest = points.Last().Value;
                 <div>
-                    <div class="row"><strong>@metric.Name</strong><span>@(latest?.ToString("0.##") ?? "—") @metric.Unit</span></div>
+                    <div class="row"><strong>@metric.Name</strong><span data-ask-value="display" data-ask-label="@metric.Name"
+                        data-ask-help="The last five-minute interval in the selected period. CPU and memory show mean VM percentages. Throughput sums the selected VMs. A dash means incomplete data.">@(latest?.ToString("0.##") ?? "—") @metric.Unit</span></div>
                     <svg viewBox="0 0 300 68" width="100%" role="img" aria-label="@($"{metric.Name} history for {hours} hours. Chart maximum {maximum:0.##} {metric.Unit}")">
                         <rect x="0" y="0" width="300" height="68" fill="var(--canvas)" />
                         @foreach (var point in points)
@@ -48,7 +49,8 @@
                             </rect>
                         }
                     </svg>
-                    <div class="row"><span>@DateTimeOffset.FromUnixTimeSeconds(start * 300).ToString("HH:mm") UTC</span><span>Max scale @maximum.ToString("0.##")</span></div>
+                    <div class="row"><span>@DateTimeOffset.FromUnixTimeSeconds(start * 300).ToString("HH:mm") UTC</span><span data-ask-value="display" data-ask-label="Chart scale"
+                        data-ask-help="The vertical scale accommodates the highest sample in the period. This is not a capacity limit.">Max scale @maximum.ToString("0.##")</span></div>
                 </div>
             }
         </div>

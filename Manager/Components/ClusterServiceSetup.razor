@@ -17,7 +17,7 @@
         else
         {
             <label>Existing vCenter storage policy
-                <input id="storage-policy" @bind="scope" maxlength="128" />
+                <input data-ask-value="setting" data-ask-label="Storage policy" data-ask-help="The vSphere policy for volumes provisioned through this storage class." id="storage-policy" @bind="scope" maxlength="128" />
             </label>
             <p>Confirm the policy exists and applies to the cluster's datastores. The driver resolves it when a claim is consumed.</p>
         }

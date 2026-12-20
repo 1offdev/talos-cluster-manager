@@ -58,8 +58,48 @@ internal static class AssistantChecks
         Console.WriteLine("PASS Granite access, prompt rejection, grounded excerpts and missing runtime fallback");
     }
 
+    private static void CheckSelection()
+    {
+        var page = new HelpContext();
+        page.Set("create");
+        var chat = new Conversation();
+        chat.Draft("unfinished");
+        const string standard = "3,2,2,4,4,8,50,0,0,0,0,0,0,0,0";
+        var ram = new ElementHelp("input", null, null, FieldGuide.WorkerRAM.Id, "8", standard, false, true, false, false, 4, 256);
+        if (!chat.Explain(ram, page) || chat.Read().Draft != "unfinished" ||
+            chat.Read().History.Single().Reply.Note?.Contains("28 GiB RAM") != true)
+            throw new Exception("Quick explanation lost the draft or plan");
+        if (!chat.Explain(ram, page, "Change to 12 GiB?") || chat.Read().Draft != "" ||
+            chat.Read().History.Last().Reply.Note?.Contains("36 GiB RAM") != true)
+            throw new Exception("Incorrect projected capacity");
+        var setting = ram with { Context = null, Topic = null, Label = "Limit" };
+        if (setting.Explain(page, "Set this to 300?").Note?.Contains("outside the allowed range") != true ||
+            (setting with { Value = "" }).Explain(page, "").Note?.Contains("No value is set") != true)
+            throw new Exception("A setting lost its range or empty state");
+        foreach (var restricted in new[] { "https://example.invalid", "token: canary", "bearer canary", new string('a', 48) })
+            if ((setting with { Value = restricted }).Explain(page, "").Note?.Contains(restricted) != false)
+                throw new Exception("Unsafe value passed through a reviewed setting");
+        var ambiguous = ram with { Topic = null, Value = null };
+        var clarification = ambiguous.Explain(page, "What happens if I increase this to 12 GiB?");
+        if (clarification.Topic != null || clarification.Note?.Contains("Select Worker RAM") != true)
+            throw new Exception("A size change must not become a worker count");
+        if (SelectionContext.Network("invalid-address", "private-value").Contains("private-value") ||
+            !SelectionContext.Network(null, null).Contains("IP not recorded") ||
+            SelectionContext.Address("192.0.2.5/path") != "not recorded")
+            throw new Exception("Network detail was not validated");
+        var secret = ram with { Private = true, Value = "sensitive", Context = "not a plan", Topic = FieldGuide.Password.Id };
+        if (secret.Explain(page, "").Note?.Contains("sensitive") != false ||
+            chat.Explain(secret, page, "password=example") || SelectionContext.Explain(standard + ",1", "", FieldGuide.WorkerRAM) != null)
+            throw new Exception("Unsafe selection data accepted");
+        if (SelectionContext.Explain(standard, "Change to 4", HelpContext.Topic("workers"))?.Contains("44 GiB RAM") != true ||
+            SelectionContext.Explain(standard, "What about quorum?", HelpContext.Topic("controls"))?.Contains("two reachable") != true ||
+            SelectionContext.Explain("logs,4,5", "", null)?.Contains("20 MiB") != true)
+            throw new Exception("Configuration context mismatch");
+    }
+
     internal static void Run()
     {
+        CheckSelection();
         var topics = Knowledge.Topics;
         var timer = Stopwatch.StartNew();
         var engine = HelpEngine.Shared;

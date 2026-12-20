@@ -21,11 +21,12 @@
                             var report = matches.Length == 1 ? matches[0] : null;
                             var result = sample.Stale ? "Stale" : report == null ? "No unique match" : FleetHealth.Versions(Cluster.Plan, [node], matches);
                             <tr @key="node.Name">
-                                <td data-label="VM">@node.Name</td>
-                                <td data-label="Kubernetes node">@(report?.Node ?? "—")</td>
-                                <td data-label="OS image">@(report?.OperatingSystem ?? "—")</td>
-                                <td data-label="Kubelet">@(report?.Version ?? "—")</td>
-                                <td data-label="Comparison" class="@(result == "Match" ? "" : "warning")">@result</td>
+                                <td data-label="VM" data-ask-value="display" data-ask-label="VM" data-ask-topic="machines">@node.Name</td>
+                                <td data-label="Kubernetes node" data-ask-value="display" data-ask-label="Kubernetes node" data-ask-topic="machines">@(report?.Node ?? "—")</td>
+                                <td data-label="OS image" data-ask-value="display" data-ask-label="OS image" data-ask-topic="upgrade">@(report?.OperatingSystem ?? "—")</td>
+                                <td data-label="Kubelet" data-ask-value="display" data-ask-label="Kubelet" data-ask-topic="kubernetes">@(report?.Version ?? "—")</td>
+                                <td data-ask-value="display" data-ask-label="Version comparison"
+                                    data-ask-help="This compares observed OS and kubelet versions to the recorded plan. Stale or unmatched observations need a new check before an upgrade." data-label="Comparison" class="@(result == "Match" ? "" : "warning")">@result</td>
                             </tr>
                         }
                     </tbody>

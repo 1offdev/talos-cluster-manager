@@ -1,6 +1,6 @@
 @inject ConsoleService Service
 
-<div class="stack">
+<div data-ask-topic="runners" class="stack">
     <p class="warning">@AddOn.Get("arc-runners").Impact Avoid untrusted pull requests. A separate namespace alone cannot isolate hostile code from the network.</p>
     @if (review == null)
     {
@@ -9,7 +9,7 @@
         </label>
         <p>Use the HTTPS page URL on GitHub or GitHub Enterprise Server (GHES). The controller must trust the server certificate. Verify your GHES version supports this chart.</p>
         <label>Runner credentials
-            <select id="runner-credentials" @bind="mode" @bind:after="ClearToken">
+            <select data-ask-label="Runner credentials" data-ask-help="Use an existing Secret in arc-runners or create one from a dedicated token with minimal access." data-ask-value="choice" id="runner-credentials" @bind="mode" @bind:after="ClearToken">
                 <option value="existing">Existing Kubernetes Secret</option>
                 <option value="create">Personal access token · create namespace and Secret</option>
             </select>
@@ -27,8 +27,8 @@
         }
         <a href="https://docs.github.com/en/actions/tutorials/use-actions-runner-controller/authenticate-to-the-api" target="_blank" rel="noopener noreferrer">Review GitHub permissions and authentication options</a>
         <div class="pair">
-            <label>Minimum idle runners<input id="runner-min" type="number" min="0" max="20" @bind="min" /></label>
-            <label>Maximum total runners<input id="runner-max" type="number" min="1" max="20" @bind="max" /></label>
+            <label>Minimum idle runners<input data-ask-label="Minimum idle runners" data-ask-help="A warm pool reduces job startup time and consumes resources between jobs. Zero allows scaling down to no runners." data-ask-value="number" id="runner-min" type="number" min="0" max="20" @bind="min" /></label>
+            <label>Maximum total runners<input data-ask-label="Maximum total runners" data-ask-help="Caps simultaneous runner pods. Budget CPU and memory for this count plus the controller and other workloads." data-ask-value="number" id="runner-max" type="number" min="1" max="20" @bind="max" /></label>
         </div>
         <p>Zero idle runners saves capacity between jobs. Each runner requests 0.5 CPU and 1 GiB of memory, with limits of 2 CPU and 4 GiB. Scaling creates pods on available nodes.</p>
         <div class="actions">

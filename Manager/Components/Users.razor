@@ -6,7 +6,7 @@
 @inject SingleSignOn Sso
 
 <PageTitle>@Title · Talos Cluster Manager</PageTitle>
-<main id="workspace" tabindex="-1" class="workspace stack">
+<main data-ask-topic="users" id="workspace" tabindex="-1" class="workspace stack">
     @if (Id == null)
     {
         <UserDirectory Query="@Query" State="@State" />
@@ -51,17 +51,17 @@
                         }
                     </div>
                     <div>
-                        <label><input type="checkbox" name="cluster-admin" checked="@(account?.ClusterAdmin == true)" /> Cluster administrator</label>
+                        <label><input data-ask-label="Cluster administrator" data-ask-help="Grants every action on current and future clusters, including teardown, credentials and terminal access. Direct and group grants survive demotion." data-ask-value="toggle" type="checkbox" name="cluster-admin" checked="@(account?.ClusterAdmin == true)" /> Cluster administrator</label>
                         <p>Grants every action on all current and future clusters, including teardown, configuration downloads and the terminal with vCenter queries. Direct and group grants still apply after demotion.</p>
                     </div>
-                    <label><input type="checkbox" name="enabled" checked="@(account?.Enabled ?? true)" /> Account enabled</label>
+                    <label><input data-ask-label="Account enabled" data-ask-help="Controls whether this account can sign in to the manager. Review cluster permissions separately." data-ask-value="toggle" type="checkbox" name="enabled" checked="@(account?.Enabled ?? true)" /> Account enabled</label>
                 </section>
                 <section id="sso-link" class="stack">
                     <h2>Sign-in method</h2>
                     @if (Sso.Current != null || account?.SsoOnly == true)
                     {
                         <div>
-                            <label><input id="sso-only" name="sso-only" type="checkbox" checked="@(account?.SsoOnly == true)" /> SSO only</label>
+                            <label><input data-ask-topic="sso" data-ask-label="SSO only" data-ask-help="Saving with this enabled removes the local password and passkeys. Verify the provider identity before switching." data-ask-value="toggle" id="sso-only" name="sso-only" type="checkbox" checked="@(account?.SsoOnly == true)" /> SSO only</label>
                             <p>Require the identity provider for every sign-in. Selecting this option removes any local password and passkeys when saved.</p>
                         </div>
                     }
@@ -83,7 +83,7 @@
                         }
                         <div>
                             <label for="member-subject">@(DirectoryClient.Tenant(provider.Issuer) == null ? "Provider subject (sub)" : "Provider identity")</label>
-                            <input id="member-subject" name="subject" autocapitalize="none" spellcheck="false" required="@(account?.SsoOnly == true)" maxlength="512" autocomplete="off"
+                            <input data-ask-topic="sso" data-ask-label="User subject" data-ask-help="Match the exact subject issued for this user by the sign-in provider. Verify the issuer and case before saving." id="member-subject" name="subject" autocapitalize="none" spellcheck="false" required="@(account?.SsoOnly == true)" maxlength="512" autocomplete="off"
                                    value="@(account?.Issuer == provider.Issuer ? account?.Subject : null)" />
                         </div>
                     }
@@ -93,7 +93,7 @@
                         @if (account?.Issuer != null)
                         {
                             <input type="hidden" name="issuer" value="@account.Issuer" />
-                            <label><input type="checkbox" checked name="subject" value="@account.Subject" /> Keep inactive link for @account.Issuer</label>
+                            <label><input data-ask-label="Keep inactive SSO link" type="checkbox" checked name="subject" value="@account.Subject" /> Keep inactive link for @account.Issuer</label>
                         }
                     }
                 </section>
@@ -114,7 +114,7 @@
                     <p>Use at least 14 characters. Users with a local password can also register passkeys.</p>
                     @if (account is { SsoOnly: false })
                     {
-                        <label><input type="checkbox" name="reset-passkeys" /> Remove all registered passkeys for this user</label>
+                        <label><input data-ask-topic="passkeys" data-ask-label="Remove passkeys" data-ask-help="Saving with this checked removes all registered passkeys for this account. Confirm an alternative sign-in method first." type="checkbox" name="reset-passkeys" /> Remove all registered passkeys for this user</label>
                         <p>Disabling the account or setting a new password also removes its passkeys. The user can register new ones after signing in again.</p>
                     }
                 </section>

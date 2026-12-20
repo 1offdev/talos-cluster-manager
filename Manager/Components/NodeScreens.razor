@@ -20,7 +20,7 @@
     @if (page.Length > 1)
     {
         <label class="screen-all screen-scope">Start dashboards for
-            <select @bind="selected" id="dashboard-nodes">
+            <select data-ask-value="choice" data-ask-label="Dashboard nodes" data-ask-help="Run one dashboard or all nodes on the current page. Each active dashboard uses one client." @bind="selected" id="dashboard-nodes">
                 <option value="">All nodes on this page (@(page.Length))</option>
                 @foreach (var node in page)
                 {
@@ -46,7 +46,7 @@
                 @if (shown.Length > 1)
                 {
                     <label class="screen-all" data-running>All nodes on this page
-                        <select data-all disabled>
+                        <select data-ask-value="choice" data-ask-label="Dashboard view" data-ask-help="Changes the Talos dashboard screen across the active panes." data-all disabled>
                             <option value="" disabled>Mixed</option>
                             <option value="summary" selected>F1 Summary</option>
                             <option value="monitor">F2 Monitor</option>

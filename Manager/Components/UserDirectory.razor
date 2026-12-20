@@ -34,7 +34,7 @@ else
         <form method="get" action="/users" class="user-search" role="search" data-enhance="false">
             <input aria-label="Search by username" type="search" name="q" value="@Query" placeholder="Search by username" maxlength="48" />
             <div class="select">
-                <select name="state" aria-label="Account status">
+                <select data-ask-value="choice" data-ask-label="Account status filter" data-ask-help="Limits the list to accounts matching this sign-in status." name="state" aria-label="Account status">
                     <option value="">All statuses</option>
                     <option value="enabled" selected="@(State == "enabled")">Enabled</option>
                     <option value="disabled" selected="@(State == "disabled")">Disabled</option>

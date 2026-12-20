@@ -1,11 +1,11 @@
 @inject ConsoleService Service
 @implements IDisposable
 
-<div class="stack">
+<div data-ask-topic="workers" class="stack">
     <div class="pair">
         <div>
             <FieldTitle For="scale-group" Title="@FieldGuide.WorkerGroup.Title">@FieldGuide.WorkerGroup.Answer</FieldTitle>
-            <select id="scale-group" @bind="selection" @bind:after="Update">
+            <select data-ask-value="choice" id="scale-group" @bind="selection" @bind:after="Update">
                 <option value="">Default · @Job.Plan.WorkerCount workers</option>
                 @foreach (var group in Job.Plan.Groups ?? [])
                 {
@@ -19,24 +19,24 @@
         </div>
         <div>
             <FieldTitle For="scale-count" Title="@FieldGuide.WorkersToAdd.Title">@FieldGuide.WorkersToAdd.Answer</FieldTitle>
-            <input type="number" id="scale-count" min="1" max="@(25 - Job.Nodes.Length)" @bind="input.Count" @bind:event="oninput" @bind:after="Update" />
+            <input data-ask-label="Workers to add" data-ask-help="This is the number of additional VMs. Reserve enough compute, disk and DHCP leases before starting." data-ask-value="number" type="number" id="scale-count" min="1" max="@(25 - Job.Nodes.Length)" @bind="input.Count" @bind:event="oninput" @bind:after="Update" />
         </div>
     </div>
     @if (selection == "+")
     {
         <p>A named group gives similar workloads their own capacity. For example, GitHub Actions Runner Controller (ARC) scales runner pods. This group supplies the VMs those pods run on.</p>
         <div class="pair">
-            <label>Group name<input maxlength="15" placeholder="runner" @bind="input.Name" @bind:event="oninput" @bind:after="Update" /></label>
-            <label>vCPUs per worker<input type="number" min="2" max="64" @bind="input.Cpu" @bind:event="oninput" @bind:after="Update" /></label>
-            <label>RAM per worker (GiB)<input type="number" min="4" max="256" @bind="input.Ram" @bind:event="oninput" @bind:after="Update" /></label>
-            <label>OS disk per worker (GiB)<input type="number" min="50" max="2048" @bind="input.Disk" @bind:event="oninput" @bind:after="Update" /></label>
+            <label>Group name<input data-ask-value="setting" data-ask-label="Worker group name" data-ask-help="Use a short, unique name for workers sharing sizing and placement." maxlength="15" placeholder="runner" @bind="input.Name" @bind:event="oninput" @bind:after="Update" /></label>
+            <label>vCPUs per worker<input data-ask-label="vCPUs per worker" data-ask-help="Multiply by the number of new workers to estimate the group’s added CPU allocation." data-ask-value="number" type="number" min="2" max="64" @bind="input.Cpu" @bind:event="oninput" @bind:after="Update" /></label>
+            <label>RAM per worker (GiB)<input data-ask-label="RAM per worker in GiB" data-ask-help="Allow room for Talos, Kubernetes services and application pods on each VM." data-ask-value="number" type="number" min="4" max="256" @bind="input.Ram" @bind:event="oninput" @bind:after="Update" /></label>
+            <label>OS disk per worker (GiB)<input data-ask-label="OS disk per worker in GiB" data-ask-help="Reserve datastore space for each new VM. Workload volumes need separate capacity." data-ask-value="number" type="number" min="50" max="2048" @bind="input.Disk" @bind:event="oninput" @bind:after="Update" /></label>
             <div>
                 <FieldTitle For="scale-labels" Title="@FieldGuide.NodeLabels.Title">@FieldGuide.NodeLabels.Answer</FieldTitle>
                 <input id="scale-labels" maxlength="256" placeholder="team=build" @bind="input.Labels" @bind:event="oninput" @bind:after="Update" />
             </div>
             <div>
                 <FieldTitle For="scale-taints" Title="@FieldGuide.NodeTaints.Title">@FieldGuide.NodeTaints.Answer</FieldTitle>
-                <input id="scale-taints" maxlength="256" placeholder="workload=runner:NoSchedule" @bind="input.Taints" @bind:event="oninput" @bind:after="Update" />
+                <input data-ask-topic="taints" id="scale-taints" maxlength="256" placeholder="workload=runner:NoSchedule" @bind="input.Taints" @bind:event="oninput" @bind:after="Update" />
             </div>
         </div>
         @if (inventory == null)

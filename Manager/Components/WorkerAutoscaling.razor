@@ -1,6 +1,6 @@
 @inject ConsoleService Service
 
-<section class="stack" aria-labelledby="worker-auto-title">
+<section data-ask-topic="autoscaling" class="stack" aria-labelledby="worker-auto-title">
     <div class="row">
         <h3 id="worker-auto-title">Automatic scale-out</h3>
         @if (!editing && Job.Status == "Complete" && Available.Length > 0 && Job.Nodes.Length < 25 && Toolchain.Current.Ready)
@@ -40,7 +40,7 @@
         var valid = extra > 0 && extra + Job.Nodes.Length <= 25 && cooldown is >= 5 and <= 1440;
         <div class="pair">
             <label>Worker group
-                <select @bind="pool" @bind:after="ResetLimit" disabled="@busy">
+                <select data-ask-value="choice" data-ask-label="Worker group" data-ask-help="Automatic scale-out applies to the chosen group. Its current worker count is the baseline for the limit." @bind="pool" @bind:after="ResetLimit" disabled="@busy">
                     @foreach (var g in Available)
                     {
                         <option @key="g.Name" value="@g.Name">@WorkerPolicy.Label(g.Name) · @g.Count now</option>
@@ -48,12 +48,12 @@
                 </select>
             </label>
             <label>Maximum workers in group
-                <input type="number" min="@(group.Count + 1)" max="@(group.Count + 25 - Job.Nodes.Length)" disabled="@busy"
+                <input data-ask-label="Maximum workers in group" data-ask-help="Includes existing workers. Reserve capacity and DHCP addresses for the difference between current and maximum size." data-ask-value="number" type="number" min="@(group.Count + 1)" max="@(group.Count + 25 - Job.Nodes.Length)" disabled="@busy"
                        @bind="ceiling" @bind:event="oninput" @bind:after="ClearConfirmation" />
             </label>
             <div>
                 <FieldTitle Title="@FieldGuide.Cooldown.Title" For="auto-cooldown">@FieldGuide.Cooldown.Answer</FieldTitle>
-                <input id="auto-cooldown" type="number" min="5" max="1440" disabled="@busy"
+                <input data-ask-label="Cooldown in minutes" data-ask-help="Wait between additions so a new worker has time to join and pick up pending pods." data-ask-value="number" id="auto-cooldown" type="number" min="5" max="1440" disabled="@busy"
                        @bind="cooldown" @bind:event="oninput" @bind:after="ClearConfirmation" />
             </div>
         </div>
@@ -73,7 +73,7 @@
             <input id="auto-confirm" autocomplete="off" disabled="@busy" @bind="confirmation" @bind:event="oninput" />
         </div>
         <div class="actions">
-            <button type="button" class="primary" disabled="@(busy || !valid || confirmation != Job.Name)" @onclick="() => Save(null)">Enable scale-out</button>
+            <button data-ask-label="Enable scale-out" data-ask-help="Matching pending pods can trigger VM creation up to the group limit, even outside maintenance windows." type="button" class="primary" disabled="@(busy || !valid || confirmation != Job.Name)" @onclick="() => Save(null)">Enable scale-out</button>
             <button type="button" disabled="@busy" @onclick="Cancel">Cancel</button>
         </div>
     }

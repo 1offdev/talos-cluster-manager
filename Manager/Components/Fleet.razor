@@ -3,27 +3,59 @@
     var machines = current.SelectMany(j => j.Nodes.Where(n => n.Id != null && !n.Removed)
         .Select(n => (Job: j, Node: n))).ToArray();
     var measured = machines.Where(m => m.Job.Status == "Complete" && Samples.GetValueOrDefault(m.Job.Id) is { Stale: false, Reported: not null }).ToArray();
+    var ready = measured.Count(m => State(m.Job, m.Node) == "Ready");
+    var paused = current.Count(j => j.Status is "Paused" or "Teardown paused" or "Upgrade paused" or "Rollback paused" or "Maintenance paused");
     var rows = machines.Where(m => (filter == "" || filter == (m.Node.Control ? "Control plane" : "Worker")) && Match(m.Job.Plan.Name, m.Node.Name, m.Node.Ip, m.Node.Mac, m.Node.PreviousIp, m.Node.Id,
         m.Node.Group, m.Node.Control ? "Control plane" : "Worker", State(m.Job, m.Node))).ToArray();
     var clusters = Jobs.Where(j => (filter == "" || j.Status == filter) && Match(j.Plan.Name, j.Plan.Vip, j.Plan.Labels, j.Plan.Profile, j.Status, j.Plan.Folder?.Name)).ToArray();
 }
-<div class="fleet-view">
+@if (machine is { } selected)
+{
+    var entry = machines.FirstOrDefault(m => (m.Job.Id, m.Node.Id) == selected);
+    <section class="machine-detail stack" aria-label="Machine details">
+        <div class="row">
+            <button type="button" @ref="back" @onclick="CloseMachine">Back to machines</button>
+            @if (entry.Job != null)
+            {
+                <span>@entry.Job.Plan.Name · @entry.Node.Name</span>
+            }
+        </div>
+        @if (entry.Job != null)
+        {
+            <MachineDetails Job="entry.Job" Machine="entry.Node" @key="selected" />
+        }
+        else
+        {
+            <p role="status">This VM is no longer in the machine inventory.</p>
+        }
+    </section>
+}
+<div class="fleet-view" hidden="@(machine != null)">
     <div class="fleet-stats">
-        <dl><dt>Clusters on record</dt><dd>@current.Length</dd></dl>
-        <dl><dt>VMs on record</dt><dd>@machines.Length</dd></dl>
-        <dl><dt>Nodes ready</dt><dd>@(measured.Length == 0 ? "—" : $"{measured.Count(m => State(m.Job, m.Node) == "Ready")} / {measured.Length}")</dd></dl>
-        <dl><dt>Paused jobs</dt><dd>@current.Count(j => j.Status is "Paused" or "Teardown paused" or "Upgrade paused" or "Rollback paused" or "Maintenance paused")</dd></dl>
+        <dl data-ask-label="Clusters on record" data-ask-help="@($"There are {current.Length} recorded clusters excluding completed teardowns. The list can also include destroyed deployments.")">
+            <dt>Clusters on record</dt><dd>@current.Length</dd>
+        </dl>
+        <dl data-ask-label="VMs on record" data-ask-topic="machines" data-ask-help="@($"There are {machines.Length} recorded VM IDs excluding removed machines. This count does not indicate power or health.")">
+            <dt>VMs on record</dt><dd>@machines.Length</dd>
+        </dl>
+        <dl data-ask-topic="field:Kubernetes readiness" data-ask-label="Nodes ready"
+            data-ask-help="@(measured.Length == 0 ? "No current measurements are available." : $"{ready} of {measured.Length} measured nodes are ready. Only completed deployments with recent Kubernetes measurements count here.")">
+            <dt>Nodes ready</dt><dd>@(measured.Length == 0 ? "—" : $"{ready} / {measured.Length}")</dd>
+        </dl>
+        <dl data-ask-label="Paused jobs" data-ask-help="@($"Paused jobs on record — {paused}. Inspect the latest activity and remaining resources before resuming a paused operation.")">
+            <dt>Paused jobs</dt><dd>@paused</dd>
+        </dl>
     </div>
     @if (!Machines) { <CompareClusters Jobs="Jobs" /> }
     <div class="fleet-tools">
         <div class="fleet-search">
             <Icon Name="magnifying-glass" />
-            <input type="search" id="fleet-search" name="inventory-search" aria-label="Search inventory" placeholder="@(Machines ? "Search name, IP, MAC or VM ID" : "Search name, label or VIP")" @bind="search" @bind:event="oninput" />
+            <input @ref="searchBox" type="search" data-ask-label="Search inventory" data-ask-help="Filters recorded items by name or identifier in this view. Clear filters to see the full inventory." id="fleet-search" name="inventory-search" aria-label="Search inventory" placeholder="@(Machines ? "Search name, IP, MAC or VM ID" : "Search name, label or VIP")" @bind="search" @bind:event="oninput" />
         </div>
         @if (Machines)
         {
             <div class="select">
-                <select name="inventory-filter" aria-label="Filter machine role" @bind="filter">
+                <select data-ask-value="choice" data-ask-label="Machine role filter" name="inventory-filter" aria-label="Filter machine role" @bind="filter">
                     <option value="">All roles</option>
                     <option>Control plane</option>
                     <option>Worker</option>
@@ -34,7 +66,7 @@
         else
         {
             <div class="select">
-                <select name="inventory-filter" aria-label="Filter deployment status" @bind="filter">
+                <select data-ask-value="choice" data-ask-label="Deployment status filter" name="inventory-filter" aria-label="Filter deployment status" @bind="filter">
                     <option value="">All deployments</option>
                     @foreach (var status in Jobs.Select(j => j.Status).Append(filter).Where(s => s != "").Distinct().Order())
                     {
@@ -54,27 +86,33 @@
         @if (Machines && rows.Length > 0)
         {
             <table>
-                <thead><tr><th scope="col">Machine</th><th scope="col">Cluster</th><th scope="col">Role</th><th scope="col">Network</th><th scope="col">Readiness</th></tr></thead>
+                <thead><tr>
+                    <th data-ask-label="Machine" data-ask-topic="machines" scope="col">Machine</th>
+                    <th data-ask-label="Cluster" data-ask-topic="topology" scope="col">Cluster</th>
+                    <th data-ask-label="Role" data-ask-topic="topology" scope="col">Role</th>
+                    <th data-ask-label="Network" data-ask-topic="dhcp" scope="col">Network</th>
+                    <th data-ask-label="Readiness" data-ask-topic="field:Kubernetes readiness" scope="col">Readiness</th>
+                </tr></thead>
                 <tbody>
                     @foreach (var (job, node) in rows)
                     {
                         var status = State(job, node);
                         <tr @key="(job.Id, node.Name)">
-                            <td data-label="Machine">
+                            <td data-ask-label="Machine" data-ask-topic="machines" data-label="Machine">
                                 @if (job.Status == "Complete")
                                 {
-                                    <button type="button" class="text-link" @onclick="() => machine = (job.Id, node.Name)">@node.Name</button>
+                                    <MachineLink Name="@node.Name" Open="button => OpenMachine(job.Id, node.Id!, button)" />
                                 }
                                 else { @node.Name }
-                                <small>@node.Id <CopyValue Value="@(node.Id!)" Label="@($"VM ID for {node.Name}")" /></small>
+                                <small><span data-ask-label="VM ID" data-ask-value="display">@node.Id</span> <CopyValue Value="@(node.Id!)" Label="@($"VM ID for {node.Name}")" /></small>
                             </td>
-                            <td data-label="Cluster"><button type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button></td>
-                            <td data-label="Role">@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
-                            <td data-label="Network">@(node.Ip ?? "—")
+                            <td data-ask-label="Cluster" data-ask-topic="topology" data-label="Cluster"><button type="button" class="text-link" data-ask-value="display" data-ask-label="Cluster" data-ask-help="Opens the deployment details for this cluster." @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button></td>
+                            <td data-ask-label="Role" data-ask-value="display" data-ask-help="@(node.Control ? "This is a control-plane VM. It runs the Kubernetes control plane and participates in etcd quorum." : "This is a worker VM. It runs scheduled workloads and does not vote in etcd.")" data-label="Role">@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
+                            <td data-ask-label="Network" data-ask-help="@SelectionContext.Network(node.Ip, node.Mac)" data-label="Network">@(node.Ip ?? "—")
                                 @if (node.PreviousIp != null) { <p>Was @node.PreviousIp</p> }
                                 <small>@(node.Mac ?? "MAC unknown")</small>
                             </td>
-                            <td data-label="Readiness"><span class="badge" data-status="@status">@status</span></td>
+                            <td data-ask-label="Readiness" data-ask-topic="field:Kubernetes readiness" data-label="Readiness"><span data-ask-value="display" class="badge" data-status="@status">@status</span></td>
                         </tr>
                     }
                 </tbody>
@@ -83,32 +121,39 @@
         else if (!Machines && clusters.Length > 0)
         {
             <table>
-                <thead><tr><th scope="col">Cluster</th><th scope="col">Deployment</th><th scope="col">VIP</th><th scope="col">VM folder</th><th scope="col">Nodes ready</th><th scope="col">Last probe (UTC)</th></tr></thead>
+                <thead><tr>
+                    <th data-ask-label="Cluster" data-ask-topic="topology" scope="col">Cluster</th>
+                    <th data-ask-label="Deployment" data-ask-topic="health" scope="col">Deployment</th>
+                    <th data-ask-label="VIP" data-ask-topic="vip" scope="col">VIP</th>
+                    <th data-ask-label="VM folder" data-ask-topic="folder" scope="col">VM folder</th>
+                    <th data-ask-label="Nodes ready" data-ask-topic="field:Kubernetes readiness" scope="col">Nodes ready</th>
+                    <th data-ask-label="Last probe (UTC)" data-ask-topic="health" scope="col">Last probe (UTC)</th>
+                </tr></thead>
                 <tbody>
                     @foreach (var job in clusters)
                     {
                         var sample = job.Status == "Complete" ? Samples.GetValueOrDefault(job.Id) : null;
                         var expected = job.Nodes.Count(n => !n.Removed);
-                        <tr @key="job.Id">
-                            <td data-label="Cluster"><button type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button>
+                        <tr @key="job.Id" data-ask-context="@SelectionContext.For(job.Plan)">
+                            <td data-ask-label="Cluster" data-ask-topic="topology" data-label="Cluster"><button type="button" class="text-link" data-ask-value="display" data-ask-label="Cluster" data-ask-help="Opens the deployment details for this cluster." @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button>
                             <small>@job.Plan.LayoutSummary()</small>
                             @if (job.Plan.Profile != null) { <small>Environment · @job.Plan.Profile</small> }
                             @if (job.Plan.Labels != null) { <small>@job.Plan.Labels</small> }</td>
-                            <td data-label="Deployment"><span class="badge" data-status="@job.Status">@job.Status</span>
+                            <td data-ask-label="Deployment" data-ask-topic="health" data-label="Deployment"><span data-ask-value="display" class="badge" data-status="@job.Status">@job.Status</span>
                                 @if (job.Status is "Running" or "Queued") { <small>@job.Step</small> }
                             </td>
-                            <td data-label="VIP">@job.Plan.Vip</td>
-                            <td data-label="VM folder">@(job.Plan.Folder?.Name ?? job.Plan.Placement.Folder)</td>
-                            <td data-label="Nodes ready">
+                            <td data-ask-label="VIP" data-ask-topic="vip" data-ask-help="@($"Recorded API address — {SelectionContext.Address(job.Plan.Vip)}.")" data-label="VIP">@job.Plan.Vip</td>
+                            <td data-ask-label="VM folder" data-ask-topic="folder" data-label="VM folder" data-ask-value="display">@(job.Plan.Folder?.Name ?? job.Plan.Placement.Folder)</td>
+                            <td data-ask-label="Nodes ready" data-ask-topic="field:Kubernetes readiness" data-label="Nodes ready">
                                 @if (sample is { Stale: false, Reported: not null } && expected > 0)
                                 {
-                                    <div class="fleet-ready">@sample.Ready / @expected
+                                    <div class="fleet-ready" data-ask-help="@($"{sample.Ready} of {expected} expected nodes were ready at the last probe.")" data-ask-label="Nodes ready">@sample.Ready / @expected
                                         <progress aria-label="Nodes ready" value="@sample.Ready" max="@expected"></progress>
                                     </div>
                                 }
                                 else { <span>@(sample?.Stale == true ? "Stale" : job.Status == "Complete" ? "Unknown" : "—")</span> }
                             </td>
-                            <td data-label="Last probe (UTC)">@(sample?.Checked.ToString("HH:mm:ss") ?? "—")<small>@sample?.Checked.ToString("yyyy-MM-dd")</small></td>
+                            <td data-ask-label="Last probe (UTC)" data-ask-topic="health" data-label="Last probe (UTC)">@(sample?.Checked.ToString("HH:mm:ss") ?? "—")<small>@sample?.Checked.ToString("yyyy-MM-dd")</small></td>
                         </tr>
                     }
                 </tbody>
@@ -123,14 +168,6 @@
             </div>
         }
     </div>
-    @if (Machines && machine != null)
-    {
-        @foreach (var entry in machines.Where(m => (m.Job.Id, m.Node.Name) == machine && m.Job.Status == "Complete"))
-        {
-            <div><button type="button" @onclick="() => machine = null">Close machine details</button></div>
-            <MachineDetails Job="entry.Job" Machine="entry.Node" @key="entry.Node.Name" />
-        }
-    }
     <p>Totals exclude destroyed deployments. Readiness totals use current samples only. For completed clusters, Kubernetes checks run about every 15 seconds and vCenter refreshes last known IP and MAC addresses about once a minute.</p>
 </div>
 
@@ -139,7 +176,37 @@
     [Parameter, EditorRequired] public Dictionary<int, Readiness> Samples { get; set; } = new();
     [Parameter] public bool Machines { get; set; }
     [Parameter] public EventCallback<int> Selected { get; set; }
-    private (int Job, string Name)? machine;
+    private (int Job, string Id)? machine;
+    private ElementReference back, source, searchBox;
+    private bool moveFocus;
+
+    private void OpenMachine(int job, string id, ElementReference button)
+    {
+        machine = (job, id);
+        source = button;
+        moveFocus = true;
+    }
+
+    private void CloseMachine()
+    {
+        machine = null;
+        moveFocus = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!moveFocus) return;
+        moveFocus = false;
+        try { await (machine == null ? source : back).FocusAsync(); }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { }
+        catch (Microsoft.JSInterop.JSException) when (machine == null)
+        {
+            // Live inventory or filters may have removed the originating row.
+            try { await searchBox.FocusAsync(); }
+            catch (Microsoft.JSInterop.JSException) { }
+        }
+    }
+
     private string search = "", filter = "";
     private bool Match(params string?[] fields) => fields.Any(f => f?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) == true);
     private string State(Job job, Node node) => node.Removing ? "Unconfirmed" :

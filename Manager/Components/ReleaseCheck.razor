@@ -26,7 +26,7 @@
             <tbody>
                 <tr>
                     <th scope="row">@ReleaseLink(ReleaseSource.Manager)</th>
-                    <td data-label="Running build">@ReleaseSource.ManagerBuild</td>
+                    <td data-ask-value="display" data-ask-label="Running build" data-ask-topic="version" data-label="Running build">@ReleaseSource.ManagerBuild</td>
                     @Comparison(ReleaseSource.Manager, ReleaseSource.Manager.Current)
                 </tr>
             </tbody>
@@ -44,7 +44,8 @@
                     var source = ReleaseSource.Sources.Single(s => s.Id == pin.Name);
                     <tr @key="pin.Name">
                         <th scope="row">@ReleaseLink(source, pin.Name)</th>
-                        <td data-label="Installed">
+                        <td data-ask-value="display" data-ask-label="Installed tool"
+                            data-ask-help="Verified means the installed tool matches the approved version and SHA-256 digest." data-label="Installed">
                             @if (verified)
                             {
                                 <span class="installed-version">@pin.Version <span class="badge" data-status="Ready">Verified</span></span>
@@ -54,7 +55,8 @@
                                 <span class="badge" data-status="Unavailable">Unverified</span>
                             }
                         </td>
-                        <td data-label="Approved">@pin.Version</td>
+                        <td data-ask-value="display" data-ask-label="Approved tool version"
+                            data-ask-help="The tool version tested with this manager build. A newer upstream release still requires compatibility testing." data-label="Approved">@pin.Version</td>
                         @Comparison(source, pin.Version)
                     </tr>
                 }
@@ -88,7 +90,8 @@
                                 </details>
                             }
                         </td>
-                        <td data-label="Approved">@source.Current</td>
+                        <td data-ask-value="display" data-ask-label="Approved integration version"
+                            data-ask-help="The catalog version offered for installation. Check recorded installs separately for deployed versions." data-label="Approved">@source.Current</td>
                         @Comparison(source, source.Current)
                     </tr>
                 }
@@ -115,8 +118,9 @@
             var version = Catalog.Latest?.Releases.GetValueOrDefault(source.Id)?.Version;
             var status = Catalog.Latest == null ? "Unchecked" : ReleaseSource.Compare(current, version);
         }
-        <td data-label="@(source.Id == "manager" ? "Latest including previews" : "Latest stable")">@(version ?? "—")</td>
-        <td data-label="Comparison">
+        <td data-ask-value="display" data-ask-label="Latest upstream release"
+            data-ask-help="The most recent release found by the check. Manager results include previews. Finding a newer version does not install it." data-label="@(source.Id == "manager" ? "Latest including previews" : "Latest stable")">@(version ?? "—")</td>
+        <td data-ask-value="display" data-ask-label="Release comparison" data-ask-topic="updates" data-label="Comparison">
             @if (status == "Newer release") { <span class="badge" data-status="Assigned">Newer version available</span> }
             else if (status == "Same version" && source.Id != "manager") { <span>Matches approved</span> }
             else { @status }

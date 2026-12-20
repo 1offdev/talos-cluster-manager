@@ -8,7 +8,7 @@
 
 @if (Active)
 {
-    <button type="button" class="ask-toggle" @ref="toggle" aria-label="Ask TCM" title="Ask TCM"
+    <button type="button" data-ask-label="Ask TCM" data-ask-help="Open the local guide to ask about a task, explain a control or browse topics. It cannot run commands." class="ask-toggle" @ref="toggle" aria-label="Ask TCM" title="Ask TCM"
             aria-controls="ask-panel" aria-expanded="@(state.Open ? "true" : "false")" @onclick="Toggle">
         <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 2.5h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H9l-5 3v-3a2.5 2.5 0 0 1-2-2.5V5.5a3 3 0 0 1 3-3Z"/>
@@ -18,17 +18,23 @@
     </button>
     @if (state.Open)
     {
-        <aside id="ask-panel" aria-labelledby="ask-heading" @onkeydown="Key">
-            <div class="ask-head">
-                <h2 id="ask-heading">Ask TCM</h2>
-                <button type="button" aria-pressed="@(browse ? "true" : "false")" @onclick="Browse">@(browse ? "Back to chat" : "Topics")</button>
-                @if (!browse && (state.History.Length > 0 || draft != ""))
-                {
-                    <button type="button" class="ask-clear" @onclick="Clear">Clear chat</button>
-                }
-                <button type="button" aria-label="Close assistant" title="Close (Esc)" @onclick="Toggle">
-                    <svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 4 10 10M14 4 4 14"/></svg>
-                </button>
+        <aside @ref="panel" id="ask-panel" data-ask-label="Ask TCM" data-ask-help="Use Explain item for immediate help or select an item to attach a particular question. Remove a selection to return to general chat." aria-labelledby="ask-heading" @onkeydown="Key">
+            <div>
+                <div class="ask-head">
+                    <h2 id="ask-heading">Ask TCM</h2>
+                    <button type="button" aria-pressed="@(browse ? "true" : "false")" @onclick="Browse">@(browse ? "Back to chat" : "Topics")</button>
+                    @if (!browse && (state.History.Length > 0 || draft != ""))
+                    {
+                        <button type="button" class="ask-clear" @onclick="Clear">Clear chat</button>
+                    }
+                    <button type="button" aria-label="Close assistant" title="Close (Esc)" @onclick="Toggle">
+                        <svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 4 10 10M14 4 4 14"/></svg>
+                    </button>
+                </div>
+                <div class="ask-tools" role="group" aria-label="Ask about the screen">
+                    <button type="button" disabled="@(picking || state.Thinking)" @onclick="() => Pick(true)" title="Select an item for an immediate explanation"><Icon Name="magnifying-glass" />Explain item</button>
+                    <button type="button" disabled="@(picking || state.Thinking)" @onclick="() => Pick(false)" title="Select an item, then type your question"><Icon Name="pencil-square" />Select &amp; ask</button>
+                </div>
             </div>
             @if (browse)
             {
@@ -51,7 +57,7 @@
                     @if (state.History.Length == 0)
                     {
                         <h3>What would you like to do?</h3>
-                        <p>Ask about a setting or task. Answers come from the built-in TCM guide. I can’t run commands or make changes.</p>
+                        <p>Choose Explain item, then click anywhere for help. Use Select &amp; ask to add your own question. Neither runs the selected action.</p>
                         <div class="ask-choices">
                             @foreach (var topic in Help.Suggestions())
                             {
@@ -125,13 +131,20 @@
                 </div>
             }
             <div class="ask-compose">
-                @if (HelpContext.Topic(Help.Page) is { } here && state.History.Length > 0 && state.History[^1].Reply.Topic?.Id != here.Id)
+                @if (selection != null)
+                {
+                    <div class="ask-selection">
+                        <span role="status">Asking about <strong>@selection</strong></span>
+                        <button type="button" @onclick="RemoveSelection" aria-label="Remove selection" title="Remove selection">×</button>
+                    </div>
+                }
+                else if (HelpContext.Topic(Help.Page) is { } here && state.History.Length > 0 && state.History[^1].Reply.Topic?.Id != here.Id)
                 {
                     <button type="button" class="ask-here" @onclick="() => Choose(here)">On this page · @here.Title</button>
                 }
                 @if (warning != null) { <p role="alert" class="warning">@warning</p> }
                 <form @onsubmit="Send" @onsubmit:preventDefault autocomplete="off">
-                    <input @ref="input" id="ask-input" aria-label="Question for TCM" placeholder="Ask a question…" maxlength="320" required
+                    <input @ref="input" id="ask-input" aria-label="Question for TCM" placeholder="@(selection == null ? "Ask a question…" : "Ask about this item…")" maxlength="320" required
                            @bind="draft" @bind:event="oninput" @bind:after="SaveDraft" />
                     <button class="primary" disabled="@state.Thinking" type="submit" aria-label="Send question"><Icon Name="arrow-right" /></button>
                 </form>
@@ -151,8 +164,29 @@
     private ChatState state = new(false, []);
     private string draft = "";
     private string? warning;
-    private ElementReference toggle, input, feed;
-    private IJSObjectReference? module;
+    private ElementReference toggle, input, feed, panel;
+    private string? selection, selectedPage;
+    private bool picking, readingSelection;
+    private sealed class AssistantModule(IJSObjectReference js) : IAsyncDisposable
+    {
+        public async ValueTask<ElementHelp?> Pick(ElementReference panel, bool instant)
+        {
+            try { return await js.InvokeAsync<ElementHelp?>("pick", panel, instant); }
+            catch (JSDisconnectedException) { return null; }
+        }
+        public async ValueTask<ElementHelp?> Current(ElementReference panel)
+        {
+            try { return await js.InvokeAsync<ElementHelp?>("current", panel); }
+            catch (JSDisconnectedException) { return null; }
+        }
+        public async ValueTask Latest(ElementReference feed)
+        {
+            try { await js.InvokeVoidAsync("latest", feed); }
+            catch (JSDisconnectedException) { }
+        }
+        public ValueTask DisposeAsync() => js.DisposeAsync();
+    }
+    private AssistantModule? module;
     private bool focus, scroll, disposed, browse;
     private bool Active => !disposed && user != null && chat != null && Sessions.Assistant(user) == chat;
 
@@ -166,6 +200,7 @@
         Help.Changed -= Refresh;
         warning = null;
         browse = false;
+        selection = null;
         user = principal;
         chat = Sessions.Assistant(user);
         if (chat == null) return;
@@ -192,6 +227,8 @@
             var latest = chat!.Read();
             scroll |= latest.Open && (!state.Open || state.History != latest.History);
             if (latest.History != state.History && latest.History.Length == 0) draft = "";
+            if (!latest.Open || Help.Page != selectedPage || latest.History != state.History && latest.History.Length == 0)
+                selection = null;
             state = latest;
         }
         else
@@ -238,11 +275,46 @@
         warning = null;
         if (Active) chat!.Draft(draft);
     }
+    private void RemoveSelection()
+    {
+        selection = warning = null;
+        focus = true;
+    }
+
+    private async Task Pick(bool instant)
+    {
+        if (picking || readingSelection || !Active || state.Thinking) return;
+        picking = true;
+        var page = Help.Page;
+        try
+        {
+            module ??= new(await JS.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/AskTcm.razor.js"]));
+            var target = await module.Pick(panel, instant);
+            if (!Active || !state.Open || target == null || page != Help.Page) return;
+            selection = target.Name;
+            selectedPage = page;
+            warning = null;
+            browse = false;
+            if (instant && !chat!.Explain(target, Help))
+                warning = "Wait for the previous answer and try again.";
+        }
+        catch (JSDisconnectedException) { }
+        catch (Exception e) when (e is JSException or TaskCanceledException)
+        {
+            warning = "Selection interrupted. Try selecting the item again.";
+        }
+        finally
+        {
+            picking = false;
+            focus = true;
+        }
+    }
+
     private Task Send() => Submit(draft, null);
     private Task Choose(HelpTopic topic) => Submit(topic.Title, topic);
     private async Task Submit(string text, HelpTopic? topic)
     {
-        if (!Active || state.Thinking || string.IsNullOrWhiteSpace(text)) return;
+        if (picking || readingSelection || !Active || state.Thinking || string.IsNullOrWhiteSpace(text)) return;
         focus = true;
         if (text.Length > 320 || Conversation.Sensitive(text))
         {
@@ -250,6 +322,27 @@
             return;
         }
         warning = null;
+        if (selection != null && topic == null && module != null)
+        {
+            ElementHelp? current;
+            readingSelection = true;
+            try { current = await module.Current(panel); }
+            catch (JSDisconnectedException) { return; }
+            catch (Exception e) when (e is JSException or TaskCanceledException) { current = null; }
+            finally { readingSelection = false; }
+            if (!Active || !state.Open || selection == null || draft != text) return;
+            if (current == null || current.Name != selection || selectedPage != Help.Page)
+            {
+                selection = null;
+                warning = "The selected item changed. Select it again.";
+                return;
+            }
+            if (!chat!.Explain(current, Help, text)) { warning = "Wait for the previous answer and try again."; return; }
+            draft = "";
+            browse = false;
+            return;
+        }
+        selection = null;
         draft = "";
         browse = false;
         await chat!.AskAsync(text, Help, topic, Model);
@@ -268,8 +361,8 @@
             if (scroll && state.Open && !browse)
             {
                 scroll = false;
-                module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/AskTcm.razor.js"]);
-                if (!disposed && state.Open) await module.InvokeVoidAsync("latest", feed);
+                module ??= new(await JS.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/AskTcm.razor.js"]));
+                if (!disposed && state.Open) await module.Latest(feed);
             }
         }
         catch (JSDisconnectedException) { }

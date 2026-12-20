@@ -27,7 +27,7 @@ else
         @if (jobs.Length > 1)
         {
             <label class="switcher">Select cluster
-                <select name="assigned" value="@selected" @onchange="ChangeSelection">
+                <select data-ask-value="choice" data-ask-label="Assigned cluster" data-ask-help="Switches the active cluster. Actions depend on your grants." name="assigned" value="@selected" @onchange="ChangeSelection">
                     @foreach (var item in jobs)
                     {
                         <option value="@item.Id">@item.Name · @item.Status</option>

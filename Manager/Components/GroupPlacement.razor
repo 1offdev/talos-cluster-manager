@@ -1,7 +1,7 @@
 <div>
     <label for="@id">@Title</label>
     <div class="select">
-        <select id="@id" value="@Value" @onchange="e => ValueChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)">
+        <select data-ask-value="choice" data-ask-label="@Title" data-ask-help="This override applies to the worker group only. Use the default to inherit cluster placement." id="@id" value="@Value" @onchange="e => ValueChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)">
             <option value="">Use cluster default</option>
             @foreach (var r in Options)
             {

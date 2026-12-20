@@ -3,10 +3,10 @@
     var cpu = Plan.ControlCpu * Plan.ControlCount + Plan.WorkerCpu * Plan.WorkerCount + (Plan.Groups?.Sum(g => g.Count * g.Cpu) ?? 0);
     var ram = Plan.ControlRam * Plan.ControlCount + Plan.WorkerRam * Plan.WorkerCount + (Plan.Groups?.Sum(g => g.Count * g.Ram) ?? 0);
     <div class="pair utilization">
-        <label>CPU · @usage.Cpu.ToString("0.##") / @cpu cores
+        <label data-ask-label="CPU usage" data-ask-help="@($"Kubernetes measured {usage.Cpu:0.##} cores in use against {cpu} provisioned cores.")">CPU · @usage.Cpu.ToString("0.##") / @cpu cores
             <progress max="@cpu" value="@Number(usage.Cpu)" aria-label="CPU usage"></progress>
         </label>
-        <label>Memory · @usage.Memory.ToString("0.##") / @ram GiB
+        <label data-ask-label="Memory usage" data-ask-help="@($"Kubernetes measured {usage.Memory:0.##} GiB of memory in use against {ram} GiB provisioned.")">Memory · @usage.Memory.ToString("0.##") / @ram GiB
             <progress max="@ram" value="@Number(usage.Memory)" aria-label="Memory usage"></progress>
         </label>
     </div>

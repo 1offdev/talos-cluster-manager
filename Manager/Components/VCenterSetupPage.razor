@@ -35,7 +35,7 @@
                     {
                         <div>
                             <label for="setup-mode">Workflow</label>
-                            <select id="setup-mode" aria-describedby="setup-intent">
+                            <select data-ask-value="choice" data-ask-label="Setup mode" data-ask-help="Choose whether to apply a review, export scripts or verify existing access." id="setup-mode" aria-describedby="setup-intent">
                                 <option value="prepare">Review and apply through TCM</option>
                                 <option value="export">Export scripts with read-only access</option>
                                 <option value="verify">Verify an existing service account</option>
@@ -81,7 +81,7 @@
                         {
                             <div>
                                 <label for="@("setup-" + key)">@label</label>
-                                <select name="@key" id="@("setup-" + key)" required></select>
+                                <select data-ask-value="choice" data-ask-label="@label" data-ask-help="Check the inventory location and ID before approving the review." name="@key" id="@("setup-" + key)" required></select>
                             </div>
                         }
                     </div>
@@ -99,7 +99,7 @@
                         <input id="setup-domain" name="domain" maxlength="253" placeholder="sso.example.invalid" spellcheck="false" />
                         <p>Ask the administrator for the local vCenter sign-in domain. It can differ from the server’s DNS domain.</p>
                     </div>
-                    <label hidden="@Cleanup" data-apply><input type="checkbox" name="resume" /> Resume setup for an existing service account using its current password</label>
+                    <label hidden="@Cleanup" data-apply><input data-ask-label="Resume setup" type="checkbox" name="resume" /> Resume setup for an existing service account using its current password</label>
                     <h2>@(Cleanup ? "Original environment layout" : "Environment template")</h2>
                     <div>
                         <label for="setup-env">Environment names</label>
@@ -109,26 +109,26 @@
                     <div class="pair">
                         <div>
                             <label for="setup-root">Managed folder</label>
-                            <input id="setup-root" name="root" required maxlength="48" value="@defaults.Folder" />
+                            <input data-ask-value="setting" data-ask-label="Root VM folder" data-ask-help="Parent for the environment folders created by setup." id="setup-root" name="root" required maxlength="48" value="@defaults.Folder" />
                         </div>
                         <div>
                             <label for="setup-prefix">Resource pool prefix</label>
-                            <input id="setup-prefix" name="prefix" required maxlength="48" value="@defaults.PoolPrefix" />
+                            <input data-ask-value="setting" data-ask-label="Pool prefix" data-ask-help="Adds this prefix to the environment resource pool names." id="setup-prefix" name="prefix" required maxlength="48" value="@defaults.PoolPrefix" />
                         </div>
                     </div>
-                    <label><input type="checkbox" name="pools" checked="@defaults.CreatePools" /> <span id="setup-pools-label">@(Cleanup ? "Setup used dedicated child pools" : "Create resource pools under the selected parent")</span></label>
+                    <label><input data-ask-label="Environment pools" type="checkbox" name="pools" checked="@defaults.CreatePools" /> <span id="setup-pools-label">@(Cleanup ? "Setup used dedicated child pools" : "Create resource pools under the selected parent")</span></label>
                     <p hidden="@Cleanup" id="setup-pool-help">Child pools use vSphere defaults. On a compute cluster, DRS must already be enabled. Adding pools can change resource shares. To reuse one pool, clear this option and select an existing child pool. vCenter does not allow direct grants on the implicit root pool.</p>
                     <div class="well stack" id="setup-tree" aria-live="polite"></div>
                     @if (Cleanup)
                     {
                         <div class="stack">
                             <h2>Choose what to remove</h2>
-                            <label><input type="checkbox" name="remove-access" required /> Remove the matching saved connection, its profiles and eligible direct permissions (required)</label>
+                            <label><input data-ask-label="Remove saved connection" type="checkbox" name="remove-access" required /> Remove the matching saved connection, its profiles and eligible direct permissions (required)</label>
                             <p>Also remove any selected resources below that pass the safety checks.</p>
-                            <label><input type="checkbox" name="remove-folders" /> Empty managed folders, including verified folders from destroyed clusters</label>
-                            <label><input type="checkbox" name="remove-pools" /> Empty environment pools and matching child pools from destroyed clusters</label>
-                            <label><input type="checkbox" name="remove-roles" /> Unused TCM roles</label>
-                            <label><input type="checkbox" name="remove-account" /> Dedicated local SSO service account</label>
+                            <label><input data-ask-label="Remove empty managed folders" type="checkbox" name="remove-folders" /> Empty managed folders, including verified folders from destroyed clusters</label>
+                            <label><input data-ask-label="Remove empty environment pools" type="checkbox" name="remove-pools" /> Empty environment pools and matching child pools from destroyed clusters</label>
+                            <label><input data-ask-label="Remove unused roles" type="checkbox" name="remove-roles" /> Unused TCM roles</label>
+                            <label><input data-ask-label="Remove service account" type="checkbox" name="remove-account" /> Dedicated local SSO service account</label>
                         </div>
                     }
                     <div class="row" hidden="@Cleanup" id="setup-template-options">
@@ -142,7 +142,7 @@
                         </div>
                         <div>
                             <label for="setup-handoff">After verification</label>
-                            <select id="setup-handoff" name="handoff" aria-describedby="setup-effect" required></select>
+                            <select data-ask-value="choice" data-ask-label="After verification" data-ask-help="Determines whether the manager keeps, creates or updates the saved connection." id="setup-handoff" name="handoff" aria-describedby="setup-effect" required></select>
                             <p id="setup-effect" aria-live="polite"></p>
                         </div>
                     </div>
@@ -194,7 +194,7 @@
                         @if (Cleanup)
                         {
                             <p class="warning">This cannot be undone. Older setups lack creation records. Confirm ownership of each unverified item and check for other consumers, including linked vCenters. Stop other administrators and automation from placing resources here while cleanup runs.</p>
-                            <label><input type="checkbox" name="exclusive" required /> I verified that every removal is dedicated to this setup, including any unverified items. I have full inventory visibility and exclusive access during cleanup.</label>
+                            <label><input data-ask-label="Exclusive ownership confirmation" type="checkbox" name="exclusive" required /> I verified that every removal is dedicated to this setup, including any unverified items. I have full inventory visibility and exclusive access during cleanup.</label>
                         }
                         <p hidden="@Cleanup" class="warning">The VM role allows deleting any VM placed in an environment folder. Keep unrelated workloads outside these folders. This setup never grants cluster configuration or role management rights.</p>
                         <div class="stack" id="setup-approval">

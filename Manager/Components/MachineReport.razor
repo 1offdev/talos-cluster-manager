@@ -6,20 +6,20 @@
 }
 <section class="well stack">
     <div>
-        <h2>@Machine.Name</h2>
+        <h2 data-ask-label="Machine" data-ask-topic="machines" data-ask-value="display">@Machine.Name</h2>
         <p>@(Machine.Control ? "Control plane" : Machine.Group ?? "Worker") · @Machine.Id · @(Snapshot.Readiness?.NodeStatus(Machine) ?? "Unknown")</p>
     </div>
     <div class="pair">
-        <dl><dt>Last recorded address</dt><dd>@(Machine.Ip ?? "—") · @(Machine.Mac ?? "—")</dd></dl>
-        <dl><dt>Configured capacity</dt><dd>@Job.Plan.Cpu(Machine) vCPU · @Job.Plan.Ram(Machine) GiB RAM · @Job.Plan.DiskSize(Machine) GiB disk</dd></dl>
-        <dl><dt>ESXi host</dt><dd>@host?.Host @(host?.HostId ?? "Unknown")</dd></dl>
-        <dl><dt>Power and uptime</dt><dd>@(host?.Power ?? "—") · @(host?.UptimeSeconds is long seconds ? TimeSpan.FromSeconds(seconds).ToString("d'd 'hh'h 'mm'm'") : "—")</dd></dl>
-        <dl><dt>vCenter quick stats</dt><dd>@(host?.CpuMhz?.ToString() ?? "—") MHz · @(host?.ActiveMemoryMb?.ToString() ?? "—") MiB active RAM</dd></dl>
-        <dl><dt>Storage committed</dt><dd>@(host?.CommittedBytes is long bytes ? $"{bytes / 1073741824d:0.##} GiB" : "—")</dd></dl>
-        <dl><dt>Kubernetes node</dt><dd>@(kube?.Node ?? "Unmatched") @(kube?.Cordoned == true ? "· Cordoned" : "")</dd></dl>
-        <dl><dt>Region / zone</dt><dd>@(kube?.Region ?? "—") / @(kube?.Zone ?? "—")</dd></dl>
-        <dl><dt>Operating system / kubelet</dt><dd>@(kube?.OperatingSystem ?? "—") @kube?.Architecture / @(kube?.Version ?? "—")</dd></dl>
-        <dl><dt>Pods ready</dt><dd>@(pods == null ? "Unknown" : $"{pods.Count(p => p.Ready)} / {pods.Length}")</dd></dl>
+        <dl data-ask-label="Network" data-ask-help="@SelectionContext.Network(Machine.Ip, Machine.Mac)"><dt>Last recorded address</dt><dd>@(Machine.Ip ?? "—") · @(Machine.Mac ?? "—")</dd></dl>
+        <dl data-ask-label="Configured capacity" data-ask-help="@($"This VM is configured with {Job.Plan.Cpu(Machine)} vCPUs, {Job.Plan.Ram(Machine)} GiB RAM and {Job.Plan.DiskSize(Machine)} GiB disk. Check usage separately before resizing.")"><dt>Configured capacity</dt><dd>@Job.Plan.Cpu(Machine) vCPU · @Job.Plan.Ram(Machine) GiB RAM · @Job.Plan.DiskSize(Machine) GiB disk</dd></dl>
+        <dl data-ask-topic="drs" data-ask-label="ESXi host" data-ask-help="The physical server currently hosting this VM. Nodes on the same host share a failure domain."><dt>ESXi host</dt><dd data-ask-value="display" data-ask-label="ESXi host">@host?.Host @(host?.HostId ?? "Unknown")</dd></dl>
+        <dl><dt>Power and uptime</dt><dd data-ask-value="display" data-ask-label="Power and uptime">@(host?.Power ?? "—") · @(host?.UptimeSeconds is long seconds ? TimeSpan.FromSeconds(seconds).ToString("d'd 'hh'h 'mm'm'") : "—")</dd></dl>
+        <dl><dt>vCenter quick stats</dt><dd data-ask-value="display" data-ask-label="vCenter quick stats">@(host?.CpuMhz?.ToString() ?? "—") MHz · @(host?.ActiveMemoryMb?.ToString() ?? "—") MiB active RAM</dd></dl>
+        <dl><dt>Storage committed</dt><dd data-ask-value="display" data-ask-label="Storage committed">@(host?.CommittedBytes is long bytes ? $"{bytes / 1073741824d:0.##} GiB" : "—")</dd></dl>
+        <dl><dt>Kubernetes node</dt><dd data-ask-value="display" data-ask-label="Kubernetes node">@(kube?.Node ?? "Unmatched") @(kube?.Cordoned == true ? "· Cordoned" : "")</dd></dl>
+        <dl><dt>Region / zone</dt><dd data-ask-value="display" data-ask-label="Region / zone">@(kube?.Region ?? "—") / @(kube?.Zone ?? "—")</dd></dl>
+        <dl><dt>Operating system / kubelet</dt><dd data-ask-value="display" data-ask-label="Operating system / kubelet">@(kube?.OperatingSystem ?? "—") @kube?.Architecture / @(kube?.Version ?? "—")</dd></dl>
+        <dl data-ask-label="Pods ready" data-ask-topic="@FieldGuide.PodsReady.Id" data-ask-help="@(pods == null ? "No pod sample is available." : $"{pods.Count(p => p.Ready)} of {pods.Length} pods were ready on this node at the last check.")"><dt>Pods ready</dt><dd>@(pods == null ? "Unknown" : $"{pods.Count(p => p.Ready)} / {pods.Length}")</dd></dl>
     </div>
     @if (kube is { Pressures.Length: > 0 })
     {
@@ -44,7 +44,7 @@
                     <tbody>
                         @foreach (var service in services)
                         {
-                            <tr><td>@service.Name</td><td>@service.State</td><td class="@(service.Health == "Fail" ? "warning" : "")">@service.Health</td></tr>
+                            <tr><td data-ask-value="display" data-ask-label="Talos service">@service.Name</td><td data-ask-value="display" data-ask-label="Service state">@service.State</td><td class="@(service.Health == "Fail" ? "warning" : "")">@service.Health</td></tr>
                         }
                     </tbody>
                 </table>

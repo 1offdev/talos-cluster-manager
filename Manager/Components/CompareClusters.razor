@@ -9,7 +9,7 @@
             <div class="pair">
                 <label>First cluster
                     <span class="select">
-                        <select @bind="left" @bind:after="Reset">
+                        <select data-ask-value="choice" data-ask-label="First cluster" data-ask-help="The first deployment in the configuration comparison." @bind="left" @bind:after="Reset">
                             <option value="0">Choose a cluster</option>
                             @foreach (var job in Eligible.Where(j => j.Id != right))
                             {
@@ -21,7 +21,7 @@
                 </label>
                 <label>Second cluster
                     <span class="select">
-                        <select @bind="right" @bind:after="Reset">
+                        <select data-ask-value="choice" data-ask-label="Second cluster" data-ask-help="The other deployment in the configuration comparison." @bind="right" @bind:after="Reset">
                             <option value="0">Choose a cluster</option>
                             @foreach (var job in Eligible.Where(j => j.Id != left))
                             {
@@ -38,7 +38,7 @@
                 var changes = comparison.Count(r => r.Left != r.Right);
                 <div class="row">
                     <strong>@changes of @comparison.Length attributes differ</strong>
-                    <label><input type="checkbox" @bind="differences" /> Differences only</label>
+                    <label><input data-ask-label="Differences only" type="checkbox" @bind="differences" /> Differences only</label>
                     <button type="button" disabled="@pending" @onclick="Refresh">@(pending ? "Checking…" : "Refresh comparison")</button>
                 </div>
                 <p>Current saved capacity and last health samples. Health refreshes every 30 seconds. Timestamps are UTC.</p>

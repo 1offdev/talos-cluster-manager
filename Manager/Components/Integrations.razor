@@ -1,7 +1,7 @@
 @inject ConsoleService Service
 @implements IDisposable
 
-<section class="@(Controller != null ? "stack gitops-controller" : "stack")">
+<section data-ask-topic="integrations" class="@(Controller != null ? "stack gitops-controller" : "stack")">
     <h2>
         @(Controller != null ? "Controller and repository" : "Cluster integrations")
         @if (Attention > 0) { <span class="warning"> · Needs attention (@Attention)</span> }
@@ -26,7 +26,7 @@
         @if (Controller == null)
         {
             <label>Delivery method
-                <select id="integration-method" @bind="method" @bind:after="ChangeMethod">
+                <select data-ask-label="Delivery method" data-ask-help="Install now, export manifests, propose a GitOps change or verify controller ownership. Use one owner per component." data-ask-value="choice" id="integration-method" @bind="method" @bind:after="ChangeMethod">
                     <option value="direct">Install directly</option>
                     <option value="export">Export manifests</option>
                     <option value="pr">Deploy through GitOps · draft pull request</option>
@@ -64,12 +64,12 @@
                     {
                         <div class="row">
                             <p>ARC is installed. Register a scale set to accept GitHub Actions jobs.</p>
-                            <button type="button" @onclick="ConfigureRunners">Set up runners</button>
+                            <button data-ask-topic="runners" type="button" @onclick="ConfigureRunners">Set up runners</button>
                         </div>
                     }
                     <label>Component
                         <span class="select">
-                            <select id="integration-name" @bind="choice" @bind:after="Reset">
+                            <select data-ask-topic="@(AddOn.Catalog.Any(a => a.Id == choice) ? "addon:" + choice : "integrations")" data-ask-label="Component" data-ask-help="Choose a pinned integration. Review permissions, dependencies and existing installations before proceeding." data-ask-value="choice" id="integration-name" @bind="choice" @bind:after="Reset">
                                 <option value="">Choose a component</option>
                                 @foreach (var app in AddOn.Catalog.Where(a => !a.Id.EndsWith("-sync", StringComparison.Ordinal)))
                                 {
@@ -154,7 +154,7 @@
                     </div>
                     <div class="actions">
                         <button type="button" @onclick="Cancel">Cancel</button>
-                        <button type="button" disabled="@(confirmation != Job.Name)" class="primary" @onclick="Install">Install integration</button>
+                        <button data-ask-label="Install integration" data-ask-help="Queues installation on the selected cluster. Check for conflicting controllers first. Track progress in Activity." type="button" disabled="@(confirmation != Job.Name)" class="primary" @onclick="Install">Install integration</button>
                     </div>
                 }
             </fieldset>

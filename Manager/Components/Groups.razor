@@ -37,7 +37,7 @@
                         <p>Start with a letter or number. Dots, underscores and hyphens are also allowed. Names are stored in lowercase and cannot be changed.</p>
                     }
                 </div>
-                <label><input id="group-enabled" name="enabled" type="checkbox" checked="@(group?.Enabled ?? true)" /> Group enabled</label>
+                <label><input data-ask-label="Group enabled" id="group-enabled" name="enabled" type="checkbox" checked="@(group?.Enabled ?? true)" /> Group enabled</label>
                 <section class="stack">
                     <div>
                         <h2>Membership</h2>
@@ -55,7 +55,7 @@
                                 @foreach (var user in users)
                                 {
                                     <label @key="user.Id">
-                                        <input type="checkbox" name="member" value="@user.Id" checked="@members.Contains(user.Id)" />
+                                        <input data-ask-label="Group membership" type="checkbox" name="member" value="@user.Id" checked="@members.Contains(user.Id)" />
                                         @user.Name@(user.Enabled ? "" : " (disabled)")
                                     </label>
                                 }

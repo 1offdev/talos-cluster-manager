@@ -54,8 +54,12 @@ internal sealed class Conversation
     public void Ask(string question, HelpContext context, HelpTopic? direct = null) =>
         Begin(question, context, direct, false);
 
+    internal bool Explain(ElementHelp element, HelpContext context, string question = "") =>
+        Begin(question == "" ? $"Explain {element.Name}" : question, context, null, false,
+            element.Explain(context, question), question == "") != null;
+
     private (Exchange Turn, HelpTopic? Previous, CancellationTokenSource? Work)? Begin(
-        string question, HelpContext context, HelpTopic? direct, bool enhanced)
+        string question, HelpContext context, HelpTopic? direct, bool enhanced, HelpReply? selection = null, bool preserveDraft = false)
     {
         question = question.Trim();
         if (question.Length is 0 or > 320 || Sensitive(question)) return null;
@@ -66,14 +70,14 @@ internal sealed class Conversation
         {
             if (pending != null) return null;
             previous = state.History.LastOrDefault(t => t.Reply.Topic != null)?.Reply.Topic;
-            var reply = direct != null ? new HelpReply(direct, []) : context.Answer(question, previous, enhanced);
-            if (reply.Topic?.Id == "drs" && context.Separation != null)
+            var reply = selection ?? (direct != null ? new HelpReply(direct, []) : context.Answer(question, previous, enhanced));
+            if (selection == null && reply.Topic?.Id == "drs" && context.Separation != null)
                 reply = reply with { Note = context.Separation };
             var infer = enhanced && direct == null &&
                 (reply.Topic != null || reply.Uncertain);
             work = pending = infer ? new() : null;
             turn = new(question, reply);
-            state = new(true, [.. state.History.TakeLast(11), turn], Thinking: infer);
+            state = new(true, [.. state.History.TakeLast(11), turn], preserveDraft ? state.Draft : "", Thinking: infer);
         }
         Changed?.Invoke();
         return (turn, previous, work);
@@ -98,8 +102,7 @@ internal sealed class Conversation
     }
 }
 
-// Only a page identifier and fixed placement explanations cross the component
-// boundary. Each circuit has its own context, even when conversation is shared.
+// Each circuit has its own page and placement context, even when conversation is shared.
 internal sealed partial class HelpContext
 {
     public string? Page { get; private set; }

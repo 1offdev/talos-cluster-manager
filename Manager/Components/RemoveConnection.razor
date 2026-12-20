@@ -1,7 +1,7 @@
 @inject ConsoleService Service
 @inject NavigationManager Navigation
 
-<section class="stack" aria-label="Remove saved connection">
+<section data-ask-topic="vcenter" class="stack" aria-label="Remove saved connection">
     <h2>Remove connection</h2>
     <p>Forget this endpoint, its credentials, certificate trust and placement profiles in TCM. All vCenter accounts, permissions, folders, pools and VMs remain intact.</p>
     @if (review is null)
@@ -27,7 +27,7 @@
             <button type="button" disabled="@busy" @onclick="Cancel">Cancel</button>
             @if (review.Dependencies.Length == 0)
             {
-                <button type="button" class="danger" id="remove-connection" disabled="@(busy || confirmation != Endpoint)" @onclick="Remove">Remove connection</button>
+                <button data-ask-label="Remove connection" data-ask-help="Forgets the endpoint, credentials, trust and placement profiles in TCM. vCenter resources and permissions stay in place." type="button" class="danger" id="remove-connection" disabled="@(busy || confirmation != Endpoint)" @onclick="Remove">Remove connection</button>
             }
         </div>
     }

@@ -74,7 +74,7 @@
             <div class="gitops-filters">
                 <label>Cluster
                     <span class="select">
-                        <select id="gitops-cluster" @bind="clusterId">
+                        <select data-ask-value="choice" data-ask-label="GitOps cluster" data-ask-help="Limits this view to the selected deployment." id="gitops-cluster" @bind="clusterId">
                             <option value="0">All clusters (@clusters.Length)</option>
                             @foreach (var job in clusters)
                             {
@@ -86,14 +86,14 @@
                 </label>
                 <label>Controller
                     <span class="select">
-                        <select id="gitops-controller" @bind="filter">
+                        <select data-ask-value="choice" data-ask-label="GitOps controller filter" data-ask-help="Show integrations associated with the selected controller." id="gitops-controller" @bind="filter">
                             <option value="">All controllers</option>
                             @foreach (var app in Controllers) { <option value="@app.Id">@app.Label</option> }
                         </select>
                         <Icon Name="chevron-down" />
                     </span>
                 </label>
-                <label><input type="checkbox" @bind="attentionOnly" /> Needs attention</label>
+                <label><input data-ask-label="Needs attention" type="checkbox" @bind="attentionOnly" /> Needs attention</label>
             </div>
             @if (fleet.Truncated)
             {
@@ -131,7 +131,8 @@
                                         else if (install == null) { <span>@(record == null && blocked == null ? "Available to install" : "No installation record")</span> }
                                         else
                                         {
-                                            <span class="badge" data-status="@install.Status">@install.Status</span>
+                                            <span data-ask-value="display" data-ask-label="Controller installation"
+                                                data-ask-help="Installation status tracks the controller. Check repository reconciliation separately." class="badge" data-status="@install.Status">@install.Status</span>
                                             <small>@install.Version</small>
                                             @Observation(install)
                                         }
@@ -141,7 +142,7 @@
                                         else if (sync == null) { <span>@(install == null ? "—" : "No sync record")</span> }
                                         else
                                         {
-                                            @if (sync.Status != "Installed") { <span class="badge" data-status="@sync.Status">@sync.Status</span> }
+                                            @if (sync.Status != "Installed") { <span data-ask-value="display" data-ask-label="Repository connection" data-ask-topic="gitops" class="badge" data-status="@sync.Status">@sync.Status</span> }
                                             @Observation(sync)
                                         }
                                     </td>

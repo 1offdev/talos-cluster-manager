@@ -7,7 +7,7 @@
         <p>Inspect up to 80 recent lines or follow the service for five minutes. A live stream starts with 20 lines. Older entries may drop during bursts. Only timestamps, inferred severity and recognized categories are shown. Raw messages stay private. Categories are diagnostic hints.</p>
         <label>Talos service
             <span class="select">
-                <select @bind="selected" @bind:after="Clear" disabled="@(loading || following != null)">
+                <select data-ask-value="choice" data-ask-label="Talos service" data-ask-help="Select which service to inspect. Raw log messages stay out of chat." @bind="selected" @bind:after="Clear" disabled="@(loading || following != null)">
                     @foreach (var name in ObservationMonitor.SupportedLogs(Machine))
                     {
                         <option value="@name">@name</option>

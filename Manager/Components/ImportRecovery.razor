@@ -16,7 +16,7 @@
                 <code>@string.Join(", ", review.Privileges)</code>
             }
             <p>Check <strong>Monitor → Tasks</strong> and search inventory for the VM below. Stop if the outcome is uncertain. A new attempt reuses the folder and cluster secrets.</p>
-            <label><input type="checkbox" @bind="verified" /> I confirmed the import failed, no task is running and no VM remains.</label>
+            <label><input data-ask-label="Failed import verification" type="checkbox" @bind="verified" /> I confirmed the import failed, no task is running and no VM remains.</label>
             <div>
                 <div class="actions confirmation-name"><code id="import-vm-name">@review.Node</code><CopyValue Value="@review.Node" Label="VM name" /></div>
                 <label for="failed-import">Enter the full VM name to authorize one new import</label>

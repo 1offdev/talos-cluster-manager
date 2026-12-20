@@ -12,10 +12,24 @@
             var certs = new[] { ("Talos client", sample.TalosExpiry), ("Kubernetes client", sample.KubernetesExpiry) };
         }
         <div class="metrics">
-            <dl><dt>Control planes ready</dt><dd>@(sample.Readiness is { Stale: false, Reported: not null } ? $"{controlReady} / {controls.Length}" : "—")</dd></dl>
-            <dl><dt><FieldTitle Title="@FieldGuide.EtcdResponses.Title">@FieldGuide.EtcdResponses.Answer</FieldTitle></dt><dd>@(sample.Etcd is { } report ? $"{report.Members.Length} / {report.Expected}" : "—")</dd></dl>
-            <dl><dt>Service failures</dt><dd>@(issues?.ToString() ?? "—")</dd></dl>
-            <dl><dt><FieldTitle Title="@FieldGuide.PodsReady.Title">@FieldGuide.PodsReady.Answer</FieldTitle></dt><dd>@(sample.Pods == null ? "—" : $"{sample.Pods.Count(p => p.Ready)} / {sample.Pods.Length}")</dd></dl>
+            <dl>
+                <dt>Control planes ready</dt>
+                <dd data-ask-value="display" data-ask-label="Control planes ready"
+                    data-ask-help="Counts control-plane nodes reporting Ready. A dash means the readiness sample is missing or stale. Check etcd separately.">@(sample.Readiness is { Stale: false, Reported: not null } ? $"{controlReady} / {controls.Length}" : "—")</dd>
+            </dl>
+            <dl>
+                <dt><FieldTitle Title="@FieldGuide.EtcdResponses.Title">@FieldGuide.EtcdResponses.Answer</FieldTitle></dt>
+                <dd data-ask-value="display" data-ask-label="etcd responses" data-ask-topic="field:etcd responses">@(sample.Etcd is { } report ? $"{report.Members.Length} / {report.Expected}" : "—")</dd>
+            </dl>
+            <dl>
+                <dt>Service failures</dt>
+                <dd data-ask-value="display" data-ask-label="Service failures"
+                    data-ask-help="Counts Talos services reporting a failed state or health check. Review the affected machines and check service logs.">@(issues?.ToString() ?? "—")</dd>
+            </dl>
+            <dl>
+                <dt><FieldTitle Title="@FieldGuide.PodsReady.Title">@FieldGuide.PodsReady.Answer</FieldTitle></dt>
+                <dd data-ask-value="display" data-ask-label="Pods ready" data-ask-topic="field:Pods ready">@(sample.Pods == null ? "—" : $"{sample.Pods.Count(p => p.Ready)} / {sample.Pods.Length}")</dd>
+            </dl>
         </div>
         @if (sample.Etcd == null)
         {
@@ -32,7 +46,18 @@
                         <tbody>
                             @foreach (var member in sample.Etcd.Members)
                             {
-                                <tr><td>@member.Machine</td><td>@member.Id</td><td>@(member.Learner ? "Learner" : member.LeaderId == member.Id ? "Leader" : "Follower")</td><td>@member.Term</td><td>@member.Applied / @member.Index</td><td>@(member.Error ? "Reported" : "None")</td></tr>
+                                <tr>
+                                    <td data-ask-value="display" data-ask-label="Machine">@member.Machine</td>
+                                    <td data-ask-value="display" data-ask-label="etcd member ID">@member.Id</td>
+                                    <td data-ask-value="display" data-ask-label="etcd member role"
+                                        data-ask-help="The leader coordinates writes. Followers vote and replicate changes. A learner does not count toward voting quorum.">@(member.Learner ? "Learner" : member.LeaderId == member.Id ? "Leader" : "Follower")</td>
+                                    <td data-ask-value="display" data-ask-label="etcd term"
+                                        data-ask-help="The election term rises when etcd holds a new election. Compare all members and check frequent changes.">@member.Term</td>
+                                    <td data-ask-value="display" data-ask-label="Applied and Raft indexes"
+                                        data-ask-help="The first number counts progress applying replicated entries. A persistent gap can indicate a member is falling behind.">@member.Applied / @member.Index</td>
+                                    <td data-ask-value="display" data-ask-label="etcd errors"
+                                        data-ask-help="A reported error warrants checking this member’s health and connectivity before maintenance.">@(member.Error ? "Reported" : "None")</td>
+                                </tr>
                             }
                         </tbody>
                     </table>
@@ -52,7 +77,7 @@
             {
                 <dl>
                     <dt>@title expiry</dt>
-                    <dd class="@(expiry == null || expiry <= DateTime.UtcNow.AddDays(30) ? "warning" : "")">
+                    <dd data-ask-value="display" data-ask-label="@title expiry" data-ask-topic="credentials" class="@(expiry == null || expiry <= DateTime.UtcNow.AddDays(30) ? "warning" : "")">
                         @(expiry?.ToString("yyyy-MM-dd") ?? "Unknown")
                         @if (expiry != null && expiry.Value.Date <= DateTime.UtcNow.AddDays(30).Date)
                         {
@@ -63,7 +88,8 @@
             }
         </div>
         <details>
-            <summary>Topology · @groups.Length observed ESXi hosts</summary>
+            <summary data-ask-value="display" data-ask-label="ESXi placement"
+                data-ask-help="The host count covers observed VM placements. Check whether losing one host could take down a majority of control planes.">Topology · @groups.Length observed ESXi hosts</summary>
             <p>Hosts come from current vCenter placement. Regions and zones come from Kubernetes node labels. Host separation alone cannot establish rack, storage or power isolation.</p>
             @if (!hostsKnown)
             {
@@ -97,7 +123,7 @@
         <div>
             <label for="observed-node">Machine details and service logs</label>
             <div class="select">
-                <select id="observed-node" @bind="selected">
+                <select data-ask-value="choice" data-ask-label="Machine for diagnostics" data-ask-help="Select the machine whose vCenter, Talos and Kubernetes samples you want to compare." id="observed-node" @bind="selected">
                     <option value="">Choose a machine</option>
                     @foreach (var node in nodes)
                     {

@@ -4,7 +4,7 @@
 @inject SingleSignOn Config
 
 <PageTitle>Single sign-on · Talos Cluster Manager</PageTitle>
-<main id="workspace" tabindex="-1" class="workspace stack">
+<main data-ask-topic="sso" id="workspace" tabindex="-1" class="workspace stack">
     <div class="row">
         <div>
             <h1>Single sign-on</h1>
@@ -49,16 +49,16 @@
                 <h2>Connection</h2>
                 <div>
                     <label for="issuer">Issuer URL</label>
-                    <input id="issuer" name="issuer" type="url" maxlength="1024" placeholder="https://identity.example.com/realms/example" value="@Config.Current?.Issuer" required aria-describedby="issuer-hint" />
+                    <input data-ask-label="OIDC issuer" data-ask-help="Use the exact HTTPS issuer in the discovery document. For Keycloak, include the realm that owns the sign-in client." id="issuer" name="issuer" type="url" maxlength="1024" placeholder="https://identity.example.com/realms/example" value="@Config.Current?.Issuer" required aria-describedby="issuer-hint" />
                     <p id="issuer-hint">For Keycloak, enter the realm URL. Omit the discovery document path.</p>
                 </div>
                 <div>
                     <label for="sso-ca">Trusted CA certificates (optional)</label>
-                    <textarea id="sso-ca" name="ca" rows="3" maxlength="65536" spellcheck="false" autocomplete="off" aria-describedby="sso-ca-hint">@Config.Current?.Ca</textarea>
+                    <textarea data-ask-label="Identity provider trust" data-ask-help="Leave blank for system trust. PEM roots replace system trust for this provider. Never include a private key." id="sso-ca" name="ca" rows="3" maxlength="65536" spellcheck="false" autocomplete="off" aria-describedby="sso-ca-hint">@Config.Current?.Ca</textarea>
                     <p id="sso-ca-hint">Leave blank for system trust. Pasted PEM roots replace system trust for this provider only. Never paste a private key.</p>
                 </div>
                 <div class="row">
-                    <button id="sso-test" type="button" aria-describedby="sso-result" disabled>Test SSO connection</button>
+                    <button data-ask-label="Test SSO connection" data-ask-help="Checks issuer discovery, TLS and signing keys without sending credentials. Test sign-in separately to verify the client, redirect and user mapping." id="sso-test" type="button" aria-describedby="sso-result" disabled>Test SSO connection</button>
                     <a id="sso-log" hidden data-enhance-nav="false">View test in logs</a>
                 </div>
                 <p id="sso-result" role="status">Check discovery and signing keys from the manager without saving or sending credentials.</p>
@@ -66,7 +66,7 @@
             <section class="stack">
                 <h2>Client credentials</h2>
                 <div class="pair">
-                    <div><label for="client">Client ID</label><input id="client" name="client" value="@Config.Current?.Client" required autocomplete="off" /></div>
+                    <div><label for="client">Client ID</label><input data-ask-label="Client ID" data-ask-help="Use the identifier of the confidential application registered for sign-in in this issuer." id="client" name="client" value="@Config.Current?.Client" required autocomplete="off" /></div>
                     <div><label for="secret">Client secret</label><input id="secret" name="secret" type="password" autocomplete="new-password" required /></div>
                 </div>
                 @if (Config.Current != null) { <p>Enter the client secret again to update the provider.</p> }
@@ -75,7 +75,7 @@
                 <h2>Administrator access</h2>
                 <div>
                     <label for="subject">Administrator subject (sub, optional)</label>
-                    <input id="subject" name="subject" value="@Config.Current?.Subject" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="512" aria-describedby="subject-help" />
+                    <input data-ask-label="Administrator subject" data-ask-help="The exact case-sensitive sub claim grants full administrator access. Leave blank to keep the administrator local." id="subject" name="subject" value="@Config.Current?.Subject" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="512" aria-describedby="subject-help" />
                     <p id="subject-help">This case-sensitive subject receives full administrator access. Leave blank to keep administrator sign-in local.</p>
                 </div>
             </section>

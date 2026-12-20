@@ -1,7 +1,7 @@
 @inject ConsoleService Service
 @implements IDisposable
 
-<section class="stack" aria-labelledby="maintenance-title">
+<section data-ask-topic="maintenance" class="stack" aria-labelledby="maintenance-title">
     <div class="row">
         <h2 id="maintenance-title">Cluster maintenance</h2>
         @if (Pending?.Action == MaintenanceAction.UpgradeKubernetes)
@@ -57,7 +57,7 @@
             <p>Stopping prevents further commands. An ongoing change can finish and a node may stay cordoned.</p>
             @if (Allowed(action))
             {
-                <div><button disabled="@busy" @onclick="() => Change(() => Service.StopMaintenance(Job))">Stop maintenance</button></div>
+                <div><button data-ask-label="Stop maintenance" data-ask-help="Stops further commands. An in-flight operation may finish. Check whether the node remains cordoned before resuming." disabled="@busy" @onclick="() => Change(() => Service.StopMaintenance(Job))">Stop maintenance</button></div>
             }
         }
         else if (Job.Status is "Complete" or "Maintenance paused" && Allowed(action))
@@ -66,7 +66,7 @@
             {
                 <div class="pair">
                     <label>Operation
-                        <select @bind="action" @bind:after="Reset" disabled="@busy">
+                        <select data-ask-label="Maintenance operation" data-ask-help="@($"{Guidance(action).Purpose} {Guidance(action).Risk}")" data-ask-value="choice" @bind="action" @bind:after="Reset" disabled="@busy">
                             @foreach (var choice in Enum.GetValues<MaintenanceAction>().Where(Allowed))
                             {
                                 <option value="@choice">@(Label(choice))</option>
@@ -76,7 +76,7 @@
                     @if (!Upgrade && !Adding && !Rotation && !Controls)
                     {
                         <label>Virtual machine
-                            <select @bind="vm" @bind:after="Reset" disabled="@busy">
+                            <select data-ask-value="choice" data-ask-label="Target node" data-ask-help="Confirm the selected machine and its role before starting the operation." @bind="vm" @bind:after="Reset" disabled="@busy">
                                 <option value="">Select a node</option>
                                 @foreach (var node in Job.Nodes.Where(n => !Retiring || !n.Control && Job.Plan.Group(n)?.SeparateHosts != true))
                                 {
@@ -166,7 +166,7 @@
                 @if (!Adding && !Retiring && !Rotation && !Controls)
                 {
                     <p>The readiness check inspects VM identities, Kubernetes nodes and etcd without changing the cluster.</p>
-                    <button disabled="@(busy || string.IsNullOrEmpty(Name))" @onclick="Review">Check maintenance readiness</button>
+                    <button data-ask-label="Check maintenance readiness" data-ask-help="Checks prerequisites for the chosen operation. Review the result and confirm the target before starting." disabled="@(busy || string.IsNullOrEmpty(Name))" @onclick="Review">Check maintenance readiness</button>
                 }
                 @if (Pending?.Phase == MaintenancePhase.Review)
                 {
@@ -182,7 +182,11 @@
                         <tbody>
                             @foreach (var node in report.Nodes)
                             {
-                                <tr><td>@node.Vm</td><td>@node.Kubelet</td><td>@(node.Cordoned ? "Cordoned" : "Enabled")</td></tr>
+                                <tr>
+                                    <td data-ask-value="display" data-ask-label="VM">@node.Vm</td>
+                                    <td data-ask-value="display" data-ask-label="Kubelet">@node.Kubelet</td>
+                                    <td data-ask-value="display" data-ask-label="Node scheduling" data-ask-topic="cordon">@(node.Cordoned ? "Cordoned" : "Enabled")</td>
+                                </tr>
                             }
                         </tbody>
                     </table>
@@ -195,12 +199,12 @@
                     <p>The manager checks prerequisites when the job starts. Closing this page leaves the job running.</p>
                 }
                 <WindowPicker @ref="window" />
-                <label><input type="checkbox" @bind="accepted" /> I have current backups and accept the disruption risk.</label>
+                <label><input data-ask-label="Maintenance risk confirmation" type="checkbox" @bind="accepted" /> I have current backups and accept the disruption risk.</label>
                 <div>
                     <ConfirmationLabel For="maintenance-confirm" Value="@Name" CopyLabel="maintenance confirmation" />
                     <input id="maintenance-confirm" autocomplete="off" @bind="confirmation" @bind:event="oninput" />
                 </div>
-                <div><button class="primary" disabled="@(busy || !accepted || confirmation != Name)" @onclick="Start">
+                <div><button data-ask-label="Start or resume maintenance" data-ask-help="Check the selected operation, target and backups. Work continues after closing this page. Verify node and workload health when it finishes." class="primary" disabled="@(busy || !accepted || confirmation != Name)" @onclick="Start">
                     @(Pending != null ? "Resume maintenance" : Adding && scale.Count > 1 ? $"Add {scale.Count} workers" : Upgrade || Rotation || Adding || Retiring || Controls ? Label(action) : $"{action} node")
                 </button></div>
             }

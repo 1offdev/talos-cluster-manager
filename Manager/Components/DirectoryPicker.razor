@@ -1,11 +1,11 @@
-<details class="well" id="discover">
+<details data-ask-topic="directory" class="well" id="discover">
     <summary>Discover users</summary>
     <form method="post" action="/security/directory/search" id="directory-search" class="stack" data-new="@(NewUser ? "yes" : "no")">
         <AntiforgeryToken />
         <input type="hidden" name="revision" value="@Revision" />
         <p>Search the connected directory. Selecting a person fills the identity below. Review the account before saving.</p>
         <div class="user-search">
-            <select aria-label="Search directory by" name="field">
+            <select data-ask-value="choice" data-ask-label="Directory search attribute" data-ask-help="Sets which directory attribute the query will match." aria-label="Search directory by" name="field">
                 <option value="username">Username</option>
                 <option value="email">Email</option>
                 <option value="firstName">First name</option>

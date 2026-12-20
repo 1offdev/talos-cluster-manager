@@ -12,7 +12,7 @@
                 <button id="source-settings" disabled="@busy" @onclick="() => Open(View.Settings)">Source settings</button>
                 @if (settings.S3 != null)
                 {
-                    <button id="source-migration" disabled="@busy" @onclick="() => Open(View.Migration)">Migrate cache</button>
+                    <button data-ask-topic="cache" data-ask-label="Migrate cache" data-ask-help="Preview transfer size and space first. Moving to S3 removes verified local copies. Copying back leaves remote objects in place." id="source-migration" disabled="@busy" @onclick="() => Open(View.Migration)">Migrate cache</button>
                 }
                 <button id="source-check" class="primary" disabled="@Locked" @onclick="Check">Check sources</button>
             </div>
@@ -37,7 +37,8 @@
         <div class="source-summary">
             <div>
                 <strong>Local cache</strong>
-                <div>@Size(used) of @Size((long)settings.LimitMiB << 20) · @Size(free) disk free</div>
+                <div data-ask-value="display" data-ask-label="Local cache"
+                    data-ask-help="Compare cache usage with the configured limit and actual free disk space. A migration back from S3 needs room under both limits.">@Size(used) of @Size((long)settings.LimitMiB << 20) · @Size(free) disk free</div>
             </div>
             @if (settings.S3 is { } destination)
             {
@@ -51,8 +52,8 @@
                 <div><strong>S3 cache</strong><div>Off · Optional in source settings</div></div>
             }
             <div>
-                <strong>@(settings.Mirror == "" ? "Official sources" : settings.MirrorOnly ? "Mirror only" : "Mirror with upstream fallback")</strong>
-                <div>@(settings.Weekly ? "Weekly checks enabled" : "Manual checks")</div>
+                <strong data-ask-value="display" data-ask-label="Source policy" data-ask-topic="sources">@(settings.Mirror == "" ? "Official sources" : settings.MirrorOnly ? "Mirror only" : "Mirror with upstream fallback")</strong>
+                <div data-ask-value="display" data-ask-label="Source check frequency" data-ask-topic="sources">@(settings.Weekly ? "Weekly checks enabled" : "Manual checks")</div>
             </div>
         </div>
     }
@@ -65,7 +66,7 @@
             <div>
                 <label for="source-kind">Category</label>
                 <div class="select">
-                    <select id="source-kind" @bind="kind">
+                    <select data-ask-value="choice" data-ask-label="Software category" data-ask-help="Filters the list of software artifacts." id="source-kind" @bind="kind">
                         <option value="">All categories</option>
                         @foreach (var category in rows.Select(r => r.Item.Category).Distinct().Order())
                         {
@@ -75,7 +76,7 @@
                     <Icon Name="chevron-down" />
                 </div>
             </div>
-            <label><input type="checkbox" @bind="issuesOnly" />Issues only (@rows.Count(HasIssue))</label>
+            <label><input data-ask-label="Issues only" type="checkbox" @bind="issuesOnly" />Issues only (@rows.Count(HasIssue))</label>
         </div>
         <div class="releases" id="source-catalog">
             <table aria-label="Approved files">
@@ -96,10 +97,10 @@
                                     @if (row.Issue is { Length: > 0 }) { <div class="source-issue">@row.Issue</div> }
                                 </div>
                             </td>
-                            <td data-label="Local">@(row.Cached ? Size(row.LocalBytes) : "Not cached")</td>
+                            <td data-ask-value="display" data-ask-label="Local artifact" data-ask-topic="cache" data-label="Local">@(row.Cached ? Size(row.LocalBytes) : "Not cached")</td>
                             @if (settings.S3 != null)
                             {
-                                <td data-label="S3">@row.S3 @(row.RemoteBytes > 0 ? $"· {Size(row.RemoteBytes)}" : "")</td>
+                                <td data-ask-value="display" data-ask-label="S3 artifact" data-ask-topic="cache" data-label="S3">@row.S3 @(row.RemoteBytes > 0 ? $"· {Size(row.RemoteBytes)}" : "")</td>
                             }
                         </tr>
                     }
@@ -113,16 +114,16 @@
         <form class="stack source-form" @onsubmit="Save" @onsubmit:preventDefault>
             <fieldset class="stack" disabled="@busy">
                 <legend>Downloads</legend>
-                <label>HTTPS mirror root (optional)<input type="url" id="source-mirror" @bind="mirror" placeholder="https://mirror.example.com/software" required="@mirrorOnly" /></label>
+                <label>HTTPS mirror root (optional)<input data-ask-label="HTTPS mirror root" data-ask-help="Store each approved file under its lowercase SHA-256 checksum. Keep credentials out of the URL." type="url" id="source-mirror" @bind="mirror" placeholder="https://mirror.example.com/software" required="@mirrorOnly" /></label>
                 <p>Store each file under its lowercase SHA-256 checksum at this root. Leave blank to use official sources. Keep credentials out of the URL.</p>
-                <label><input type="checkbox" id="mirror-only" @bind="mirrorOnly" />Use only the mirror for catalog downloads</label>
-                <label><input type="checkbox" id="source-weekly" @bind="weekly" />Check source availability weekly</label>
+                <label><input data-ask-label="Mirror only" data-ask-help="Restricts catalog downloads to your mirror. Ensure it has every required artifact before enabling." data-ask-value="toggle" type="checkbox" id="mirror-only" @bind="mirrorOnly" />Use only the mirror for catalog downloads</label>
+                <label><input data-ask-label="Weekly source checks" data-ask-help="Checks download availability. Approving or upgrading software is a separate step." data-ask-value="toggle" type="checkbox" id="source-weekly" @bind="weekly" />Check source availability weekly</label>
             </fieldset>
             <fieldset class="stack" disabled="@busy">
                 <legend>Storage</legend>
-                <label>Local cache limit (MiB)<input type="number" min="256" max="32768" required @bind="limit" id="source-limit" /></label>
+                <label>Local cache limit (MiB)<input data-ask-topic="cache" data-ask-label="Local cache limit in MiB" data-ask-help="Allow room for verified downloads and other manager operations. Local space is still required when using S3." data-ask-value="number" type="number" min="256" max="32768" required @bind="limit" id="source-limit" /></label>
                 <p>Set 256–32,768 MiB. Keep @Size(ArtifactStore.ReserveBytes) free for other manager operations. Local space is still needed with S3.</p>
-                <label><input type="checkbox" id="enable-bucket" @bind="enableBucket" @bind:after="ClearKeys" />Use an S3 artifact cache</label>
+                <label><input data-ask-topic="cache" data-ask-label="S3 artifact cache" data-ask-help="Use a separate location from backups. Copy needed artifacts back to local storage before disconnecting or switching buckets." data-ask-value="toggle" type="checkbox" id="enable-bucket" @bind="enableBucket" @bind:after="ClearKeys" />Use an S3 artifact cache</label>
                 @if (settings.S3 != null)
                 {
                     <div class="warning">Before disconnecting or changing buckets, copy any files you need back to local storage using Migrate cache. Existing S3 objects remain in place.</div>
@@ -131,13 +132,13 @@
                 {
                     <p>Use a separate location from database backups. Allow read and write access under <code>&lt;prefix&gt;/artifacts/</code>. Allow bucket listing for missing object detection. Manage retention in S3.</p>
                     <div class="pair">
-                        <label>Bucket<input required id="bucket-name" @bind="bucket" /></label>
-                        <label>Prefix<input id="bucket-prefix" @bind="prefix" placeholder="talos-manager" /></label>
+                        <label>Bucket<input data-ask-value="setting" data-ask-label="Artifact bucket" data-ask-help="The S3 bucket holding cached installation artifacts." required id="bucket-name" @bind="bucket" /></label>
+                        <label>Prefix<input data-ask-value="setting" data-ask-label="Artifact prefix" data-ask-help="Keeps cached artifacts grouped under one path in the bucket." id="bucket-prefix" @bind="prefix" placeholder="talos-manager" /></label>
                         <label>HTTPS endpoint (optional)<input id="bucket-endpoint" type="url" @bind="endpoint" placeholder="Leave blank for AWS" /></label>
-                        <label>Signing region<input id="bucket-region" @bind="region" required="@(endpoint == "")" /></label>
+                        <label>Signing region<input data-ask-value="setting" data-ask-label="Signing region" data-ask-help="Use the bucket region for AWS or the signing region supported by the custom endpoint." id="bucket-region" @bind="region" required="@(endpoint == "")" /></label>
                     </div>
                     <p>AWS requires a region. For custom endpoints, a blank region uses <code>us-east-1</code>. Match the region your server expects.</p>
-                    <label><input id="bucket-path" type="checkbox" @bind="pathStyle" />Use path-style addressing for servers without bucket subdomains</label>
+                    <label><input data-ask-topic="cache" data-ask-label="Path-style addressing" data-ask-help="Places the bucket in the URL path for S3 services without bucket subdomains." data-ask-value="toggle" id="bucket-path" type="checkbox" @bind="pathStyle" />Use path-style addressing for servers without bucket subdomains</label>
                     <label>Trusted CA certificate (optional PEM)<textarea id="bucket-ca" rows="3" @bind="ca"></textarea></label>
                     <div class="pair">
                         <label>Access key ID<input id="bucket-access" type="password" autocomplete="new-password" @bind="access" /></label>
@@ -200,7 +201,7 @@
                                     <tr>
                                         <th scope="row">@file.Label</th>
                                         <td data-label="SHA-256"><div class="source-value"><code>@file.Digest</code><CopyValue Value="@file.Digest" Label="SHA-256" /></div></td>
-                                        <td data-label="Size"><span>@Size(file.Bytes) @(file.AlreadyLocal && !toS3 ? "· Already local" : "")</span></td>
+                                        <td data-ask-value="display" data-ask-label="Artifact size" data-ask-topic="cache" data-label="Size"><span>@Size(file.Bytes) @(file.AlreadyLocal && !toS3 ? "· Already local" : "")</span></td>
                                     </tr>
                                 }
                             </tbody>
@@ -209,7 +210,7 @@
                 }
                 @if (plan.Fits && plan.Count > 0)
                 {
-                    <label><input id="migrate-confirm" type="checkbox" @bind="confirmed" />@(toS3 ? "Remove local files after verifying their S3 copies" : "Copy these files to local storage")</label>
+                    <label><input data-ask-label="Migration confirmation" id="migrate-confirm" type="checkbox" @bind="confirmed" />@(toS3 ? "Remove local files after verifying their S3 copies" : "Copy these files to local storage")</label>
                     <div><button id="migrate" disabled="@(Locked || !confirmed)" class="primary" @onclick="StartMigration">@(toS3 ? "Move to S3" : "Copy to local storage")</button></div>
                 }
             </section>
@@ -244,7 +245,7 @@
                     <div>Remove the local copy? The next use may need another download.</div>
                     <div class="actions">
                         <button disabled="@busy" @onclick="() => clearing = false">Cancel</button>
-                        <button id="clear-confirm" class="danger" disabled="@Locked" @onclick="() => Clear(item.Id)">Remove local copy</button>
+                        <button data-ask-topic="cache" data-ask-label="Remove local copy" data-ask-help="Check that the artifact can be fetched again before removing it. S3 copies remain available if configured." id="clear-confirm" class="danger" disabled="@Locked" @onclick="() => Clear(item.Id)">Remove local copy</button>
                     </div>
                 </div>
             }

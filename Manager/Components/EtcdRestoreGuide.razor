@@ -2,7 +2,7 @@
 @inject IDbContextFactory<Store> Factory
 @inject Vault Vault
 
-<details class="well" id="etcd-recovery">
+<details data-ask-topic="etcd" class="well" id="etcd-recovery">
     <summary>Recover Kubernetes from an etcd snapshot</summary>
     <div class="stack">
         <p class="warning">A snapshot contains Kubernetes secrets. Save it to encrypted storage. Restoring it discards newer cluster state and does not recover persistent volumes.</p>

@@ -29,7 +29,8 @@
             <div class="pair">
                 <dl>
                     <dt><strong>Latest restore check</strong></dt>
-                    <dd>@Stamp(current?.LastPass, "No verified restore")</dd>
+                    <dd data-ask-value="display" data-ask-label="Latest restore check"
+                        data-ask-help="The last successful test restored a temporary copy and checked its contents. Changes after the test are unverified.">@Stamp(current?.LastPass, "No verified restore")</dd>
                     @if (current?.Passed == 0)
                     {
                         <dd class="warning">Attempt at @Stamp(current.Attempt) has no confirmed result.</dd>
@@ -37,14 +38,16 @@
                 </dl>
                 <dl>
                     <dt><strong>Tested recovery point</strong></dt>
-                    <dd>@Stamp(historical?.RecoveryPoint, "No historical restore tested")</dd>
+                    <dd data-ask-value="display" data-ask-label="Tested recovery point"
+                        data-ask-help="This is the historical database time restored in a test. Retention changes can remove older recovery points.">@Stamp(historical?.RecoveryPoint, "No historical restore tested")</dd>
                     @if (historical?.Passed == 0)
                     {
                         <dd class="warning">Attempt at @Stamp(historical.Attempt) has no confirmed result.</dd>
                     }
                     else if (historical != null)
                     {
-                        <dd>Checked @Stamp(historical.LastPass)</dd>
+                        <dd data-ask-value="display" data-ask-label="Recovery test time"
+                            data-ask-help="This is when the historical restore was verified. The recovery point is the earlier database time.">Checked @Stamp(historical.LastPass)</dd>
                     }
                 </dl>
             </div>
@@ -63,7 +66,7 @@
             <details>
                 <summary>Test point-in-time recovery</summary>
                 <p>Verify a retained UTC time in temporary storage. For a new host use the encrypted kit and the same UTC time with <code>--recover</code>.</p>
-                <label>Recovery time in UTC<input type="datetime-local" step="1" @bind="point" @bind:format="yyyy-MM-ddTHH:mm:ss" /></label>
+                <label>Recovery time in UTC<input data-ask-label="Recovery time in UTC" type="datetime-local" step="1" @bind="point" @bind:format="yyyy-MM-ddTHH:mm:ss" /></label>
                 <button disabled="@(busy || point == null)" @onclick="CheckTime">Verify selected time</button>
             </details>
         }
@@ -85,7 +88,11 @@
                         @foreach (var snapshot in snapshots)
                         {
                             <tr>
-                                <td>@snapshot.Timestamp.ToString("u")</td><td>@snapshot.Size.ToString("N0")</td><td>@snapshot.Transaction</td>
+                                <td data-ask-value="display" data-ask-label="Snapshot time in UTC" data-ask-topic="managerrestore">@snapshot.Timestamp.ToString("u")</td>
+                                <td data-ask-value="display" data-ask-label="Snapshot bytes"
+                                    data-ask-help="The size of this full snapshot in bytes. Total replica storage can also include incremental changes and earlier snapshots.">@snapshot.Size.ToString("N0")</td>
+                                <td data-ask-value="display" data-ask-label="Snapshot transaction"
+                                    data-ask-help="The replication transaction at this recovery point helps distinguish snapshots of the same database.">@snapshot.Transaction</td>
                                 <td><button disabled="@busy" @onclick="() => TestSnapshot(snapshot)">Test this point</button></td>
                             </tr>
                         }
@@ -112,9 +119,11 @@
                             var style = state switch { "Within schedule" => "Complete", "Capturing" or "Requested" => "Running", _ => "Paused" };
                             <tr>
                                 <th scope="row">@row.Name</th>
-                                <td><span class="badge" data-status="@style">@state</span></td>
-                                <td>@Stamp(row.LastSuccess)</td>
-                                <td>@Stamp(row.LastAttempt)</td>
+                                <td><span data-ask-value="display" data-ask-label="etcd backup schedule" data-ask-topic="etcd" class="badge" data-status="@style">@state</span></td>
+                                <td data-ask-value="display" data-ask-label="Last verified etcd copy"
+                                    data-ask-help="The latest successful upload with a verified checksum. Confirm the object is still available before recovery.">@Stamp(row.LastSuccess)</td>
+                                <td data-ask-value="display" data-ask-label="Last etcd backup attempt"
+                                    data-ask-help="An attempt may fail. Compare this time with the last verified copy to spot a missed backup.">@Stamp(row.LastAttempt)</td>
                             </tr>
                         }
                     </tbody>
@@ -126,12 +135,12 @@
     <div class="columns">
         <section class="well stack">
             <h2>S3 destination</h2>
-            <label>Bucket<input @bind="form.Bucket" placeholder="example-backups" /></label>
-            <label>Prefix<input @bind="form.Prefix" /></label>
+            <label>Bucket<input data-ask-value="setting" data-ask-label="Backup bucket" data-ask-help="The S3 bucket that stores database replicas and cluster backups." @bind="form.Bucket" placeholder="example-backups" /></label>
+            <label>Prefix<input data-ask-value="setting" data-ask-label="Backup prefix" data-ask-help="Groups backup objects under a path in the bucket." @bind="form.Prefix" /></label>
             <label>Custom endpoint · leave blank for AWS<input @bind="form.Endpoint" placeholder="https://s3.example.org" /></label>
-            <label>Region<input @bind="form.Region" aria-describedby="s3-region-help" required="@(form.Endpoint == "")" /></label>
+            <label>Region<input data-ask-value="setting" data-ask-label="Backup region" data-ask-help="AWS requires the bucket region. For custom endpoints a blank region signs requests with us-east-1." @bind="form.Region" aria-describedby="s3-region-help" required="@(form.Endpoint == "")" /></label>
             <p id="s3-region-help">AWS requires the bucket region. For MinIO, RustFS or another custom endpoint, leave this blank to sign requests with us-east-1 or enter the region your service expects.</p>
-            <label><input type="checkbox" @bind="form.PathStyle" /> Use path-style addressing</label>
+            <label><input data-ask-label="Path-style addressing" data-ask-help="Put the bucket name in the request path for S3 services without bucket subdomains." data-ask-value="toggle" type="checkbox" @bind="form.PathStyle" /> Use path-style addressing</label>
             <p>Use the HTTPS service address for MinIO or RustFS. Changing destinations starts a new backup history.</p>
             <details>
                 <summary>Private S3 certificate authority</summary>
@@ -144,28 +153,28 @@
         </section>
         <section class="well stack">
             <h2>Schedule</h2>
-            <label><input type="checkbox" @bind="form.Enabled" /> Stream the manager database</label>
-            <label>Sync interval in seconds<input type="number" min="1" max="300" @bind="form.SyncSeconds" /></label>
-            <label>Retention in days for both backup types<input type="number" min="2" max="365" @bind="form.KeepDays" /></label>
+            <label><input data-ask-label="Stream the manager database" data-ask-help="Litestream copies SQLite changes to S3. Schedule cluster etcd snapshots separately and export a recovery kit." data-ask-value="toggle" type="checkbox" @bind="form.Enabled" /> Stream the manager database</label>
+            <label>Sync interval in seconds<input data-ask-label="Sync interval in seconds" data-ask-help="Shorter intervals can reduce the amount of recent manager data at risk but increase S3 requests." data-ask-value="number" type="number" min="1" max="300" @bind="form.SyncSeconds" /></label>
+            <label>Retention in days for both backup types<input data-ask-label="Backup retention in days" data-ask-help="Applies to manager and etcd backups. Expired objects can be removed when deletion is enabled." data-ask-value="number" type="number" min="2" max="365" @bind="form.KeepDays" /></label>
             <details>
                 <summary>Advanced Litestream settings</summary>
                 <div class="stack">
-                    <label>Full snapshot interval in hours<input type="number" min="1" max="24" @bind="form.SnapshotHours" /></label>
-                    <label>Replica validation interval in hours · 0 disables<input type="number" min="0" max="168" @bind="form.ValidationHours" /></label>
-                    <label><input type="checkbox" @bind="form.VerifyCompaction" /> Verify compaction</label>
-                    <label><input type="checkbox" @bind="form.Retention" /> Allow expired backup deletion for both backup types</label>
-                    <label>S3 storage class · optional<input @bind="form.StorageClass" placeholder="STANDARD" /></label>
+                    <label>Full snapshot interval in hours<input data-ask-label="Full snapshot interval in hours" data-ask-help="More frequent full snapshots reduce the changes to replay during recovery and use more storage." data-ask-value="number" type="number" min="1" max="24" @bind="form.SnapshotHours" /></label>
+                    <label>Replica validation interval in hours · 0 disables<input data-ask-label="Validation interval in hours" data-ask-help="Sets how often Litestream checks the replica. Zero disables periodic checks." data-ask-value="number" type="number" min="0" max="168" @bind="form.ValidationHours" /></label>
+                    <label><input data-ask-label="Verify compaction" data-ask-help="Check the result when Litestream combines smaller replication files. This adds work during compaction." data-ask-value="toggle" type="checkbox" @bind="form.VerifyCompaction" /> Verify compaction</label>
+                    <label><input data-ask-label="Allow backup deletion" data-ask-help="Allows expired manager backups and etcd snapshots to be deleted according to retention." data-ask-value="toggle" type="checkbox" @bind="form.Retention" /> Allow expired backup deletion for both backup types</label>
+                    <label>S3 storage class · optional<input data-ask-value="setting" data-ask-label="S3 storage class" data-ask-help="Choose a class with retrieval times that meet recovery requirements." @bind="form.StorageClass" placeholder="STANDARD" /></label>
                     <label>S3 KMS key ID · optional<input @bind="form.KmsKey" /></label>
                 </div>
             </details>
             <h3>Cluster etcd snapshots</h3>
             <p>Independent of database streaming. The worker checks for due snapshots every minute. These files contain Kubernetes secrets. Configure bucket encryption and restrict read access.</p>
-            <label>Hours between snapshots<input type="number" min="1" max="168" @bind="form.EtcdHours" /></label>
+            <label>Hours between snapshots<input data-ask-topic="etcd" data-ask-label="Cluster snapshot interval in hours" data-ask-help="Applies to selected clusters independently of database streaming. Protect these snapshots as Kubernetes secrets." data-ask-value="number" type="number" min="1" max="168" @bind="form.EtcdHours" /></label>
             @if (clusters.Length == 0) { <p>No completed managed clusters yet.</p> }
             @foreach (var c in clusters)
             {
                 <div class="row">
-                    <label><input type="checkbox" checked="@selected.Contains(c.Id)" @onchange="e => Toggle(c.Id, e.Value is true)" /> @c.Name</label>
+                    <label><input data-ask-label="Cluster snapshot selection" type="checkbox" checked="@selected.Contains(c.Id)" @onchange="e => Toggle(c.Id, e.Value is true)" /> @c.Name</label>
                     @if (saved.Clusters.Contains(c.Id))
                     {
                         <button disabled="@busy" @onclick="() => Request(c.Id)">Snapshot etcd now</button>
@@ -187,11 +196,11 @@
         <details class="well">
             <summary>Manual Litestream operations</summary>
             <p>Uses the saved settings. Streaming briefly stops during maintenance. Enforcing retention deletes expired remote data. A local reset discards unsynced replication metadata and requires streaming to be off.</p>
-            <label><input type="checkbox" @bind="confirm" /> I have reviewed the saved destination and deletion risks.</label>
+            <label><input data-ask-label="Backup destination confirmation" type="checkbox" @bind="confirm" /> I have reviewed the saved destination and deletion risks.</label>
             <div class="actions">
                 <button disabled="@busy" @onclick="() => Execute(BackupWorker.Operation.Snapshot)">Create snapshot</button>
-                <button disabled="@(!saved.Retention || busy || !confirm)" @onclick="() => Execute(BackupWorker.Operation.Retention)">Enforce retention</button>
-                <button disabled="@(saved.Enabled || busy || !confirm)" @onclick="() => Execute(BackupWorker.Operation.Reset)">Reset local metadata</button>
+                <button data-ask-label="Enforce retention" data-ask-help="Deletes expired remote backup data using saved settings. Verify the destination and retention period first." disabled="@(!saved.Retention || busy || !confirm)" @onclick="() => Execute(BackupWorker.Operation.Retention)">Enforce retention</button>
+                <button data-ask-label="Reset local metadata" data-ask-help="Discards unsynced local replication metadata. Stop streaming first and verify the remote restore point." disabled="@(saved.Enabled || busy || !confirm)" @onclick="() => Execute(BackupWorker.Operation.Reset)">Reset local metadata</button>
             </div>
         </details>
     }

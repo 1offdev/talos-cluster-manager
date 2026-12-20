@@ -62,7 +62,7 @@ The quick install uses [`v0.1.0-preview.20`](https://github.com/1offdev/talos-cl
 
 ### Offline guidance
 
-Open [Ask TCM](ASK-TCM.md) in the header to ask a question or browse the guide. Help stays open across pages and tabs in the same signed-in session. The guide works without downloads. Administrators can enable optional local IBM Granite 350M from the same panel for question matching and passage highlighting.
+Open [Ask TCM](ASK-TCM.md) in the header to ask a question or browse the guide. Choose **Explain item** for instant help or **Select & ask** to ask about a specific control without activating it. Help stays open across pages and tabs in the same signed-in session. The guide works without downloads. Administrators can enable optional local IBM Granite 350M from the same panel for question matching and passage highlighting.
 
 ### Cluster security and automation
 

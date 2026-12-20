@@ -10,7 +10,7 @@
     {
         <div class="pair">
             <label>Integration
-                <select id="export-app" @bind="app" @bind:after="Reset">
+                <select data-ask-value="choice" data-ask-label="Integration to export" data-ask-help="Select the integration whose manifests you want to manage in Git." id="export-app" @bind="app" @bind:after="Reset">
                     <option value="">Choose an integration</option>
                     @foreach (var option in AddOn.Catalog.Where(x => GitExport.Supports(x.Id)))
                     {
@@ -19,7 +19,7 @@
                 </select>
             </label>
             <label>Controller
-                <select id="export-controller" @bind="controller" @bind:after="ClearFeedback">
+                <select data-ask-value="choice" data-ask-label="GitOps controller" data-ask-help="Select the controller that will reconcile the exported configuration." id="export-controller" @bind="controller" @bind:after="ClearFeedback">
                     <option value="flux">Flux CD</option>
                     <option value="argo">Argo CD</option>
                 </select>
@@ -33,13 +33,13 @@
         else
         {
             <p>Generate one file per component from the approved version and settings below. Use the same directory for related components. Existing live customizations and credentials are excluded.</p>
-            <label>Repository directory<input id="export-directory" @bind="directory" maxlength="190" /></label>
+            <label>Repository directory<input data-ask-value="setting" data-ask-label="Repository directory" data-ask-help="The relative directory for exported configuration in the repository." id="export-directory" @bind="directory" maxlength="190" /></label>
             @if (app != "")
             {
                 var selected = AddOn.Get(app);
                 @if (app == "metallb")
                 {
-                    <label><input type="checkbox" @bind="poolOnly" /> Export the VIP pool and advertisement separately</label>
+                    <label><input data-ask-label="Export the VIP pool and advertisement separately" type="checkbox" @bind="poolOnly" /> Export the VIP pool and advertisement separately</label>
                     <p>Reconcile the controller first. After its resource definitions are ready, export the pool for @(Job.Plan.GatewayVip ?? "a reserved gateway VIP") to a second stage. A fresh cluster needs these stages in order.</p>
                 }
                 else { <p class="warning">@selected.Impact</p> }
@@ -52,8 +52,8 @@
                     <label>GitHub organization or repository URL<input type="url" @bind="target" placeholder="https://github.com/owner/repository" /></label>
                     <label>Existing GitHub Secret in arc-runners<input @bind="scope" /></label>
                     <div class="pair">
-                        <label>Minimum idle runners<input type="number" min="0" max="20" @bind="min" /></label>
-                        <label>Maximum runners<input type="number" min="1" max="20" @bind="max" /></label>
+                        <label>Minimum idle runners<input data-ask-label="Minimum idle runners" type="number" min="0" max="20" @bind="min" /></label>
+                        <label>Maximum runners<input data-ask-label="Maximum runners" type="number" min="1" max="20" @bind="max" /></label>
                     </div>
                 }
                 @if (app == "cpi")
@@ -114,7 +114,7 @@
             @if (Blocked) { <p class="warning">Use Flux or plan a manual migration of this existing Helm release before using Argo CD.</p> }
             <p>TCM checks monitored workloads on @Job.Name before creating a branch. Review CRDs, policies and all target clusters separately.</p>
             <label>GitHub.com or GitHub Enterprise Server clone URL<input id="pr-url" type="url" placeholder="https://github.com/owner/cluster-infra.git" @bind="repository" @bind:after="ClearConfirmation" /></label>
-            <label>Base branch<input @bind="branch" @bind:after="ClearConfirmation" /></label>
+            <label>Base branch<input data-ask-value="setting" data-ask-label="Base branch" data-ask-help="The pull request targets this branch." @bind="branch" @bind:after="ClearConfirmation" /></label>
             <p>Use a token limited to this repository with Contents and Pull requests write access. Verify the hostname before entering it. TCM encrypts the token until the attempt ends. Use a separate read-only token for sync.</p>
             <label>Repository token<input type="password" autocomplete="new-password" @bind="token" /></label>
             <p class="warning">Creates a branch and a new file only. Branch creation can trigger CI. Merging may grant cluster-wide access or change workloads. Review permissions and secret references first.</p>

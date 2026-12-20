@@ -1,4 +1,4 @@
-<div class="command-block" data-value="@ValueOnly.ToString().ToLowerInvariant()">
+<div data-ask-label="Copy instructions" data-ask-help="Copy transfers the displayed text to your clipboard. Review any placeholders and the intended host before running a command. Selecting it here does neither." class="command-block" data-value="@ValueOnly.ToString().ToLowerInvariant()">
     <div class="command-bar">
         <strong>@Label</strong>
         <button type="button" aria-label="@($"Copy {Label}{(ValueOnly ? "" : " command")}")">

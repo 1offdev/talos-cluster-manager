@@ -2,11 +2,11 @@
 
 @if (!review)
 {
-    <div><button type="button" class="danger" @onclick="() => review = true">Review teardown</button></div>
+    <div><button data-ask-topic="teardown" data-ask-label="Review teardown" data-ask-help="Opens a list of VMs, disks and reservations affected by teardown. Verify ownership and backups before confirming." type="button" class="danger" @onclick="() => review = true">Review teardown</button></div>
 }
 else
 {
-    <section class="well stack">
+    <section data-ask-topic="teardown" class="well stack">
         <h2>Destroy @Job.Name</h2>
         <p class="warning" role="alert">This permanently powers off and deletes the following VMs and their attached disks, including workloads and local data. No backup or drain is performed.</p>
         <ul>
@@ -57,7 +57,7 @@ else
         }
         <div class="actions">
             <button type="button" disabled="@busy" @onclick="Close">Back</button>
-            <button type="button" class="danger" disabled="@(busy || confirmation != Job.Name)" @onclick="Destroy">Destroy cluster</button>
+            <button data-ask-label="Destroy cluster" data-ask-help="Permanently deletes the listed VMs and attached disks without draining or backing up workloads. Verify external volumes and VIP use separately." type="button" class="danger" disabled="@(busy || confirmation != Job.Name)" @onclick="Destroy">Destroy cluster</button>
         </div>
     </section>
 }

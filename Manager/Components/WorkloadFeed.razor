@@ -6,7 +6,7 @@
     var events = (Snapshot.Events ?? []).Where(e => !warnings || e.Warning).ToArray();
 }
 <details>
-    <summary>Workloads · @(Snapshot.Pods == null ? "Unavailable" : $"{Snapshot.Pods.Length} pods")</summary>
+    <summary data-ask-value="display" data-ask-label="Workloads" data-ask-topic="field:Pods ready">Workloads · @(Snapshot.Pods == null ? "Unavailable" : $"{Snapshot.Pods.Length} pods")</summary>
     @if (Snapshot.Pods == null)
     {
         <p class="warning">Cannot list pods. Check the Kubernetes API and permission to list pods across namespaces.</p>
@@ -17,7 +17,7 @@
             <div class="pair">
                 <label>Namespace
                     <span class="select">
-                        <select @bind="ns" @bind:after="Reset">
+                        <select data-ask-value="choice" data-ask-label="Kubernetes namespace" data-ask-help="Limits the workload view to one namespace or shows all namespaces." @bind="ns" @bind:after="Reset">
                             <option value="">All namespaces</option>
                             @foreach (var value in Snapshot.Pods.Select(p => p.Namespace).Append(ns).Where(v => v != "").Distinct().Order())
                             {
@@ -38,7 +38,16 @@
                     <tbody>
                         @foreach (var pod in pods.Take(show))
                         {
-                            <tr><td>@pod.Namespace / @pod.Name</td><td>@pod.Owner</td><td>@pod.Node</td><td>@pod.State</td><td>@(pod.Ready ? "Yes" : "No")</td><td>@pod.Restarts</td></tr>
+                            <tr>
+                                <td data-ask-value="display" data-ask-label="Namespace and pod">@pod.Namespace / @pod.Name</td>
+                                <td data-ask-value="display" data-ask-label="Owner">@pod.Owner</td>
+                                <td data-ask-value="display" data-ask-label="Node">@pod.Node</td>
+                                <td data-ask-value="display" data-ask-label="Pod state">@pod.State</td>
+                                <td data-ask-value="display" data-ask-label="Pod readiness"
+                                    data-ask-help="Readiness determines whether a running pod can normally receive traffic from a Service. Check its probes and events if readiness fails.">@(pod.Ready ? "Yes" : "No")</td>
+                                <td data-ask-value="display" data-ask-label="Container restarts"
+                                    data-ask-help="A rising count can indicate repeated crashes, memory pressure or failed liveness probes. Inspect pod events before restarting it.">@pod.Restarts</td>
+                            </tr>
                         }
                     </tbody>
                 </table>
@@ -52,7 +61,8 @@
     }
 </details>
 <details>
-    <summary>Kubernetes events · @(Snapshot.Events == null ? "Unavailable" : $"{Snapshot.Events.Count(e => e.Warning)} warnings")</summary>
+    <summary data-ask-value="display" data-ask-label="Kubernetes events"
+        data-ask-help="Review warning events for scheduling, image or storage problems. The count covers the available sample.">Kubernetes events · @(Snapshot.Events == null ? "Unavailable" : $"{Snapshot.Events.Count(e => e.Warning)} warnings")</summary>
     @if (Snapshot.Events == null)
     {
         <p class="warning">Cannot list events. Check the API and access to events across namespaces.</p>
@@ -75,7 +85,9 @@
                             @foreach (var item in events.Take(50))
                             {
                                 <tr><td>@(item.Time?.ToString("MM-dd HH:mm:ss") ?? "—")</td><td>@item.Namespace</td><td>@item.Resource</td>
-                                    <td class="@(item.Warning ? "warning" : "")">@(item.Warning ? "Warning · " : "")@item.Reason</td><td>@item.Count</td></tr>
+                                    <td class="@(item.Warning ? "warning" : "")">@(item.Warning ? "Warning · " : "")@item.Reason</td>
+                                    <td data-ask-value="display" data-ask-label="Event count"
+                                        data-ask-help="Repeated Kubernetes events can be grouped into a single entry. This count describes occurrences, not independent incidents.">@item.Count</td></tr>
                             }
                         </tbody>
                     </table>

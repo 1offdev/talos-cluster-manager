@@ -1,9 +1,9 @@
-<div>
+<div data-ask-label="@Title" data-ask-help="@Help" data-ask-topic="@Topic">
     @if ((Options.Length > 1 || Options.Length == 1 && Value == "") && !Review)
     {
         <FieldTitle For="@Id" Title="@Title">@Help</FieldTitle>
         <div class="select">
-            <select required id="@Id" name="@Id" value="@Value" @onchange="Handle">
+            <select data-ask-value="choice" required id="@Id" name="@Id" value="@Value" @onchange="Handle">
                 <option value="">Select @Title.ToLowerInvariant()</option>
                 @foreach (var item in Options)
                 {
@@ -14,7 +14,7 @@
         </div>
         @if (Options.FirstOrDefault(item => item.Id == Value) is { } selected)
         {
-            <details class="resource-id"><summary>Inventory ID</summary><span class="identifier">@selected.Id</span></details>
+            <details class="resource-id"><summary>Inventory ID</summary><span class="identifier" data-ask-label="Inventory ID" data-ask-value="display">@selected.Id</span></details>
         }
     }
     else
@@ -24,8 +24,8 @@
             <dd>
                 @if (Options.FirstOrDefault(item => item.Id == Value) is { } option)
                 {
-                    @Description(option)
-                    <details class="resource-id"><summary>Inventory ID</summary><span class="identifier">@option.Id</span></details>
+                    <span data-ask-value="display">@Description(option)</span>
+                    <details class="resource-id"><summary>Inventory ID</summary><span class="identifier" data-ask-label="Inventory ID" data-ask-value="display">@option.Id</span></details>
                 }
                 else
                 {
@@ -60,6 +60,11 @@
         if (Insufficient(item)) label += $" · needs {RequiredGiB!(item)} GiB";
         return label;
     }
+    private string Topic => Title switch
+    {
+        "Datastore" => "storage", "Network" => "dhcp", "Parent VM folder" or "Search folder" => "folder",
+        "Resource pool" => "pool", _ => "placement"
+    };
     private string Id => Title.Replace(' ', '-').ToLowerInvariant();
 
     private Task Handle(ChangeEventArgs args) => ValueChanged.InvokeAsync(args.Value?.ToString() ?? "");

@@ -1,0 +1,9 @@
+<button @ref="button" type="button" class="text-link machine-link"
+        data-ask-label="Machine" data-ask-value="display" data-ask-help="Opens this VM’s live diagnostics, capacity and Talos services."
+        @onclick="() => Open.InvokeAsync(button)">@Name</button>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback<ElementReference> Open { get; set; }
+    private ElementReference button;
+}

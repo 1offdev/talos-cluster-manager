@@ -1,7 +1,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<Store> Factory
 
-<section class="stack">
+<section data-ask-topic="users" class="stack">
     <h2>Cluster permissions</h2>
     @ChildContent
     <p>Any grant includes viewing that cluster. Logs also require monitoring. New clusters start with no access.</p>
@@ -25,13 +25,13 @@
                 }
             </summary>
             <label>Access expires (UTC)
-                <input type="datetime-local" name="@($"expires-{cluster.Id}")" value="@(expires?.ToString("yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture))" />
+                <input data-ask-label="Grant expiration" data-ask-help="This UTC deadline limits access granted here. Check other grants before relying on it to end all access." type="datetime-local" name="@($"expires-{cluster.Id}")" value="@(expires?.ToString("yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture))" />
             </label>
             <div class="pair">
                 @foreach (var choice in ClusterAccess.Choices)
                 {
                     <label>
-                        <input name="@($"grant-{cluster.Id}")" type="checkbox" value="@choice.Action" checked="@rights.HasFlag(choice.Action)" />
+                        <input data-ask-label="Cluster permission" name="@($"grant-{cluster.Id}")" type="checkbox" value="@choice.Action" checked="@rights.HasFlag(choice.Action)" />
                         @choice.Label
                     </label>
                 }

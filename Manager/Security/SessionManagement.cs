@@ -49,7 +49,7 @@ public sealed partial class Sessions
         if (target.Value == null || !Visible(http.User, target.Value) || target.Key == http.User.FindFirstValue("session"))
             return Results.NotFound();
         await Audit.Write(db, http.User.Identity!.Name!, "Session", $"Requested sign-out for {target.Value.Name} · {reference:N}");
-        active.TryRemove(target.Key, out _);
+        EndSession(target.Key);
         return Results.Redirect(Valid(http.User) && form["scope"] == "all" ? "/sessions?ended=true" : "/my-security?ended=true");
     }
 

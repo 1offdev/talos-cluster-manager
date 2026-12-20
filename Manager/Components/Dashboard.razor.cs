@@ -14,9 +14,17 @@ public partial class Dashboard : IAsyncDisposable
     {
         if (saved == null || !Enum.TryParse<View>(name, out var target)) return;
         adding = false;
-        if (target is View.Connection or View.Clusters or View.Machines or View.Review or View.Recovery or View.Vips or View.GitOps)
+        if (target is View.Connection or View.Create or View.Clusters or View.Machines or View.Review or View.Recovery or View.Vips or View.GitOps)
             view = target;
     }
+
+    private Task FromGuide(string name) => InvokeAsync(async () =>
+    {
+        if (stop.IsCancellationRequested) return;
+        if (name == "Connection") await EditEndpoint();
+        else OpenView(name);
+        StateHasChanged();
+    });
 
     private void ChangeDeployment(ChangeEventArgs args)
     {
@@ -147,6 +155,14 @@ public partial class Dashboard : IAsyncDisposable
     {
         if (loaded)
         {
+            Help.OpenView = FromGuide;
+            Help.Connection(saved != null);
+            if (view is not (View.Status or View.Create))
+                Help.Set(view switch
+                {
+                    View.Connection => "vcenter", View.Machines => "machines", View.Vips => "vip",
+                    View.Recovery => "recovery", View.Review => "fleet", View.GitOps => "gitops", _ => "create"
+                });
             var page = (view, selected);
             var changed = rendered.HasValue && rendered.Value != page;
             rendered = page;
@@ -219,6 +235,7 @@ public partial class Dashboard : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Help.OpenView == FromGuide) Help.OpenView = null;
         await stop.CancelAsync();
         stop.Dispose();
     }

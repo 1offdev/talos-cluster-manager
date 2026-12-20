@@ -1,8 +1,9 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 
 namespace Manager;
 
-public sealed partial class Vmware(ITools tools) : IVmware
+public sealed partial class Vmware(ITools tools, IDbContextFactory<Store>? stores = null) : IVmware
 {
     private const long MiB = 1L << 20, GiB = 1L << 30;
 
@@ -15,13 +16,24 @@ public sealed partial class Vmware(ITools tools) : IVmware
 
     public async Task<Inventory> Discover(Connection c, Placement p, CancellationToken ct)
     {
+        // Recovery must remain available to read-only accounts.
         var inventory = await ReadInventory(c, p, ct);
+        if (p.Datacenter != "" && await PlacementAccess.Load(stores, p.Datacenter.Split('/')[0], c.Username, ct) is { } access)
+            inventory = inventory with { Folders = inventory.Folders.Where(f => access.Folders.Contains(f.Id)).ToArray() };
+        return LimitRoot(inventory);
+    }
+
+    public async Task<Inventory> DiscoverPlacement(Connection c, Placement p, CancellationToken ct) =>
+        LimitRoot(await ReadInventory(c, p, ct, filter: true));
+
+    private static Inventory LimitRoot(Inventory inventory)
+    {
         var root = Environment.GetEnvironmentVariable("TALOS_MANAGER_VM_ROOT");
         if (string.IsNullOrEmpty(root)) return inventory;
         return inventory with { Folders = inventory.Folders.Where(f => f.Id == root).ToArray() };
     }
 
-    private async Task<Inventory> ReadInventory(Connection c, Placement p, CancellationToken ct)
+    private async Task<Inventory> ReadInventory(Connection c, Placement p, CancellationToken ct, bool filter = false)
     {
         var vc = new Govc(tools, c, ct);
         var uuid = await vc.Instance();
@@ -40,29 +52,52 @@ public sealed partial class Vmware(ITools tools) : IVmware
         var folders = paths.Where(f => f.Key == root || f.Value.StartsWith(vmPath + "/", StringComparison.Ordinal))
             .Select(f => new Resource(f.Key, f.Value)).ToArray();
 
-        var computes = await vc.List("r", dc, "name", "summary.numEffectiveHosts", "datastore", "network");
-        var usable = computes.Where(x => x.Number("summary.numEffectiveHosts") > 0).ToArray();
-        var choices = usable.Select(x => x.Resource).ToArray();
+        var access = filter ? await PlacementAccess.Load(stores, uuid, c.Username, ct) : null;
+        var roles = filter ? await Roles(vc) : [];
+        bool Allowed(ManagedObject item, params string[] required) =>
+            !filter || required.All(Privileges(item, roles).Contains);
+        if (filter)
+        {
+            var writable = (await vc.List("f", dc, "effectiveRole"))
+                .Where(f => Allowed(f, FolderPrivileges) && (access == null || access.Folders.Contains(f.Id)))
+                .Select(f => f.Id).ToHashSet();
+            folders = folders.Where(f => writable.Contains(f.Id)).ToArray();
+        }
+
+        var poolRows = filter || p.Compute != ""
+            ? await vc.List("p", dc, "name", "owner", "effectiveRole") : [];
+        var usablePools = poolRows.Where(x => x.Id.StartsWith("ResourcePool:") && Allowed(x, PoolImportPrivileges)
+            && (access == null || access.Pools.Contains(x.Id))).ToArray();
+        var owners = usablePools.Select(x => x.Ref("owner")).ToHashSet();
+        var computes = await vc.List("r", dc, "name", "summary.numEffectiveHosts", "datastore", "network", "effectiveRole");
+        var usable = computes.Where(x => x.Number("summary.numEffectiveHosts") > 0 && (!filter || owners.Contains(x.Id))).ToArray();
+        var choices = usable.Select(x => x.Resource with
+        {
+            EffectiveHosts = x.Number("summary.numEffectiveHosts"),
+            CanEditCluster = filter ? Allowed(x, "Host.Inventory.EditCluster") : null
+        }).ToArray();
         if (p.Compute == "") return new(dcs, choices, [], [], [], folders);
 
         var selected = usable.SingleOrDefault(x => x.Id == p.Compute) ?? throw Stale();
-        var pools = (await vc.List("p", selected.Id, "name", "owner"))
-            .Where(x => x.Id.StartsWith("ResourcePool:") && x.Ref("owner") == selected.Id)
-            .Select(x => x.Resource).ToArray();
-        var stores = (await vc.List("s", dc, "name", "summary.accessible", "summary.maintenanceMode", "summary.freeSpace"))
+        var pools = usablePools.Where(x => x.Ref("owner") == selected.Id)
+            .Select(x => x.Resource with { CanCreatePool = filter ? access == null && Allowed(x, "Resource.CreatePool") : null }).ToArray();
+        var datastores = (await vc.List("s", dc, "name", "summary.accessible", "summary.maintenanceMode", "summary.freeSpace", "effectiveRole"))
             .Where(x => selected.Refs("datastore").Contains(x.Id) && x.Text("summary.accessible") == "True" &&
-                x.Text("summary.maintenanceMode") is "" or "normal")
-            .Select(x => new Resource(x.Id, $"{x.Text("name")} ({x.Number("summary.freeSpace") / GiB} GiB free)")).ToArray();
+                x.Text("summary.maintenanceMode") is "" or "normal" && Allowed(x, "Datastore.AllocateSpace") &&
+                (access == null || access.Stores.Contains(x.Id)))
+            .Select(x => new Resource(x.Id, $"{x.Text("name")} ({x.Number("summary.freeSpace") / GiB} GiB free)")
+                { FreeGiB = x.Number("summary.freeSpace") / GiB }).ToArray();
 
-        var networks = await vc.List("n", dc, "name", "summary.accessible");
+        var networks = await vc.List("n", dc, "name", "summary.accessible", "effectiveRole");
         var uplinks = new HashSet<string>();
         if (networks.Any(x => x.Id.StartsWith("DistributedVirtualPortgroup:")))
             foreach (var sw in await vc.List("w", dc, "config.uplinkPortgroup"))
                 uplinks.UnionWith(sw.Refs("config.uplinkPortgroup"));
         var ports = networks.Where(x => selected.Refs("network").Contains(x.Id) && x.Text("summary.accessible") == "True" &&
+            Allowed(x, "Network.Assign") && (access == null || access.Networks.Contains(x.Id)) &&
             !uplinks.Contains(x.Id) && !x.Text("name").Contains("-DVUplinks-", StringComparison.OrdinalIgnoreCase))
             .Select(x => x.Resource).ToArray();
-        return new(dcs, choices, pools, stores, ports, folders);
+        return new(dcs, choices, pools, datastores, ports, folders);
     }
 
     public async Task Preflight(Connection c, Plan plan, Node[] nodes, CancellationToken ct)
@@ -74,6 +109,7 @@ public sealed partial class Vmware(ITools tools) : IVmware
             throw Stale();
 
         var vc = new Govc(tools, c, ct);
+        await CheckScope(vc, c, p, plan.Folder?.Id, ct);
         if (plan.NewPool is { Id: null } pool)
         {
             if (await InspectPool(c, p, pool, ct) != null)
@@ -88,6 +124,7 @@ public sealed partial class Vmware(ITools tools) : IVmware
             if (!current.Pools.Any(r => r.Id == placement.Pool) || !current.Datastores.Any(r => r.Id == placement.Datastore) ||
                 !current.Networks.Any(r => r.Id == placement.Network) || !current.Folders.Any(r => r.Id == placement.Folder))
                 throw Stale();
+            if (placement != p) await CheckScope(vc, c, placement, plan.Folder?.Id, ct);
             await CheckPermissions(vc, placement, placement.Folder == p.Folder && plan.Folder is { Id: null });
         }
         foreach (var node in nodes)
@@ -124,10 +161,13 @@ public sealed partial class Vmware(ITools tools) : IVmware
                 x => x.TryGetProperty("privilege", out var privileges) && privileges.ValueKind == JsonValueKind.Array
                     ? privileges.EnumerateArray().Select(v => v.GetString()).ToArray() : []);
 
+    private static HashSet<string?> Privileges(ManagedObject item, Dictionary<int, string?[]> roles) =>
+        item.Items("effectiveRole").SelectMany(r => roles.GetValueOrDefault(r.GetInt32()) ?? []).ToHashSet();
+
     private static async Task Require(Govc vc, Dictionary<int, string?[]> roles, string id, params string[] required)
     {
         var item = await vc.Read(id, "effectiveRole");
-        var granted = item.Items("effectiveRole").SelectMany(r => roles.GetValueOrDefault(r.GetInt32()) ?? []).ToHashSet();
+        var granted = Privileges(item, roles);
         var missing = required.Where(r => !granted.Contains(r)).ToArray();
         if (missing.Length > 0)
             throw new SafeError($"Missing privileges on {id}. Check {string.Join(", ", missing)} and propagation.");
@@ -144,11 +184,13 @@ public sealed partial class Vmware(ITools tools) : IVmware
         await Require(vc, roles, p.Pool, PoolImportPrivileges);
         await Require(vc, roles, p.Datastore, "Datastore.AllocateSpace");
         await Require(vc, roles, p.Network, "Network.Assign");
-        await Require(vc, roles, p.Folder, "VApp.Import", "VirtualMachine.Inventory.Create",
+        await Require(vc, roles, p.Folder, FolderPrivileges);
+    }
+
+    private static readonly string[] FolderPrivileges = ["VApp.Import", "VirtualMachine.Inventory.Create",
             "VirtualMachine.Config.AddNewDisk", "VirtualMachine.Config.AdvancedConfig",
             "VirtualMachine.Config.CPUCount", "VirtualMachine.Config.Memory", "VirtualMachine.Config.DiskExtend",
-            "VirtualMachine.Config.Annotation", "VirtualMachine.Interact.PowerOn");
-    }
+            "VirtualMachine.Config.Annotation", "VirtualMachine.Interact.PowerOn"];
 
     private static async Task CheckCompute(Govc vc, Plan plan, List<Node> pending)
     {

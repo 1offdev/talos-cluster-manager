@@ -53,6 +53,7 @@ internal static class ArtifactDownloads
         var allowed = mirror ? null : url.Host switch
         {
             "github.com" => "release-assets.githubusercontent.com",
+            "huggingface.co" => "us.aws.cdn.hf.co",
             "dl.k8s.io" => "cdn.dl.k8s.io",
             "factory.talos.dev" => "assets.factory.talos.dev",
             _ => null

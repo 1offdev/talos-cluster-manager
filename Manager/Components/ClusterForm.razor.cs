@@ -44,7 +44,22 @@ public partial class ClusterForm
     private string ClusterFolderName => string.IsNullOrWhiteSpace(folderName) ? name.Trim() : folderName.Trim();
     private bool acceptOccupied;
     private string? error, busy;
-    private bool Resolved => Available && PlacementReady;
+    private Resource? Compute => inventory?.Computes.FirstOrDefault(r => r.Id == compute);
+    private bool Standalone => compute.StartsWith("ComputeResource:", StringComparison.Ordinal);
+    private bool CanCreatePool => inventory?.Pools.FirstOrDefault(r => r.Id == pool)?.CanCreatePool != false;
+    private long RequiredGiB(Resource item) => (long)(controlCount + workerCount) * disk +
+        groups.Where(g => g.Datastore == "" || g.Datastore == item.Id).Sum(g => (long)g.Count * g.Disk);
+    private bool Fits(Resource item) => item.FreeGiB == null || item.FreeGiB >= RequiredGiB(item);
+    private string? SeparationIssue(int count) =>
+        Standalone ? "A standalone host runs every VM on one server. Choose a vSphere cluster for host separation." :
+        Compute?.CanEditCluster == false ? "This account cannot edit cluster-wide DRS rules. Ask the vCenter administrator to manage separation." :
+        Compute?.EffectiveHosts < count ? $"Separation needs {count} available ESXi hosts, one per VM in this set." : null;
+    private string? PlacementIssue =>
+        inventory?.Datastores.FirstOrDefault(x => x.Id == store) is { } selected && !Fits(selected)
+            ? $"The selected datastore needs {RequiredGiB(selected)} GiB. Choose another datastore or adjust sizing." :
+        separate && controlCount > 1 && SeparationIssue(controlCount) is { } issue ? issue :
+        groups.Where(g => g.Separate).Select(g => SeparationIssue(g.Count)).FirstOrDefault(x => x != null);
+    private bool Resolved => Available && PlacementReady && PlacementIssue == null;
 
     private Job[] sources = [];
     private int source;
@@ -76,7 +91,7 @@ public partial class ClusterForm
             var template = ClusterTemplate.Parse(yaml);
             if (template.VCenter != null && template.VCenter != Endpoint)
                 throw new SafeError("This template references another vCenter. Select its original endpoint and try again.");
-            template.Profile.Validate(await Service.Discover(template.Profile.Placement));
+            template.Profile.Validate(await Service.DiscoverPlacement(template.Profile.Placement));
             Edit();
             cilium = template.CiliumVersion ?? "";
             (talos, kubernetes, labels) = (template.TalosVersion, template.KubernetesVersion, template.Labels ?? "");
@@ -119,24 +134,29 @@ public partial class ClusterForm
         string Resolve(string id, Resource[] options)
         {
             if (options.Any(r => r.Id == id)) return id;
-            if (id != "") error = "A selected inventory ID disappeared. Review all refreshed placement choices before proceeding.";
+            if (id != "")
+            {
+                error = "A selected resource is no longer available. Review placement and select a replacement.";
+                return "";
+            }
             return Unique(options);
         }
         try
         {
             profiles = await Service.ListProfiles();
             if (ActiveProfile == null) profile = "";
-            var resources = await Service.Discover(new());
+            var resources = await Service.DiscoverPlacement(new());
             dc = Resolve(before.Datacenter, resources.Datacenters);
             if (dc != "")
             {
-                resources = await Service.Discover(new(dc));
+                resources = await Service.DiscoverPlacement(new(dc));
                 compute = Resolve(before.Compute, resources.Computes);
                 if (compute != "")
                 {
-                    resources = await Service.Discover(new(dc, compute));
+                    resources = await Service.DiscoverPlacement(new(dc, compute));
                     pool = Resolve(before.Pool, resources.Pools);
-                    store = Resolve(before.Datastore, resources.Datastores);
+                    store = before.Datastore == "" ? Unique(resources.Datastores.Where(Fits).ToArray())
+                        : Resolve(before.Datastore, resources.Datastores);
                     network = Resolve(before.Network, resources.Networks);
                     folder = Resolve(before.Folder, resources.Folders);
                 }
@@ -144,6 +164,7 @@ public partial class ClusterForm
             else compute = "";
             if (compute == "") pool = store = network = folder = "";
             inventory = resources;
+            if (!CanCreatePool) childPool = "";
         }
         catch (Exception ex)
         {

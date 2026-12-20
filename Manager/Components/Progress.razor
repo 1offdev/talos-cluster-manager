@@ -1,3 +1,5 @@
+@inject HelpContext Help
+@implements IDisposable
 @inject ConsoleService Service
 
 <div class="ops">
@@ -152,7 +154,7 @@
             @if (Monitor)
             {
                 <section class="readiness" aria-label="Kubernetes readiness">
-                    <FieldTitle Title="Kubernetes readiness">The manager checks the API at the reserved VIP and matches node roles and internal IPs to the original VMs. Ready means the kubelet reports a healthy node. Workload health and etcd quorum require separate checks.</FieldTitle>
+                    <FieldTitle Title="@FieldGuide.KubernetesReadiness.Title">@FieldGuide.KubernetesReadiness.Answer</FieldTitle>
                     @if (Sample == null)
                     {
                         <p>Checking Kubernetes…</p>
@@ -349,6 +351,27 @@
 </div>
 
 @code {
+    private Task FromGuide(string section) => InvokeAsync(() =>
+    {
+        if (Help.OpenSection != FromGuide) return;
+        SelectSection(section);
+        StateHasChanged();
+    });
+
+    public void Dispose() => Help.UnbindSections(FromGuide);
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        Help.BindSections(FromGuide, Sections().ToArray());
+        Help.Set(current switch
+        {
+            "Virtual machines" => "machines", "Talos dashboard" => "dashboard", "Health" => "health",
+            "Security" => "security", "Configuration" => "downloads", "Integrations" => "integrations",
+            "Maintenance" => "maintenance", "Talos OS" => "upgrade", "Teardown" => "teardown",
+            "Activity" => "retry", _ => "health"
+        });
+    }
+
     [Parameter] public bool ClusterAdministrator { get; set; }
     [Parameter] public bool Administrator { get; set; }
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;

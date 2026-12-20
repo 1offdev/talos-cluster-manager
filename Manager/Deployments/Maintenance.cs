@@ -81,7 +81,7 @@ public partial class ConsoleService
         var connection = vault.Read(await db.Admins.SingleAsync(ct), job.Plan.VCenter);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(1));
-        var inventory = await CheckVCenter("Inventory discovery", () => vm.Discover(connection, job.Plan.Placement, timeout.Token));
+        var inventory = await CheckVCenter("Inventory discovery", () => vm.DiscoverPlacement(connection, job.Plan.Placement, timeout.Token));
         await using var check = await Authorized();
         return inventory;
     }

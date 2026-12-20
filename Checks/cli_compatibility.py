@@ -165,9 +165,9 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="manager-cli-") as tmp:
         work = Path(tmp)
-        for name in ("Manager", "Checks", "VmwareChecks"):
+        for name in ("Manager", "Checks", "VmwareChecks", "notices"):
             shutil.copytree(repo/name, work/name, ignore=shutil.ignore_patterns("bin", "obj", ".*", "__pycache__"))
-        for name in ("global.json", "Directory.Build.props", "Talos.slnx"):
+        for name in ("global.json", "Directory.Build.props", "Talos.slnx", "LICENSE", "THIRD-PARTY.md"):
             shutil.copy2(repo/name, work/name)
         lock = work/"Manager/tools.lock.json"
         pins = json.loads(lock.read_text())
@@ -194,8 +194,11 @@ def main():
         verify_commands(tool_dir, env, work)
         verify_replication(tool_dir / "litestream", env, work)
         run(sys.executable, "Checks/kubectl_probe.py")
-        if args.s3:
+        if args.s3 or not args.latest:
             run("dotnet", "publish", "Manager", "-c", "Release", "--no-restore", "-o", str(work / "publish"))
+        if not args.latest:
+            run(sys.executable, "Checks/licenses.py", str(work / "publish"))
+        if args.s3:
             checks, = (work / ".artifacts").glob("*/bin/Checks/release/Checks.dll")
             run(sys.executable, "Checks/backups.py", str(work / "publish/Manager.dll"), str(checks))
         if sys.platform == "linux":

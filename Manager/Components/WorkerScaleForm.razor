@@ -4,7 +4,7 @@
 <div class="stack">
     <div class="pair">
         <div>
-            <FieldTitle For="scale-group" Title="Worker group">Also called a node pool. These VMs share hardware and scheduling settings. A vCenter resource pool manages CPU and memory allocation independently.</FieldTitle>
+            <FieldTitle For="scale-group" Title="@FieldGuide.WorkerGroup.Title">@FieldGuide.WorkerGroup.Answer</FieldTitle>
             <select id="scale-group" @bind="selection" @bind:after="Update">
                 <option value="">Default · @Job.Plan.WorkerCount workers</option>
                 @foreach (var group in Job.Plan.Groups ?? [])
@@ -18,7 +18,7 @@
             </select>
         </div>
         <div>
-            <FieldTitle For="scale-count" Title="Workers to add">Scale out by adding VMs. To scale in, use Remove worker and select the exact VM to retire.</FieldTitle>
+            <FieldTitle For="scale-count" Title="@FieldGuide.WorkersToAdd.Title">@FieldGuide.WorkersToAdd.Answer</FieldTitle>
             <input type="number" id="scale-count" min="1" max="@(25 - Job.Nodes.Length)" @bind="input.Count" @bind:event="oninput" @bind:after="Update" />
         </div>
     </div>
@@ -31,11 +31,11 @@
             <label>RAM per worker (GiB)<input type="number" min="4" max="256" @bind="input.Ram" @bind:event="oninput" @bind:after="Update" /></label>
             <label>OS disk per worker (GiB)<input type="number" min="50" max="2048" @bind="input.Disk" @bind:event="oninput" @bind:after="Update" /></label>
             <div>
-                <FieldTitle For="scale-labels" Title="Node labels">A pod can target a group with a node selector. TCM adds workload=GROUP unless you override it. Separate extra labels with commas.</FieldTitle>
+                <FieldTitle For="scale-labels" Title="@FieldGuide.NodeLabels.Title">@FieldGuide.NodeLabels.Answer</FieldTitle>
                 <input id="scale-labels" maxlength="256" placeholder="team=build" @bind="input.Labels" @bind:event="oninput" @bind:after="Update" />
             </div>
             <div>
-                <FieldTitle For="scale-taints" Title="Node taints">NoSchedule keeps new pods off unless they have a matching toleration. A toleration grants permission. Use a selector to direct pods here.</FieldTitle>
+                <FieldTitle For="scale-taints" Title="@FieldGuide.NodeTaints.Title">@FieldGuide.NodeTaints.Answer</FieldTitle>
                 <input id="scale-taints" maxlength="256" placeholder="workload=runner:NoSchedule" @bind="input.Taints" @bind:event="oninput" @bind:after="Update" />
             </div>
         </div>

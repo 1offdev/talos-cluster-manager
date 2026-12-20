@@ -1,3 +1,4 @@
+@inject HelpContext Help
 @attribute [Authorize(Roles = "Administrator")]
 
 <ConsoleNav Administrator="true" Current="@view.ToString()" Navigate="OpenView" Unavailable="@(saved == null)">

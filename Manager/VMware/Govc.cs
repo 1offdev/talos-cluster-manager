@@ -35,13 +35,14 @@ internal sealed class ManagedObject(string id, JsonElement properties)
         values.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Object &&
         v.TryGetProperty("_value", out var a) && a.ValueKind == JsonValueKind.Array
             ? a.EnumerateArray() : [];
-    public string[] CheckedRefs(string key)
+    public JsonElement[] CheckedItems(string key)
     {
         if (!values.TryGetValue(key, out var obj) || obj.ValueKind != JsonValueKind.Object ||
-            !obj.TryGetProperty("_value", out var refs) || refs.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
+            !obj.TryGetProperty("_value", out var items) || items.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
             throw new SafeError($"Cannot verify {key}. Check inventory visibility before cleanup.");
-        return Refs(key).ToArray();
+        return items.ValueKind == JsonValueKind.Null ? [] : items.EnumerateArray().ToArray();
     }
+    public string[] CheckedRefs(string key) => CheckedItems(key).Select(Reference).ToArray();
     public IEnumerable<string> Refs(string key) => Items(key).Select(Reference);
     public Resource Resource => new(Id, Text("name"));
 }

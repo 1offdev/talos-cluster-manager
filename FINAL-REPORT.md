@@ -1,4 +1,42 @@
-# Talos Cluster Manager · 19 December 2026
+# Talos Cluster Manager · 20 December 2026
+
+## Preview 20 · Ask TCM conversation and navigation
+
+- Greetings, product identity and the current model setting are handled before topic search. Only predefined destinations can be opened. The guide respects connection prerequisites, account roles and deployment section availability. It does not pass AI text to navigation or command handlers.
+- Release build and publish, all 71 isolated groups, focused assistant checks, licensing checks and Chromium flows passed. Verified the initial vCenter prerequisite, in-place New cluster navigation with a draft, My security in the same tab, the selected deployment’s Maintenance section, and the guide with Granite on and off. Inspected light and dark layouts. Browser fixtures used isolated data.
+- Navigation preserves the conversation. Switching between full pages creates a new Blazor circuit and can discard unsubmitted workspace edits. On small screens close the panel to see the destination. Questions beyond the guide can still require clarification.
+
+## Preview 20 · Optional local Granite
+
+- Open **Ask TCM → Local AI → Enable Granite** as the administrator. [Setup and offline instructions](ASK-TCM.md) cover CPU requirements, verified downloads and storage. The default guide still works without setup. No model files or llama.cpp binaries are distributed in TCM.
+- Verified the 236,985,760-byte IBM Granite 4.0 Nano 350M Q4_K_M GGUF and official llama.cpp v1.2.0 (b13368) archives for Linux ARM64, Linux x64 and Apple silicon against publisher SHA-256 values. The stable release’s `nightly-tag.txt` points to b13368. Both tags resolved to commit `7b923e60af99239b876f33c192b736623ab573cf`. All three runtime archives carried the same MIT license. Added the Ubuntu libgomp1 dependency to the Dockerfile using the reviewed GCC source version.
+- Early unconstrained generation gave contradictory advice on sharing the Kubernetes API address. Granite now rephrases uncertain questions internally for retrieval and selects relevant passages. Only reviewed text is shown, including the complete guide entry. It can still misinterpret questions, miss relevant text or request clarification. No independent accuracy estimate is available.
+- Five short, separate CPU process runs during initial prerelease evaluation on sandbox Linux ARM64 took 0.50–0.66 seconds each with peak RSS about 560 MiB. These measurements exclude the first download and extraction. A question may require two calls. Host performance will vary.
+- Release build and Linux publish passed, along with 71 isolated groups. Chromium exercised actual model setup, CPU inference, cached reactivation, reload, cancellation, disabling and fallback after removing the model. Inspected phone and desktop views in light and dark themes. The test hosts used isolated data and were stopped. No macOS or x64 execution, nested Docker build or live deployment was performed.
+
+## Preview 20 · Third-party distribution review
+
+- Original code remains 0BSD. [Third-party notices](THIRD-PARTY.md) and the two manifests now ship with framework-dependent publishes and flow into the container. Packaging includes the browser components’ adjacent JavaScript files.
+- Verified the 28 locked NuGet packages, browser asset provenance and seven CLI source revisions. The five bundled Linux tools matched the amd64 and arm64 pins and had identical module lists across architectures. Checked 428 module archives against embedded Go checksums and traced kubectl’s 88 dependencies to the Kubernetes source tree. Added source references and license texts, including required third-party attribution contacts. Only three exact reviewed files have email exceptions in the privacy check.
+- Inspected both pinned runtime images directly from verified registry layers. Each had 92 OS packages from the same 61 Ubuntu source versions, with terminal utilities already present. Verified all 61 Launchpad pages listed source descriptors and archives. The Dockerfile now checks the package list and avoids unpinned fallback installs.
+- Release build, all 70 isolated groups, CLI compatibility including the loopback vSphere simulator, clean Linux arm64 publish, notice checks, privacy and whitespace checks passed. Removing notices or changing tested CLI and package locks or xterm.js failed the check as intended.
+- No nested container build, live cluster operation or publication. Inspect final image SBOMs and confirm corresponding source delivery and retention before distribution. This engineering review does not provide legal clearance or update older releases.
+
+## Preview 20 · Ask TCM
+
+- [Ask TCM](ASK-TCM.md) combines a small CPU-trained classifier and text search across 63 workflow topics, 29 shared field descriptions and 25 integration entries. The assistant is read-only and has no external service or new package dependency. The panel, latest draft and last 12 exchanges are held in memory per login.
+- Release build and Linux publish succeeded. All 70 isolated check groups passed, along with the privacy and whitespace checks. Chromium verified page reloads, navigation across dashboard sections, DRS context, topic browsing, keyboard dismissal, shared history across tabs, sign-out propagation and a clean new login. The assistant handled a casual acknowledgment and follow-up questions about optional F5 configuration and Kyverno. Inspected desktop and phone layouts in light and dark themes.
+- In one local Release run, initialization took 29.2 ms and 90 in-process ranking checks took 13.2 ms total, excluding transport. All 63 title and 27 question regressions passed. Development cross-validation of the ranker returned 146 direct matches, 66 additional suggestions and 41 misses on 253 examples. The previous narrower index had 152 direct, 66 suggested and 35 missed. The vocabulary and ranking were adjusted using those examples. No independent accuracy evaluation has been performed.
+- Follow-ups are limited. The assistant retrieves written guidance and does not generate arbitrary answers or diagnose live infrastructure. No live deployment was exercised. The temporary browser hosts were stopped.
+
+## Preview 20 · Placement and DRS cleanup
+
+- [Placement](ENVIRONMENTS.md#placement-and-account-access) now filters deployment destinations by live privileges and the service account’s recorded setup grants. Server checks include worker overrides and direct cluster folders. Independently administered accounts rely on their vCenter privileges. Read-only recovery remains separate.
+- Compute choices identify standalone ESXi hosts and vSphere clusters with effective host counts. Preflight distinguishes standalone hosts, inaccessible settings, disabled DRS and missing privileges. The form disables undersized datastores and explains unavailable host separation. Chromium exercised both compute types and datastore selection with synthetic inventory. The loopback simulator checked recorded grants and rejected out-of-scope overrides.
+
+- [Teardown](OPERATIONS.md#drs-rule-cleanup) lists and removes verified TCM anti-affinity rules before deleting VMs. The manager records the compute cluster, UUID, key and exact VM IDs after successful creation. Older and uncertain creation records remain manual. An interrupted removal must be reconciled. A restricted account may need a VMware administrator to remove the rule first.
+- Fixed the capacity panel jumping above the viewport when a DRS warning appeared. The Chromium regression reproduced the jump, then verified stable positioning with DRS on and off. Checked named groups and narrow screens.
+- The Release build, application checks, privacy scan and loopback VMware simulator passed. The simulator exercised govc creation, identity mismatch rejection and removal. Chromium verified teardown review and cancellation with synthetic records in both themes. No live vCenter changes were made. Avoid concurrent rule edits because govc resolves names at submission.
 
 ## Preview 19 · Cluster scaling
 

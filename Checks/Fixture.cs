@@ -3,6 +3,7 @@ using Manager;
 sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection, INodeInventory, IChildPools
 {
     public string Failure = "";
+    public bool PlacementChoices;
     public string? ImageCache;
     public readonly Dictionary<string, string> Versions = [];
     public readonly List<string> Upgrades = [];
@@ -40,6 +41,12 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection
     public Task<Inventory> Discover(Connection c, Placement p, CancellationToken ct)
     {
         if (c.Username == "invalid") throw new SafeError("vCenter rejected the credentials.");
+        if (PlacementChoices)
+            return Task.FromResult(new Inventory([new("dc", "Lab")],
+                [new("ComputeResource:single", "Edge"), new("ClusterComputeResource:group", "Shared") { EffectiveHosts = 3 }],
+                [new("ResourcePool:pool", "Team") { CanCreatePool = !p.Compute.StartsWith("ComputeResource:") }],
+                [new("small", "Local (103 GiB free)") { FreeGiB = 103 }, new("store", "Shared (900 GiB free)") { FreeGiB = 900 }],
+                [new("net", "DHCP")], [new("folder", "VMs")]));
         return Task.FromResult(new Inventory([new("dc", "Lab")], [new("compute", "Compute")], [new("ResourcePool:pool", "Resources")],
             [new("store", "Datastore")], [new("net", "DHCP")], [new("folder", "VMs")]));
     }

@@ -1,0 +1,109 @@
+.masthead .ask-toggle {
+    margin-inline-start: auto;
+    border-color: transparent;
+    background: transparent;
+    white-space: nowrap;
+}
+.masthead:has(.ask-toggle) .utilities { margin-inline-start: 0; }
+.masthead .ask-toggle[aria-expanded=true] { background: var(--selected); color: var(--link); }
+#ask-panel {
+    position: fixed;
+    inset: var(--header-height) 0 0 auto;
+    width: min(24rem, 100vw);
+    background: var(--canvas);
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    border-inline-start: 1px solid var(--divider);
+    border-top: 1px solid var(--divider);
+    text-align: left;
+    font-size: .875rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    color: var(--text);
+}
+.ask-head, .ask-compose form { display: flex; gap: .5rem; align-items: center; }
+.ask-head {
+    padding: .625rem .875rem .625rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--quiet);
+}
+.ask-head h2 { margin: 0 auto 0 0; font-size: 1rem; }
+.ask-head button, .ask-compose .ask-here { background: transparent; border-color: transparent; }
+.ask-head .ask-clear { color: var(--link); font-size: .8125rem; }
+.ask-feed {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 1.25rem;
+    min-width: 0;
+}
+.ask-feed h3 { font-size: .9375rem; line-height: 1.45; margin: 0 0 .5rem; }
+.ask-feed p { margin: 0 0 .75rem; color: var(--text); }
+.ask-feed > p, .ask-feed .ask-source { color: var(--muted); }
+.ask-feed .ask-source { font-size: .8125rem; }
+.ask-turn + .ask-turn { margin-top: 1.5rem; }
+.ask-feed .ask-question {
+    background: var(--selected);
+    padding: .625rem .875rem;
+    margin: 0 0 1rem auto;
+    width: fit-content;
+    max-width: 92%;
+    border-radius: .375rem;
+}
+.ask-choices { display: grid; margin: 1rem 0 0; gap: .5rem; }
+.ask-choices button {
+    text-align: left;
+    justify-content: space-between;
+    white-space: normal;
+    border-color: var(--divider);
+    color: var(--link);
+    padding: .625rem .75rem;
+    line-height: 1.4;
+}
+.ask-choices svg { flex: none; }
+.ask-compose { padding: .875rem 1rem; border-top: 1px solid var(--divider); }
+.ask-compose .ask-here { font-size: .8125rem; color: var(--link); text-align: left; white-space: normal; padding: 0; margin-bottom: .5rem; }
+.ask-compose input { flex: 1; min-width: 0; }
+.ask-compose form button { flex: none; min-width: 2.5rem; min-height: 2.5rem; }
+.ask-compose p { margin: .5rem 0 0; font-size: .75rem; }
+@media (min-width: 90rem) {
+    body:has(#ask-panel) .console { margin-inline-end: 24rem; }
+}
+@media (max-width: 89.99rem) {
+    #ask-panel { box-shadow: -4px 5px 16px rgb(0 0 0 / .1); }
+}
+@media (max-width: 60rem) {
+    .ask-toggle span { display: none; }
+    .ask-toggle { min-width: 2.5rem; min-height: 2.75rem; }
+}
+@media (max-width: 32rem) {
+    .masthead:has(.ask-toggle) .brand span { display: none; }
+    #ask-panel { width: 100vw; border-inline: 0; }
+    .ask-compose input { font-size: 1rem; }
+}
+@media (max-width: 23rem) {
+    .masthead:has(.ask-toggle) { gap: 0; padding-inline: .25rem; }
+    .masthead:has(.activity-toggle) .brand { display: none; }
+}
+.ask-choices small { display: block; font-size: .75rem; color: var(--muted); margin-bottom: .25rem; }
+.ask-head button[aria-pressed=true] { background: var(--selected); color: var(--link); }
+.ask-model { margin-top: .5rem; font-size: .8125rem; }
+.ask-model summary { cursor: pointer; color: var(--link); }
+.ask-model button { margin-top: .625rem; }
+.ask-model summary { padding-block: .375rem; }
+.ask-model[open] { max-height: 28dvh; overflow-y: auto; padding-bottom: .5rem; }
+.ask-turn .ask-open {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2.25rem;
+    margin-bottom: .5rem;
+    padding: .375rem .625rem;
+    border: 1px solid var(--divider);
+    border-radius: .25rem;
+    background: var(--canvas);
+    color: var(--link);
+    font-size: .875rem;
+    font-weight: 550;
+    text-decoration: none;
+}
+.ask-turn .ask-open:hover { background: var(--selected); }

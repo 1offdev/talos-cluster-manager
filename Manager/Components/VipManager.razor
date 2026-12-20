@@ -3,7 +3,7 @@
 <div class="vip-manager stack">
     <div class="vip-entry">
         <div>
-            <FieldTitle For="vip-list" Title="Network-approved VIPs">Reserve the Kubernetes API address on the control-plane network outside DHCP. Optional Gateway and F5 reservations track application traffic addresses separately. Adding it here records that reservation in the manager only. It does not configure DHCP, DNS or vCenter.</FieldTitle>
+            <FieldTitle For="vip-list" Title="@FieldGuide.NetworkApprovedVIPs.Title">@FieldGuide.NetworkApprovedVIPs.Answer</FieldTitle>
             <p>Use addresses reserved by your network team. Adding a VIP here does not configure DHCP or DNS.</p>
             <textarea id="vip-list" rows="2" spellcheck="false" aria-describedby="vip-format" maxlength="8192" placeholder="192.0.2.10, 192.0.2.11" @bind="input" @bind:event="oninput" disabled="@busy"></textarea>
         </div>

@@ -24,6 +24,8 @@ public sealed partial class Vmware : IChildPools
     public async Task<string?> InspectPool(Connection c, Placement p, PoolRequest request, CancellationToken ct)
     {
         request.Validate(p);
+        if (await PlacementAccess.Load(stores, p.Datacenter.Split('/')[0], c.Username, ct) != null)
+            throw new SafeError("Use a resource pool assigned by your vCenter administrator.");
         var vc = new Govc(tools, c, ct);
         var dc = Datacenter(p, await vc.Instance());
         var pools = await vc.List("p", dc, "parent", "owner", "name");

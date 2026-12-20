@@ -79,7 +79,7 @@ public sealed partial class Vmware : INodeInventory
         var vc = new Govc(tools, c, ct);
         var dc = Datacenter(scope, await vc.Instance());
         var selected = new Placement(Datacenter: scope.Datacenter, Folder: scope.Folder);
-        var inventory = await ReadInventory(c, selected, ct);
+        var inventory = await Discover(c, selected, ct);
         if (!inventory.Folders.Any(f => f.Id == selected.Folder)) throw Stale();
 
         // Bound the search to the selected folder and its direct child VM folders.
@@ -150,6 +150,7 @@ public sealed partial class Vmware : INodeInventory
                             placements[label] = actual;
                         }
                     }
+                    await CheckScope(vc, c, actual, plan.Folder?.Id, ct);
                     nodes[i] = Observe(vm, nodes[i], actual, "");
                     machines.Add(vm);
                 }

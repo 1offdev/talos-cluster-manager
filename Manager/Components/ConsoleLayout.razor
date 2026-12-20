@@ -5,6 +5,7 @@
 <header class="masthead">
     <button type="button" id="menu-toggle" aria-controls="navigation" aria-expanded="false" aria-label="Navigation menu"><Icon Name="bars3" /></button>
     <Brand />
+    <AskTcm Path="@Path" HasConnection="hasConnection" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
     <div class="utilities">
         <ActivityIndicator @rendermode="new InteractiveServerRenderMode(prerender: false)" />
         <Appearance />

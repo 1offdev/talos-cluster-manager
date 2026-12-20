@@ -162,6 +162,13 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
         selectedEndpoint = c.Url;
     }
 
+    public async Task<Inventory> DiscoverPlacement(Placement p)
+    {
+        await using var db = await Authorized();
+        var connection = vault.Read(await db.Admins.SingleAsync(), selectedEndpoint);
+        return await CheckVCenter("Placement discovery", () => vm.DiscoverPlacement(connection, p, CancellationToken.None));
+    }
+
     public async Task<Inventory> Discover(Placement p)
     {
         await using var db = await Authorized();
@@ -180,6 +187,8 @@ public partial class ConsoleService(IDbContextFactory<Store> factory, Authentica
             if (pool.Id != null || pool.Creating || vm is not IChildPools)
                 throw new SafeError("Select an existing pool or request a new child pool.");
         }
+        if (plan.RuleIntents != null || plan.OwnedRules != null)
+            throw new SafeError("New deployments cannot supply existing DRS rule records.");
         if (plan.Imported || plan.Upgrade != null) throw new SafeError("Imported clusters are read-only.");
         if (plan.CiliumInstall != null) throw new SafeError("A new cluster cannot reuse an existing Cilium installation.");
         Topology.Validate(plan);

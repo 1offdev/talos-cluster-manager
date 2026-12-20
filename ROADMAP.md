@@ -65,6 +65,13 @@ Use a disposable cluster with approved addresses, tested backups and permission 
 - [ ] GitOps continuity while the manager is stopped, webhook delivery, storage and gateway behavior
 - [ ] Linux Compose deployment behind HTTPS, update and rollback with persistent data
 
+## Usability fixes
+
+- [ ] Separate **Automatic scale-out** from manual worker changes in Maintenance. Label the policy as optional and make clear that **Add worker** runs independently.
+- [ ] Let administrators set an optional cluster display name in TCM. Show the permanent cluster name underneath and support search by either name. Keep Talos, Kubernetes, vCenter and integration references unchanged.
+- [ ] Explain during cluster creation that operators can edit the generated name before deployment and that the name becomes permanent afterward.
+- [ ] Default the cluster list to **Active deployments**. Keep destroyed clusters available through the deployment filter.
+
 ## Further development
 
 - [ ] Longer-term audit forwarding, email notifications and integration lifecycle management

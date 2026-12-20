@@ -1,10 +1,17 @@
 """Scan publishable source and the Git index. Report locations only, never matching content."""
 from pathlib import Path
+import hashlib
 import re
 import subprocess
 import sys
 
 root = Path(__file__).resolve().parents[1]
+# Published upstream copyright contacts only. Any edit restores full email scanning.
+notice_contacts = {
+    "notices/cli-dependencies.txt": "1a9836cb4ae180099b9b55b337d1fc2b34592c04e9eaf4803e6abdf9643794eb",
+    "notices/cli-kubectl.txt": "b0f8f68aa878bdd34674e1da583f883b2a597302e45b53836f2af778810650c2",
+    "notices/dotnet-host.txt": "63602f4e12a4521c80c921faf58bd2abaabb376a5895dfe87857d4547c1c1179",
+}
 patterns = {
     "private IPv4 address": r"(?<![\w.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b",
     "local path": r"(?i)(?:/(?:Users|Volumes|home)/[^/\s]+/|[a-z]:[\\/]+Users[\\/]+)",
@@ -28,6 +35,7 @@ def names(*args):
 def inspect(path, content, *, staged=False):
     if path == "Manager/wwwroot/InterVariable.woff2":
         return True
+    upstream = path in notice_contacts and hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest() == notice_contacts[path]
     if staged:
         path = "index/" + path
     if b"\0" in content:
@@ -36,6 +44,8 @@ def inspect(path, content, *, staged=False):
     text = content.decode("utf-8", errors="replace")
     ok = True
     for label, rule in rules.items():
+        if upstream and label == "email":
+            continue
         match = rule.search(text)
         if match:
             print(f"{path}:{1 + text.count(chr(10), 0, match.start())}: review {label}")

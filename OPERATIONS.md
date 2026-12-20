@@ -213,3 +213,11 @@ Choose **Check GitHub releases** for a read-only comparison. No account, cluster
 **Newer version available** is advisory. Compatibility testing and explicit approval are separate steps. Checking releases never updates software or changes approved versions.
 
 The CLI candidate check includes govc, talosctl, kubectl, Helm and Litestream. It verifies archive and executable digests and exercises command interfaces on an isolated runner. Helm and Litestream checks include the flags used for installation, replication, retention and recovery. Run the separate [backup exercise](BACKUPS.md) before promoting a Litestream change. All five versions now participate in the tool directory name. Existing verified native binaries are copied from the older directory when possible. Preserve the prior directory for rollback.
+
+## DRS rule cleanup
+
+1. Open **Deployment details → Teardown → Review teardown**. Check the listed DRS rules and VMs. TCM records the compute cluster, rule key, UUID and VM IDs after a successful create and verification. Older deployments and rules discovered after an interrupted creation can lack this record. Review those rules manually in vCenter under **Cluster → Configure → VM/Host Rules**.
+2. Ensure the connection has `Host.Inventory.EditCluster` on that compute cluster if a recorded rule remains. If you switched back to a restricted account, a VMware administrator can remove the verified rule manually before teardown. Keep the existing VM and inventory read permissions. Avoid concurrent rule edits because govc resolves the rule by name at submission.
+3. Teardown checks the VMs and rule identities, mandatory anti-affinity settings and exact membership before removing rules. It verifies absence before deleting VMs. If cleanup pauses, inspect **Recent Tasks** and **VM/Host Rules**. TCM does not repeat a pending rule deletion. Resolve any outstanding task and verify the original rule before manual removal, then confirm teardown again.
+
+A stop or failure after rule removal can leave running VMs without host separation. Check placement immediately if teardown is interrupted. TCM never automatically restores removed rules.

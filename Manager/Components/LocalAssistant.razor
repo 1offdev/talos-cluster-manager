@@ -1,0 +1,32 @@
+@using System.Security.Claims
+@inject Granite Model
+@inject Sessions Sessions
+
+@if (Sessions.Valid(User))
+{
+    <details class="ask-model">
+        <summary aria-live="polite">Local AI · @(Model.Status ?? (Model.Enabled ? "Granite 350M enabled" : "Optional"))</summary>
+        @if (!Model.Available)
+        {
+            <p>The built-in guide works here. Granite requires Linux x64, Linux ARM64 or Apple silicon.</p>
+        }
+        else
+        {
+            <p>IBM Granite 350M with llama.cpp @Granite.Release searches and highlights guide passages for all users. Runs on CPU. First setup downloads up to 262 MB from Hugging Face and GitHub. Disabling keeps the verified downloads.</p>
+            @if (Model.NeedsUpdate)
+            {
+                <p>Enable Granite again to verify the current runtime. The built-in guide remains available.</p>
+            }
+            @if (Model.Error != null) { <p role="alert">@Model.Error</p> }
+            @if (Model.Status == null)
+            {
+                <button type="button" @onclick="Configure">@(Model.Enabled ? "Disable Granite" : "Enable Granite")</button>
+            }
+        }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public ClaimsPrincipal User { get; set; } = null!;
+    private Task Configure() => Model.Configure(User, !Model.Enabled);
+}

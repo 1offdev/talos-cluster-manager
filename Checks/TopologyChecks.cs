@@ -9,11 +9,29 @@ sealed partial class Fixture : ISeparation
 {
     public int RuleWrites;
     public bool RulePresent;
-    public Task<bool> HasRule(Connection c, Plan p, string name, Node[] members, CancellationToken ct)
-        => Task.FromResult(RulePresent);
+    public int RuleDeletes;
+    private readonly Guid ruleUuid = Guid.NewGuid();
+    public Task<DrsRule?> InspectRule(Connection c, Plan p, string name, Node[] members, CancellationToken ct, DrsRule? expected = null)
+    {
+        if (Failure == "drift" && expected != null) throw new SafeError("Changed identity");
+        return Task.FromResult(RulePresent ? new DrsRule(name, p.Placement.Compute, 1, ruleUuid, members.Select(n => n.Id!).ToArray()) : null);
+    }
+    public Task CheckRuleAccess(Connection c, Plan p, CancellationToken ct) =>
+        Failure == "denied" ? throw new SafeError("Missing privilege") : Task.CompletedTask;
+    public Task RemoveRule(Connection c, Plan p, DrsRule rule, Node[] members, CancellationToken ct)
+    {
+        if (!RulePresent || ++RuleDeletes != 1 || rule.Uuid != ruleUuid || members.Any(n => !Vms.ContainsKey(n.Name)))
+            throw new Exception("Unsafe DRS deletion");
+        if (Failure == "unknown") throw new TimeoutException();
+        RulePresent = false;
+        if (Failure == "lost") throw new TimeoutException();
+        return Task.CompletedTask;
+    }
     public Task Separate(Connection c, Plan p, string name, Node[] members, CancellationToken ct)
     {
-        if (members.Length != 2 || members.Any(n => n.Group != "runner" || n.DiskIdentity == null))
+        if (members.Any(n => n.DiskIdentity == null) || (p.SeparateControls
+            ? members.Length != 3 || members.Any(n => !n.Control)
+            : members.Length != 2 || members.Any(n => n.Group != "runner")))
             throw new Exception("Unexpected rule members");
         RuleWrites++;
         if (Failure == "rule") throw new TimeoutException();
@@ -42,13 +60,20 @@ static class TopologyChecks
             try { Topology.Validate(invalid); throw new Exception("Invalid topology accepted"); }
             catch (SafeError) { }
         }
-        foreach (var plan in new[] { single, compact, grouped })
+        foreach (var scenario in new[] { "single", "compact", "controls", "rule", "normal", "denied", "drift", "lost", "unknown", "absent" })
         {
-            var path = Directory.CreateDirectory(Path.Combine(root, "shape-" + (plan.ControlCount + plan.TotalWorkers))).FullName;
+            var plan = scenario switch
+            {
+                "single" => single,
+                "compact" => compact,
+                "controls" => compact with { SeparateControls = true },
+                _ => grouped
+            };
+            var path = Directory.CreateDirectory(Path.Combine(root, "shape-" + scenario)).FullName;
             using var provider = new ServiceCollection().AddDbContextFactory<Store>(o => o.UseSqlite($"Data Source={path}/db")).BuildServiceProvider();
             var factory = provider.GetRequiredService<IDbContextFactory<Store>>();
             var vault = new Vault(DataProtectionProvider.Create(new DirectoryInfo(path + "/keys")));
-            var fixture = new Fixture { Failure = "rule" };
+            var fixture = new Fixture { Failure = scenario == "rule" ? "rule" : "" };
             var worker = new Dispatcher(new(path), factory, vault, fixture, fixture, NullLogger<Dispatcher>.Instance);
             await using var db = factory.CreateDbContext();
             await db.Database.EnsureCreatedAsync();
@@ -58,7 +83,7 @@ static class TopologyChecks
             db.ChangeTracker.Clear();
             Task<Job> Read() => db.Jobs.AsNoTracking().SingleAsync();
             await worker.Next(default);
-            if (plan.Groups != null)
+            if (scenario == "rule")
             {
                 var paused = await Read();
                 var node = paused.Nodes.Last();
@@ -75,10 +100,37 @@ static class TopologyChecks
             var complete = await Read();
             if (complete.Status != "Complete" || complete.Nodes.Length != plan.ControlCount + plan.TotalWorkers || fixture.Bootstraps != 1)
                 throw new Exception("Topology deployment failed: " + complete.Error);
-            await db.Jobs.ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Teardown queued"));
-            await worker.Next(default);
-            if ((await Read()).Status != "Destroyed" || fixture.Vms.Count != 0) throw new Exception("Topology teardown failed");
+            var owns = plan.SeparateControls || plan.Groups != null && scenario != "rule";
+            if ((complete.Plan.OwnedRules?.Length == 1) != owns) throw new Exception("Incorrect DRS ownership");
+            async Task<Job> Teardown()
+            {
+                await db.Jobs.ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, "Teardown queued"));
+                await worker.Next(default);
+                return await Read();
+            }
+            fixture.Failure = scenario;
+            if (scenario == "absent") fixture.RulePresent = false;
+            var result = await Teardown();
+            if (scenario is "denied" or "drift" or "lost" or "unknown")
+            {
+                var submitted = scenario is "lost" or "unknown";
+                if (result.Status != "Teardown paused" || fixture.Vms.Count != complete.Nodes.Length ||
+                    result.Plan.OwnedRules!.Single().Removing != submitted || fixture.RuleDeletes != (submitted ? 1 : 0))
+                    throw new Exception("Unsafe teardown during " + scenario);
+                fixture.Failure = "";
+                if (scenario == "unknown")
+                {
+                    if ((await Teardown()).Status != "Teardown paused" || fixture.RuleDeletes != 1)
+                        throw new Exception("Blind DRS deletion retry");
+                    fixture.RulePresent = false;
+                }
+                result = await Teardown();
+            }
+            if (result.Status != "Destroyed" || fixture.Vms.Count != 0 ||
+                fixture.RuleDeletes != (owns && scenario != "absent" ? 1 : 0) ||
+                fixture.RulePresent != (scenario == "rule") || owns && !result.Plan.OwnedRules!.Single().Removed)
+                throw new Exception("Topology teardown failed: " + scenario + " " + result.Error);
         }
-        Console.WriteLine("PASS sandbox, compact and named worker clusters, uncertain DRS reconciliation, sizing and teardown");
+        Console.WriteLine("PASS sandbox, compact and named worker clusters, DRS ownership, permission denial, drift, interrupted removal and teardown");
     }
 }

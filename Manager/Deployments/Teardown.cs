@@ -42,6 +42,9 @@ public sealed partial class Dispatcher
             await MarkRemoved(i);
         }
 
+        // Membership is still verifiable only while the VMs exist.
+        await RemoveSeparationRules(db, job, connection, plan, nodes, ct);
+
         foreach (var i in targets)
         {
             if (nodes[i].Removed) continue;

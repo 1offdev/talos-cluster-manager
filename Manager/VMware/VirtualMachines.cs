@@ -54,6 +54,7 @@ public sealed partial class Vmware
     {
         var vc = new Govc(tools, c, ct);
         Datacenter(plan.ForNode(node), await vc.Instance());
+        await CheckScope(vc, c, plan.ForNode(node), plan.Folder?.Id, ct);
         var json = await vc.Run(["find", "-json", "-i", "/", "-type", "m", "-name", node.Name]);
         var ids = JsonSerializer.Deserialize<string[]>(json) ?? [];
         if (ids.Length == 0) return null;
@@ -92,6 +93,7 @@ public sealed partial class Vmware
     {
         var vc = new Govc(tools, c, ct);
         Datacenter(plan.ForNode(node), await vc.Instance());
+        await CheckScope(vc, c, plan.ForNode(node), plan.Folder?.Id, ct);
         var vm = await Inspect(vc, plan.ForNode(node), node);
         var cpu = plan.Cpu(node);
         var memory = 1024 * plan.Ram(node);
@@ -123,6 +125,7 @@ public sealed partial class Vmware
     {
         var vc = new Govc(tools, c, ct);
         Datacenter(plan.ForNode(node), await vc.Instance());
+        await CheckScope(vc, c, plan.ForNode(node), plan.Folder?.Id, ct);
         var vm = await Inspect(vc, plan.ForNode(node), node);
         if (vm.Text("runtime.powerState") == "poweredOn") return;
         if (vm.Text("runtime.powerState") != "poweredOff" || Extra(vm, "guestinfo.talos.config") == "")
@@ -136,6 +139,7 @@ public sealed partial class Vmware
     {
         var vc = new Govc(tools, c, ct);
         Datacenter(plan.ForNode(node), await vc.Instance());
+        await CheckScope(vc, c, plan.ForNode(node), plan.Folder?.Id, ct);
         var vm = await Inspect(vc, plan.ForNode(node), node, requireIdle: false);
         var deadline = DateTime.UtcNow.AddMinutes(6);
         while (DateTime.UtcNow < deadline)

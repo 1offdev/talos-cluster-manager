@@ -8,6 +8,7 @@ public sealed partial class Vmware
     {
         var vc = new Govc(tools, c, ct);
         Datacenter(plan.ForNode(node), await vc.Instance());
+        await CheckScope(vc, c, plan.ForNode(node), plan.Folder?.Id, ct);
         if (node.Id == null) throw new SafeError("Cannot remove an unconfirmed VM.");
         var folder = await vc.Read(plan.ForNode(node).Folder, "name", "childEntity");
         if (folder.Text("name") == "") throw new SafeError("Cannot verify the original VM folder.");

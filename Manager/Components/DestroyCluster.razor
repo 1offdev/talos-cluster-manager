@@ -19,6 +19,21 @@ else
         {
             <p class="warning">This record lacks an original disk identifier for one or more VMs. Verify their attached disks in vCenter before confirming.</p>
         }
+        @if (Job.Plan.OwnedRules?.Any(r => !r.Removed) == true)
+        {
+            <h3>DRS rules to remove</h3>
+            <p>Before deleting VMs, TCM checks the original anti-affinity rules, their VM membership and permission to modify the compute cluster. A mismatch pauses teardown.</p>
+            <ul>
+                @foreach (var rule in Job.Plan.OwnedRules.Where(r => !r.Removed))
+                {
+                    <li>@rule.Name · @rule.Compute · @rule.Uuid @(rule.Removing ? "(recheck required)" : "")</li>
+                }
+            </ul>
+        }
+        @foreach (var name in (Job.Plan.RuleIntents ?? []).Except((Job.Plan.OwnedRules ?? []).Select(r => r.Name)))
+        {
+            <p class="warning">Review DRS rule @name manually in vCenter. TCM cannot confirm ownership and will leave it in place.</p>
+        }
         <p>Folders, resource pools, unrelated VMs and external volumes stay in place. When teardown finishes, the manager removes the stored cluster credentials and releases these VIP reservations.</p>
         <ul aria-label="VIP reservations to release">
             <li>Kubernetes API · @Job.Vip</li>

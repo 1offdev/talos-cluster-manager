@@ -23,6 +23,7 @@ public sealed partial class Vmware
         ValidateFolder(name);
         var vc = new Govc(tools, c, ct);
         var dc = Datacenter(parent, await vc.Instance());
+        await CheckScope(vc, c, parent, null, ct);
         var folders = await vc.List("f", dc, "name", "parent");
         var matches = folders.Where(x => x.Ref("parent") == parent.Folder &&
             string.Equals(x.Text("name"), name, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -41,6 +42,7 @@ public sealed partial class Vmware
         ValidateFolder(name);
         var vc = new Govc(tools, c, ct);
         var dc = Datacenter(parent, await vc.Instance());
+        await CheckScope(vc, c, parent, null, ct);
         await vc.Run(["folder.create", "-dc", dc, parent.Folder + "/" + name]);
     }
 }

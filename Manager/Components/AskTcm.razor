@@ -1,0 +1,288 @@
+@using Microsoft.JSInterop
+@using System.Security.Claims
+@implements IAsyncDisposable
+@inject Sessions Sessions
+@inject HelpContext Help
+@inject Granite Model
+@inject IJSRuntime JS
+
+@if (Active)
+{
+    <button type="button" class="ask-toggle" @ref="toggle" aria-label="Ask TCM" title="Ask TCM"
+            aria-controls="ask-panel" aria-expanded="@(state.Open ? "true" : "false")" @onclick="Toggle">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 2.5h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H9l-5 3v-3a2.5 2.5 0 0 1-2-2.5V5.5a3 3 0 0 1 3-3Z"/>
+            <path d="M6 7h8M6 11h5"/>
+        </svg>
+        <span>Ask TCM</span>
+    </button>
+    @if (state.Open)
+    {
+        <aside id="ask-panel" aria-labelledby="ask-heading" @onkeydown="Key">
+            <div class="ask-head">
+                <h2 id="ask-heading">Ask TCM</h2>
+                <button type="button" aria-pressed="@(browse ? "true" : "false")" @onclick="Browse">@(browse ? "Back to chat" : "Topics")</button>
+                @if (!browse && (state.History.Length > 0 || draft != ""))
+                {
+                    <button type="button" class="ask-clear" @onclick="Clear">Clear chat</button>
+                }
+                <button type="button" aria-label="Close assistant" title="Close (Esc)" @onclick="Toggle">
+                    <svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 4 10 10M14 4 4 14"/></svg>
+                </button>
+            </div>
+            @if (browse)
+            {
+                <div class="ask-feed" tabindex="0">
+                    <h3>Browse the TCM guide</h3>
+                    <div class="ask-choices">
+                        @foreach (var item in References.All.OrderBy(t => t.Source, StringComparer.Ordinal))
+                        {
+                            <button type="button" @onclick="() => Choose(item)">
+                                <span><small>@item.Source</small>@item.Title</span>
+                                <Icon Name="arrow-right" />
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="ask-feed" @ref="feed" tabindex="0" role="log" aria-label="Conversation" aria-live="polite">
+                    @if (state.History.Length == 0)
+                    {
+                        <h3>What would you like to do?</h3>
+                        <p>Ask about a setting or task. Answers come from the built-in TCM guide. I can’t run commands or make changes.</p>
+                        <div class="ask-choices">
+                            @foreach (var topic in Help.Suggestions())
+                            {
+                                <button type="button" @onclick="() => Choose(topic)">@topic.Title <Icon Name="arrow-right" /></button>
+                            }
+                        </div>
+                    }
+                    @foreach (var turn in state.History)
+                    {
+                        <div class="ask-turn" @key="turn">
+                            <p class="ask-question"><span class="sr-only">You asked </span>@turn.Question</p>
+                            @if (state.Thinking && turn == state.History[^1])
+                            {
+                                <p role="status">Granite is checking the guide…</p>
+                            }
+                            else
+                            {
+                                @if (turn.Reply.LocalStatus is { } status) { <p class="ask-source">@status</p> }
+                                @if (turn.Reply.Note != null) { <p>@turn.Reply.Note</p> }
+                                @if (turn.Reply.Topic is { } topic)
+                                {
+                                    <h3>@topic.Title</h3>
+                                    <p>@if (turn.Reply.Highlights is { } highlights)
+                                        {
+                                            var offset = 0;
+                                            foreach (var sentence in highlights)
+                                            {
+                                                var index = topic.Answer.IndexOf(sentence, offset, StringComparison.Ordinal);
+                                                @topic.Answer[offset..index]<strong>@sentence</strong>
+                                                offset = index + sentence.Length;
+                                            }
+                                            @topic.Answer[offset..]
+                                        }
+                                        else
+                                        {
+                                            @topic.Answer
+                                        }</p>
+                                    <p class="ask-source"><strong>In TCM</strong> · @topic.Source</p>
+                                    @if (HelpDestination.Section(topic) is { } section && Help.Sections.Contains(section))
+                                    {
+                                        <button class="ask-open" type="button" @onclick="() => OpenSection(section)">Open @section <Icon Name="arrow-right" /></button>
+                                    }
+                                    else if (Destination(topic) is { } target)
+                                    {
+                                        @if (target.View is { } view && Help.OpenView != null)
+                                        {
+                                            <a class="ask-open" href="@target.Url" @onclick:preventDefault @onclick="() => OpenView(view)">Open @target.Label <Icon Name="arrow-right" /></a>
+                                        }
+                                        else
+                                        {
+                                            <a class="ask-open" href="@target.Url" data-enhance-nav="false">Open @target.Label <Icon Name="arrow-right" /></a>
+                                        }
+                                    }
+                                }
+                            }
+                        </div>
+                    }
+                    @if (!state.Thinking && state.History.LastOrDefault()?.Reply is { } last)
+                    {
+                        var next = last.Related.Where(t => t != last.Topic && t.Id != Help.Page).ToArray();
+                        @if (next.Length > 0)
+                        {
+                            <div class="ask-choices">
+                                @foreach (var topic in next)
+                                {
+                                    <button type="button" @onclick="() => Choose(topic)">@topic.Title <Icon Name="arrow-right" /></button>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+            }
+            <div class="ask-compose">
+                @if (HelpContext.Topic(Help.Page) is { } here && state.History.Length > 0 && state.History[^1].Reply.Topic?.Id != here.Id)
+                {
+                    <button type="button" class="ask-here" @onclick="() => Choose(here)">On this page · @here.Title</button>
+                }
+                @if (warning != null) { <p role="alert" class="warning">@warning</p> }
+                <form @onsubmit="Send" @onsubmit:preventDefault autocomplete="off">
+                    <input @ref="input" id="ask-input" aria-label="Question for TCM" placeholder="Ask a question…" maxlength="320" required
+                           @bind="draft" @bind:event="oninput" @bind:after="SaveDraft" />
+                    <button class="primary" disabled="@state.Thinking" type="submit" aria-label="Send question"><Icon Name="arrow-right" /></button>
+                </form>
+                <p>Offline · Session only · Keep secrets out of chat.</p>
+                <LocalAssistant User="user!" />
+            </div>
+        </aside>
+    }
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    [Parameter] public bool HasConnection { get; set; }
+    [Parameter] public string Path { get; set; } = "/";
+    private Conversation? chat;
+    private ClaimsPrincipal? user;
+    private ChatState state = new(false, []);
+    private string draft = "";
+    private string? warning;
+    private ElementReference toggle, input, feed;
+    private IJSObjectReference? module;
+    private bool focus, scroll, disposed, browse;
+    private bool Active => !disposed && user != null && chat != null && Sessions.Assistant(user) == chat;
+
+    protected override void OnInitialized() => Model.Changed += Refresh;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var principal = (await Authentication).User;
+        if (disposed) return;
+        if (chat != null) chat.Changed -= Refresh;
+        Help.Changed -= Refresh;
+        warning = null;
+        browse = false;
+        user = principal;
+        chat = Sessions.Assistant(user);
+        if (chat == null) return;
+        if (Path != "/" || Help.Page == null)
+            Help.Set(Path switch
+            {
+                "/audit" => "audit", "/logs" => "logs", "/terminal" => "terminal", "/backups" => "backup",
+                "/sessions" => "sessions", "/users" => "users", "/groups" => "groups", "/security" => "sso",
+                "/security/directory" => "directory", "/updates" => "updates", "/sources" => "sources",
+                "/my-security" => "passkeys", "/vcenter-setup" => "service", _ => "health"
+            });
+        chat.Changed += Refresh;
+        Help.Changed += Refresh;
+        state = chat.Read();
+        draft = state.Draft;
+        scroll = state.Open;
+    }
+
+    private void Refresh() => _ = InvokeAsync(() =>
+    {
+        if (disposed) return;
+        if (Active)
+        {
+            var latest = chat!.Read();
+            scroll |= latest.Open && (!state.Open || state.History != latest.History);
+            if (latest.History != state.History && latest.History.Length == 0) draft = "";
+            state = latest;
+        }
+        else
+        {
+            state = new(false, []);
+            draft = "";
+        }
+        StateHasChanged();
+    });
+
+    private HelpDestination? Destination(HelpTopic topic) => HelpDestination.For(
+        topic, Sessions.Valid(user!), Sessions.CanUseTerminal(user!), Path == "/" ? Help.Connected : HasConnection);
+
+    private Task OpenView(string view) =>
+        Active && Sessions.Valid(user!) && Help.OpenView != null ? Help.OpenView(view) : Task.CompletedTask;
+
+    private Task OpenSection(string section) =>
+        Active && Help.OpenSection != null ? Help.OpenSection(section) : Task.CompletedTask;
+
+    private void Browse()
+    {
+        browse = !browse;
+        scroll = !browse;
+    }
+
+    private void Toggle()
+    {
+        if (!Active) return;
+        focus = true;
+        browse = false;
+        chat!.Show(!state.Open);
+    }
+    private void Clear()
+    {
+        if (!Active) return;
+        focus = true;
+        draft = "";
+        warning = null;
+        chat!.Clear();
+    }
+    private void Key(KeyboardEventArgs e) { if (e.Key == "Escape" && state.Open) Toggle(); }
+    private void SaveDraft()
+    {
+        warning = null;
+        if (Active) chat!.Draft(draft);
+    }
+    private Task Send() => Submit(draft, null);
+    private Task Choose(HelpTopic topic) => Submit(topic.Title, topic);
+    private async Task Submit(string text, HelpTopic? topic)
+    {
+        if (!Active || state.Thinking || string.IsNullOrWhiteSpace(text)) return;
+        focus = true;
+        if (text.Length > 320 || Conversation.Sensitive(text))
+        {
+            warning = "Remove any credentials or long identifiers and ask a short question.";
+            return;
+        }
+        warning = null;
+        draft = "";
+        browse = false;
+        await chat!.AskAsync(text, Help, topic, Model);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Active) return;
+        try
+        {
+            if (focus)
+            {
+                focus = false;
+                await (state.Open ? input : toggle).FocusAsync(preventScroll: true);
+            }
+            if (scroll && state.Open && !browse)
+            {
+                scroll = false;
+                module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/AskTcm.razor.js"]);
+                if (!disposed && state.Open) await module.InvokeVoidAsync("latest", feed);
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { /* Navigation may remove the panel before focus or scrolling. */ }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        Model.Changed -= Refresh;
+        if (chat != null) chat.Changed -= Refresh;
+        Help.Changed -= Refresh;
+        if (module != null)
+            try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
+    }
+}

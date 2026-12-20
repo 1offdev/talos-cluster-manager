@@ -52,7 +52,7 @@
                        @bind="ceiling" @bind:event="oninput" @bind:after="ClearConfirmation" />
             </label>
             <div>
-                <FieldTitle Title="Cooldown (minutes)" For="auto-cooldown">Minimum wait between requests for this group. Allow time for a new VM to join and pods to start.</FieldTitle>
+                <FieldTitle Title="@FieldGuide.Cooldown.Title" For="auto-cooldown">@FieldGuide.Cooldown.Answer</FieldTitle>
                 <input id="auto-cooldown" type="number" min="5" max="1440" disabled="@busy"
                        @bind="cooldown" @bind:event="oninput" @bind:after="ClearConfirmation" />
             </div>

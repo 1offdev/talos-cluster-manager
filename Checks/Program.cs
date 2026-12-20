@@ -16,7 +16,7 @@ try
         Console.WriteLine(root);
         if (args.Contains("--accounts") || args.Contains("--access")) await AccountChecks.Seed(root, args.Contains("--terminal"));
         if (args.Contains("--machine")) await MachineChecks.Seed(root, true);
-        var fixture = new Fixture { Failure = args.Contains("--ova") ? "browser-ova" : args.Contains("--import-denial") ? "browser-denial" : "browser", UpgradeDelay = 900 };
+        var fixture = new Fixture { PlacementChoices = args.Contains("--placement"), Failure = args.Contains("--ova") ? "browser-ova" : args.Contains("--import-denial") ? "browser-denial" : "browser", UpgradeDelay = 900 };
         if (args.Contains("--ova")) fixture.ImageCache = Path.Combine(root, "images");
         if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture);
         await ManagerHost.Run(["--urls", args.Contains("--access") ? "http://127.0.0.1:5087" : args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : args.Contains("--screens") ? "http://127.0.0.1:5086" : "http://127.0.0.1:5099"], services =>
@@ -42,6 +42,13 @@ try
     if (args is ["--download-ova"]) { await ImageChecks.VerifyCache(root, true); return; }
     if (args is ["--check-cache"]) { await ArtifactBucketChecks.Run(root); return; }
     if (args is ["--check-sources"]) { await SourceChecks.Run(root); return; }
+    AssistantChecks.Run();
+    await AssistantChecks.GraniteChecks(root);
+    if (args is ["--assistant"])
+    {
+        AssistantChecks.ReportDevelopmentCoverage();
+        return;
+    }
     await Toolchain.Current.Prepare(true, false, default);
     if (!Toolchain.Current.Ready) throw new Exception(Toolchain.Current.Problem);
     if (args is ["--check-flux-release"]) { await IntegrationCandidateChecks.CheckRelease(root, "flux"); return; }

@@ -19,4 +19,15 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../LICENSE;../THIRD-PARTY.md" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../notices/*.txt" Link="notices/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Remove="packages.lock.json;tools.lock.json" />
+    <Content Remove="packages.lock.json" />
+    <None Include="packages.lock.json;tools.lock.json" Link="notices/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Identical package notices are shipped once. Checks/licenses.py checks every restored copy. -->
+    <None Include="$(NuGetPackageRoot)/microsoft.aspnetcore.app.internal.assets/11.0.1/THIRD-PARTY-NOTICES.TXT" Link="notices/aspnetcore.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)/microsoft.bcl.cryptography/11.0.1/THIRD-PARTY-NOTICES.TXT" Link="notices/dotnet-libraries.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)/system.io.hashing/11.0.0/THIRD-PARTY-NOTICES.TXT" Link="notices/system-io-hashing.txt" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

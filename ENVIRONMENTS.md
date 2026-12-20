@@ -6,7 +6,17 @@ Choose a saved profile in **Environment profile** to apply inventory IDs, sizes,
 
 Profiles are scoped to the saved vCenter URL. They exclude credentials, VIPs, cluster names, per-cluster folders and child pool requests. Profiles persist in the manager database. Back up that database and its protection keys together through separate secure storage.
 
+## Placement and account access
+
+Start with an environment profile when available. A profile supplies defaults and cannot grant privileges. For a service account provisioned through TCM, the manager uses the vCenter instance and account to look up its recorded grants. Only assigned parent folders, resource pools, datastores and networks with sufficient current privileges appear for placement. The cluster folder can be created directly under an assigned parent. Worker overrides must stay within the assigned resources. Different environments can share a pool.
+
+For independently configured accounts without setup records, vCenter permissions determine the available destinations. A saved administrator account can therefore expose a much larger inventory. Use a dedicated account with narrowly scoped vCenter permissions for routine deployments. Keep administrator credentials limited to attended setup.
+
+A **standalone ESXi host** runs every VM on one server. A **vSphere cluster** can distribute VMs across hosts. The displayed count comes from vCenter’s effective host count. Preflight checks DRS settings when separation is requested, host capacity, network and storage access. Select shared storage accessible to the intended hosts. Datastores without enough free space for the planned disks are disabled. Changing sizing or placement can change which stores fit.
+
 ## Optional child resource pool
+
+Accounts provisioned through TCM use their assigned pools. Child pool creation is available for independently configured accounts with the required permissions.
 
 Leave **New child resource pool** empty to use the existing resource pool. This is the least-privilege choice. To isolate a cluster under a new child pool, use a dedicated parent, verify support for child pools and DRS on the target cluster, and grant the following privileges.
 

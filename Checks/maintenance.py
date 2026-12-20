@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait, Select
 
 root = Path(sys.argv[1]).resolve()
@@ -38,8 +39,12 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         wait("1 of 2 VM identities matched")
         wait("Hold changes.")
         click("//*[@id='restore-inspection']/summary")
-        click("//button[normalize-space(.)='Maintenance']")
+        click("//button[@aria-label='Ask TCM']")
+        element("//*[@id='ask-input']").send_keys("What does cordon mean?", Keys.ENTER)
+        click("//*[@id='ask-panel']//button[normalize-space(.)='Open Maintenance']")
         wait("Cluster maintenance")
+        assert "What does cordon mean?" in element("//*[@id='ask-panel']").text
+        click("//button[@aria-label='Close assistant']")
         guidance = {
             "Cordon": "Running pods stay on the node.",
             "Drain": "DaemonSet pods stay.",

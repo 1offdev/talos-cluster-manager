@@ -1,0 +1,30 @@
+Upstream command-line tools
+
+The five bundled binaries are unmodified upstream releases. The following
+links provide the corresponding source code. Each tool retains its own
+license, provided alongside this file.
+
+talosctl v1.14.8 (MPL-2.0.txt)
+https://github.com/siderolabs/talos/archive/e3d06c54ff647f9d532478881b710e6d02f25853.tar.gz
+
+govc v0.56.2 (Apache-2.0.txt)
+https://github.com/vmware/govmomi/archive/10a792caabf08426f90d2e58d4a3a41b0a427c0b.tar.gz
+
+kubectl v1.37.1 (Apache-2.0.txt)
+https://github.com/kubernetes/kubernetes/archive/f78e722310e50bcaca9276be22276d9e91d91308.tar.gz
+
+helm v4.3.3 (Apache-2.0.txt)
+https://github.com/helm/helm/archive/cd79a8946f4c14b5c153fe988f14d0b2fe32f11c.tar.gz
+Copyright 2016 The Kubernetes Authors All Rights Reserved
+
+litestream v0.5.20 (Apache-2.0.txt)
+https://github.com/benbjohnson/litestream/archive/f0d0c5de5cb274932a64e719302478e2710988ba.tar.gz
+
+Optional tools installed separately on request
+
+flux v2.10.2 (Apache-2.0.txt)
+https://github.com/fluxcd/flux2/archive/efb8df68d7ecc2ad693d86f8472d27f6b65236ac.tar.gz
+
+Argo CD CLI v3.6.6 (Apache-2.0.txt)
+https://github.com/argoproj/argo-cd/archive/3d73af9026d331c8f939192cf76d7114dd39d8b7.tar.gz
+Copyright 2017-2018 The Argo Authors

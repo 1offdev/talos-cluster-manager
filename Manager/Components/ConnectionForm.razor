@@ -12,7 +12,7 @@
             }
         </div>
         <div>
-            <FieldTitle For="url" Title="vCenter URL">Use the HTTPS address of vCenter Server. Its certificate must cover the exact DNS name or IP address. A saved deployment stays bound to this endpoint.</FieldTitle>
+            <FieldTitle For="url" Title="@FieldGuide.VCenterURL.Title">@FieldGuide.VCenterURL.Answer</FieldTitle>
             <input type="url" placeholder="https://vcenter.example.com/" id="url" name="url" required @bind="url" @bind:event="oninput" @bind:after="Reset" readonly="@Locked" />
             @if (Locked)
             {
@@ -21,11 +21,11 @@
         </div>
         <div class="pair">
             <div>
-                <FieldTitle For="username" Title="Username">Use a dedicated vSphere identity with access to the target inventory. Its permissions determine what you can discover, create and remove.</FieldTitle>
+                <FieldTitle For="username" Title="@FieldGuide.Username.Title">@FieldGuide.Username.Answer</FieldTitle>
                 <input id="username" name="username" autocomplete="username" required @bind="username" @bind:event="oninput" @bind:after="Reset" />
             </div>
             <div>
-                <FieldTitle For="vc-password" Title="Password">The manager encrypts saved credentials for background work and retries. Rotating this password in vCenter requires updating it here too.</FieldTitle>
+                <FieldTitle For="vc-password" Title="@FieldGuide.Password.Title">@FieldGuide.Password.Answer</FieldTitle>
                 <input id="vc-password" name="password" type="password" autocomplete="current-password"
                        required="@(Saved is null || username != Saved.Username || url != Saved.Url || pem != Saved.CaPem)"
                        @bind="password" @bind:event="oninput" @bind:after="Reset" />
@@ -39,7 +39,7 @@
             <details open="@(Saved?.CaPem.Length > 0)">
                 <summary>Certificate trust</summary>
                 <p>TLS verification is required. For a private certificate authority, paste its PEM certificate below. The server certificate must cover the host in the URL.</p>
-                <FieldTitle For="ca" Title="Trusted CA certificate (optional)">Paste the issuing CA certificate chain in PEM format for private PKI. This controls trust for vCenter only. Hostname and validity checks still apply. Never paste a private key.</FieldTitle>
+                <FieldTitle For="ca" Title="@FieldGuide.TrustedCACertificate.Title">@FieldGuide.TrustedCACertificate.Answer</FieldTitle>
                 <textarea id="ca" name="ca" spellcheck="false" rows="5" maxlength="20000" @bind="pem" @bind:event="oninput" @bind:after="Reset"></textarea>
             </details>
             <AccountGuide />

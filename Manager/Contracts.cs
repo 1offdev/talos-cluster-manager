@@ -4,7 +4,13 @@ public record Connection(string Url, string Username, string Password, string Ca
 {
     public override string ToString() => "vCenter connection (redacted)";
 }
-public record Resource(string Id, string Name);
+public record Resource(string Id, string Name)
+{
+    public long? EffectiveHosts { get; init; }
+    public long? FreeGiB { get; init; }
+    public bool? CanCreatePool { get; init; }
+    public bool? CanEditCluster { get; init; }
+}
 public record Inventory(Resource[] Datacenters, Resource[] Computes, Resource[] Pools, Resource[] Datastores, Resource[] Networks, Resource[] Folders);
 public record Placement(string Datacenter = "", string Compute = "", string Pool = "", string Datastore = "", string Network = "", string Folder = "");
 public record WorkerGroup(string Name, int Count, int Cpu, int Ram, int Disk, string? Labels = null, string? Taints = null,
@@ -14,7 +20,7 @@ public record Plan(string Name, string Vip, Placement Placement, int ControlCpu 
     string TalosVersion = TalosEngine.Version, string KubernetesVersion = TalosEngine.Kubernetes, bool Imported = false, string? F5Vip = null, UpgradeIntent? Upgrade = null, TalosChange[]? TalosHistory = null,
     int ControlCount = 3, int WorkerCount = 2, bool ScheduleControls = false, WorkerGroup[]? Groups = null, bool SeparateControls = false, string[]? RuleIntents = null,
     MaintenanceIntent? Maintenance = null, MaintenanceWindow? Window = null, string? VCenter = null,
-    string? CiliumVersion = null, Guid? CiliumInstall = null)
+    string? CiliumVersion = null, Guid? CiliumInstall = null, DrsRule[]? OwnedRules = null)
 {
     [System.Text.Json.Serialization.JsonIgnore] public int TotalWorkers => WorkerCount + (Groups?.Sum(g => g.Count) ?? 0);
     public WorkerGroup? Group(Node node) => node.Group == null ? null : Groups!.Single(g => g.Name == node.Group);
@@ -45,6 +51,7 @@ public class SafeError(string message) : Exception(message);
 public interface IVmware
 {
     Task<Inventory> Discover(Connection c, Placement p, CancellationToken ct);
+    Task<Inventory> DiscoverPlacement(Connection c, Placement p, CancellationToken ct) => Discover(c, p, ct);
     Task<ClusterFolder> Folder(Connection c, Placement parent, string name, CancellationToken ct);
     Task CreateFolder(Connection c, Placement parent, string name, CancellationToken ct);
     Task<bool> CheckDestroy(Connection c, Plan plan, Node node, CancellationToken ct);

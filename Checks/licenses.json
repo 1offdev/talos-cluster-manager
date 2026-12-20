@@ -1,0 +1,28 @@
+{
+  "sha256": {
+    "LICENSE": "e0af6344ddf7630e611f605b010788af33e496c32b091415d1b59fc6e6541b28",
+    "Manager/Assistant/GraniteAssets.cs": "316fc6f66d7819cc13a3dbac4d634acd096a4165258fad08705802083612ca52",
+    "Manager/Components/Icon.razor": "941e2b395dbc21f9fd47bbba61ab42f7e13590b3b2606f2af764a0e33cd395c8",
+    "Manager/packages.lock.json": "4f763f8b67128436e2c89d42dd1739675b1354eeaef6fcc21f57efa3d23a3262",
+    "Manager/tools.lock.json": "e63f2df540054960419e1cea3d5d3e957e3ff4c9237694f0945058563857c097",
+    "Manager/wwwroot/Heroicons.LICENSE.txt": "60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985",
+    "Manager/wwwroot/Inter.LICENSE.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+    "Manager/wwwroot/InterVariable.woff2": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
+    "Manager/wwwroot/xterm.LICENSE.txt": "b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd",
+    "Manager/wwwroot/xterm.css": "854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6",
+    "Manager/wwwroot/xterm.js": "3fd3d0046d2604ea5860235e2f96625a2fab158dcf3d4cfb0f7c1655559a5d9a",
+    "global.json": "20967b92a974c5ca763855ef597dc74997483f7dd3c6c9350cf95fe7efa1378b",
+    "notices/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "notices/MIT.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+    "notices/MPL-2.0.txt": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+    "notices/SQLite.txt": "6ea0f46456e631703902146c937a94c7664d433b0671cd1c75af19a87de02fe9",
+    "notices/YamlDotNet.txt": "daea8b7f1b2bab48ea12ad50b0ce91634669d99d7dd0cb64aed8dffeeef69ed3",
+    "notices/aws-sdk-net.txt": "6c1226fbb07ddbfce91809092f3656347886381be940d0b2f7d7bb30fb818402",
+    "notices/cli-dependencies.txt": "1a9836cb4ae180099b9b55b337d1fc2b34592c04e9eaf4803e6abdf9643794eb",
+    "notices/cli-kubectl.txt": "b0f8f68aa878bdd34674e1da583f883b2a597302e45b53836f2af778810650c2",
+    "notices/cli-upstream.txt": "9251a4d80366216b7aa4cf511783d989bcd679431922b15f84fa2a7896ffa478",
+    "notices/dotnet-host.txt": "63602f4e12a4521c80c921faf58bd2abaabb376a5895dfe87857d4547c1c1179",
+    "notices/llama.cpp.txt": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+    "notices/ubuntu-sources.txt": "3839b931a7b28633cab80bafecc08c7739c60138bba5ad1b01190997c7e30d22"
+  }
+}

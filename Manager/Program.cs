@@ -147,6 +147,9 @@ public static class ManagerHost
         builder.Services.AddSingleton<ITalos>(sp => new TalosEngine(sp.GetRequiredService<ITools>(),
             sp.GetRequiredService<IHttpClientFactory>()) { Artifacts = sp.GetRequiredService<ArtifactStore>() });
         builder.Services.AddScoped<ConsoleService>();
+        builder.Services.AddScoped<HelpContext>();
+        builder.Services.AddSingleton(sp => new Granite(root, sessions, sp.GetRequiredService<IDbContextFactory<Store>>(),
+            sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         builder.Services.AddSingleton<ClusterMonitor>();
         builder.Services.AddSingleton<ObservationMonitor>();
         if (tools.Ready) builder.Services.AddHostedService<MonitoringWorker>();

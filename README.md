@@ -60,6 +60,10 @@ Keep the dashboard on loopback. The data directory and encryption keys must stay
 
 The quick install uses [`v0.1.0-preview.19`](https://github.com/1offdev/talos-cluster-manager/releases/tag/v0.1.0-preview.19). The [administrator terminal](OPERATIONS.md#browser-terminal) supports tabs, split views and read-only queries. The console groups **Infrastructure** and **Administration** in a sidebar, with a menu on smaller screens. Other additions include the [audit log](AUDIT.md), [local groups and OpenID Connect mappings](ACCESS-AND-CONFIGURATION.md), expiring grants, member passkeys, [fleet health](MONITORING.md), restore inspections and [software update checks](OPERATIONS.md#release-comparison).
 
+### Offline guidance
+
+Open [Ask TCM](ASK-TCM.md) in the header to ask a question or browse the guide. Help stays open across pages and tabs in the same signed-in session. The guide works without downloads. Administrators can enable optional local IBM Granite 350M from the same panel for question matching and passage highlighting.
+
 ### Cluster security and automation
 
 Use [Security](SECURITY-REVIEW.md) to check a managed cluster and review [optional security tools](SECURITY-INTEGRATIONS.md). [Export integrations to Git](GITOPS-ADOPTION.md) for reuse with Flux or Argo CD. [GitHub Actions runner scale sets](RUNNERS.md) support GitHub.com and GitHub Enterprise Server. [Cilium and Hubble Relay](CILIUM.md) are available for new lab clusters.
@@ -83,7 +87,7 @@ After deployment, open **Maintenance** to [resize worker groups or change contro
 
 Worker labels and taints apply in Kubernetes. Select nodes with a label such as `workload=runner` and add a matching toleration for a tainted group. ARC needs a separate installation and scales runner pods within available capacity. Use a dedicated cluster for untrusted builds. Storage groups need separate durable storage. Use pod anti-affinity for replicas.
 
-Optional mandatory DRS anti-affinity separates control planes or members of a worker group across ESXi hosts. It needs DRS and cluster-wide `Host.Inventory.EditCluster` authority. Leave it off for a tightly scoped account. Insufficient surviving hosts can prevent power-on. The manager does not explicitly remove rules during teardown. Review remaining rules in vCenter.
+Optional mandatory DRS anti-affinity separates control planes or members of a worker group across ESXi hosts. It needs DRS and cluster-wide `Host.Inventory.EditCluster` authority. Leave it off for a tightly scoped account. Insufficient surviving hosts can prevent power-on. [Teardown](OPERATIONS.md#drs-rule-cleanup) removes verified TCM-created rules before deleting VMs. Rules without confirmed ownership require manual review.
 
 ## Example placement
 

@@ -1,4 +1,5 @@
 using Manager;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 if (args.Length != 2 || !ushort.TryParse(args[0], out var port))
@@ -73,6 +74,13 @@ standalone = standalone with
     Network = hostInventory.Networks.First().Id,
     Datastore = hostInventory.Datastores.First().Id
 };
+var separated = new Plan("demo", "192.0.2.1", standalone, SeparateControls: true);
+await Reject(() => vm.Preflight(connection, separated, [], ct), $"standalone ESXi host ({standalone.Compute})");
+await Reject(() => new Vmware(new StrictCollector(tools, true)).Preflight(connection, separated with { Placement = p }, [], ct),
+    "compute resource lookup (configurationEx)");
+await Reject(() => new Vmware(new StrictCollector(tools, drsOff: true)).Preflight(connection, separated with { Placement = p }, [], ct),
+    $"DRS is off for {p.Compute}");
+Console.WriteLine("PASS distinct standalone host, unreadable cluster settings and disabled DRS diagnostics");
 var single = await noDrs.Review(layout with { Parent = standalone });
 if (single.Browse.Any(id => id.StartsWith("HostSystem:"))) throw new Exception("Standalone host has a direct grant.");
 var rootPool = (await new Govc(tools, connection, ct).Read(p.Compute, "resourcePool")).Ref("resourcePool");
@@ -86,10 +94,44 @@ await Reject(() => setup.Apply(preview, "Test!1234-secret<&", step =>
 var paused = await setup.Review(layout with { Resume = true });
 if (paused.Root == null || paused.Targets[0].Folder == null || paused.Targets.Any(x => x.Pool != null))
     throw new Exception("Partial layout not reconciled");
-var profiles = await setup.Apply(paused, "Test!1234-secret<&", step => Task.CompletedTask);
+var receipts = new List<string>();
+var profiles = await setup.Apply(paused, "Test!1234-secret<&", step => Task.CompletedTask, (key, _) =>
+{
+    receipts.Add(key);
+    return Task.CompletedTask;
+});
 if (profiles.Length != 3 || profiles.Select(x => x.Placement.Folder).Distinct().Count() != 3 ||
     profiles.Select(x => x.Placement.Pool).Distinct().Count() != 3) throw new Exception("Wrong layout");
 var serviceLogin = connection with { Username = preview.Principal, Password = "Test!1234-secret<&" };
+using (var services = new ServiceCollection().AddDbContextFactory<Store>(o =>
+    o.UseSqlite($"Data Source={Path.Combine(Path.GetDirectoryName(args[1])!, "scope.db")}")).BuildServiceProvider())
+{
+    var factory = services.GetRequiredService<IDbContextFactory<Store>>();
+    await using var db = await factory.CreateDbContextAsync(ct);
+    await SetupEndpoints.Initialize(db);
+    var instance = p.Datacenter.Split('/')[0];
+    foreach (var key in receipts)
+        await db.Database.ExecuteSqlAsync($"INSERT INTO SetupInventory VALUES({instance},{preview.Principal},{key},'Created')", ct);
+    var scoped = new Vmware(tools, factory);
+    var allowed = await scoped.DiscoverPlacement(serviceLogin, p, ct);
+    if (allowed.Computes.Single().Id != p.Compute || allowed.Computes.Single().EffectiveHosts is not > 0 ||
+        !allowed.Pools.Select(r => r.Id).ToHashSet().SetEquals(profiles.Select(r => r.Placement.Pool)) ||
+        !allowed.Folders.Select(r => r.Id).ToHashSet().SetEquals(profiles.Select(r => r.Placement.Folder)) ||
+        allowed.Pools.Any(r => r.CanCreatePool != false) || allowed.Datastores.Single().FreeGiB is null ||
+        allowed.Networks.Single().Id != p.Network) throw new Exception("Incorrect setup grant scope.");
+    var unrestricted = await scoped.DiscoverPlacement(connection, p, ct);
+    if (unrestricted.Computes.Length < 2 || !unrestricted.Folders.Any(f => f.Id == p.Folder))
+        throw new Exception("Unexpected restriction on a separately administered account.");
+    var target = profiles[0].Placement;
+    var scopePlan = new Plan("sample", "192.0.2.1", target);
+    await scoped.Preflight(serviceLogin, scopePlan, [], ct);
+    await Reject(() => scoped.Preflight(serviceLogin, scopePlan with { Placement = p }, [], ct), "outside");
+    await Reject(() => scoped.Folder(serviceLogin, target with { Folder = p.Folder }, "sample", ct), "outside");
+    await Reject(() => scoped.InspectPool(serviceLogin, target, new("extra", target.Pool), ct), "assigned");
+    await Reject(() => scoped.Preflight(serviceLogin, scopePlan with { Groups = [new("batch", 1, 2, 4, 50, Pool: p.Pool)] },
+        [new("sample-worker", false, Group: "batch")], ct), "outside");
+    Console.WriteLine("PASS recorded folder, pool, compute, network and datastore scope including worker overrides");
+}
 var serviceReview = new VCenterSetup(new InventoryReader(tools, true), serviceLogin, ct);
 if (!(await serviceReview.VerifyExisting(layout)).SequenceEqual(profiles))
     throw new Exception("Independent profile verification returned different destinations.");
@@ -217,10 +259,15 @@ var second = new Node("demo-00000001-cp2", true);
 second = second with { Id = await vm.Import(connection, plan, second, ova, ct) };
 second = second with { DiskIdentity = await vm.Configure(connection, plan, second, config, ct) };
 await vm.Separate(connection, plan, "separate-demo", [node, second], ct);
-if (!await vm.HasRule(connection, plan, "separate-demo", [node, second], ct)) throw new Exception("Missing rule");
-await Reject(() => vm.HasRule(connection, plan, "separate-demo", [node], ct), "membership");
+var rule = await vm.InspectRule(connection, plan, "separate-demo", [node, second], ct) ?? throw new Exception("Missing rule");
+await Reject(() => vm.InspectRule(connection, plan, "separate-demo", [node], ct), "membership");
+await vm.CheckRuleAccess(connection, plan, ct);
+await Reject(() => vm.RemoveRule(connection, plan, rule with { Uuid = Guid.NewGuid() }, [node, second], ct), "identity");
+await Reject(() => vm.RemoveRule(connection, plan, rule with { Key = rule.Key + 1 }, [node, second], ct), "identity");
+await vm.RemoveRule(connection, plan, rule, [node, second], ct);
+if (await vm.InspectRule(connection, plan, rule.Name, [node, second], ct, rule) != null) throw new Exception("Rule still present");
 await vm.Destroy(connection, plan, second, ct);
-Console.WriteLine("PASS DRS separation and membership drift");
+Console.WriteLine("PASS DRS separation, membership and identity drift, verified removal");
 vm = new Vmware(new Tools());
 if (await vm.Find(connection, plan, node, ct) != id) throw new Exception("Lost VM identity.");
 await vm.Preflight(connection, plan, [node], ct);
@@ -283,11 +330,13 @@ sealed class WithoutDelete(ITools inner) : ITools
 }
 
 // The simulator tolerates property paths that strict collectors can reject.
-sealed class StrictCollector(ITools inner, bool denyConfiguration = false) : ITools
+sealed class StrictCollector(ITools inner, bool denyConfiguration = false, bool drsOff = false) : ITools
 {
     public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
         string? cwd = null, int seconds = 120, string? input = null)
     {
+        if (drsOff && args is ["collect", "-json", _, "configurationEx"])
+            return Task.FromResult(new Result(0, """[{"name":"configurationEx","val":{"drsConfig":{"enabled":false}}}]""", ""));
         if (args[0] == "collect" && (args.Contains("configurationEx.drsConfig.enabled") ||
             denyConfiguration && args.Contains("configurationEx")))
             return Task.FromResult(new Result(1, "", "InvalidProperty: private-fixture-value"));

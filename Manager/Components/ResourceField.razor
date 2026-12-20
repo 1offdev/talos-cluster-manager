@@ -1,5 +1,5 @@
 <div>
-    @if (Options.Length > 1 && !Review)
+    @if ((Options.Length > 1 || Options.Length == 1 && Value == "") && !Review)
     {
         <FieldTitle For="@Id" Title="@Title">@Help</FieldTitle>
         <div class="select">
@@ -7,11 +7,15 @@
                 <option value="">Select @Title.ToLowerInvariant()</option>
                 @foreach (var item in Options)
                 {
-                    <option @key="item.Id" value="@item.Id">@item.Name · @item.Id</option>
+                    <option @key="item.Id" value="@item.Id" disabled="@Insufficient(item)">@Label(item)</option>
                 }
             </select>
             <Icon Name="chevron-down" />
         </div>
+        @if (Options.FirstOrDefault(item => item.Id == Value) is { } selected)
+        {
+            <details class="resource-id"><summary>Inventory ID</summary><span class="identifier">@selected.Id</span></details>
+        }
     }
     else
     {
@@ -20,7 +24,7 @@
             <dd>
                 @if (Options.FirstOrDefault(item => item.Id == Value) is { } option)
                 {
-                    @option.Name
+                    @Description(option)
                     <details class="resource-id"><summary>Inventory ID</summary><span class="identifier">@option.Id</span></details>
                 }
                 else
@@ -39,6 +43,23 @@
     [Parameter] public string Value { get; set; } = "";
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
     [Parameter] public bool Review { get; set; }
+    [Parameter] public Func<Resource, long>? RequiredGiB { get; set; }
+    private bool Insufficient(Resource item) => RequiredGiB != null && item.FreeGiB < RequiredGiB(item);
+    private static string Description(Resource item) => item.Id switch
+    {
+        var id when id.StartsWith("ComputeResource:") => $"Standalone ESXi host · {item.Name}",
+        var id when id.StartsWith("ClusterComputeResource:") && item.EffectiveHosts is long hosts =>
+            $"vSphere cluster · {item.Name} · {hosts} {(hosts == 1 ? "host" : "hosts")}",
+        _ => item.Name
+    };
+
+    private string Label(Resource item)
+    {
+        var label = Description(item);
+        if (Options.Count(x => x.Name == item.Name) > 1) label += $" · {item.Id}";
+        if (Insufficient(item)) label += $" · needs {RequiredGiB!(item)} GiB";
+        return label;
+    }
     private string Id => Title.Replace(' ', '-').ToLowerInvariant();
 
     private Task Handle(ChangeEventArgs args) => ValueChanged.InvokeAsync(args.Value?.ToString() ?? "");

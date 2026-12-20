@@ -9,6 +9,7 @@ Manager/**
 !Manager/tools.lock.json
 !Manager/**/*.cs
 !Manager/**/*.razor
+!Manager/Components/**/*.razor.js
 !Manager/wwwroot/
 !Manager/wwwroot/*.css
 !Manager/wwwroot/*.js

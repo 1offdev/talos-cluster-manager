@@ -12,7 +12,10 @@ namespace Manager;
 public sealed partial class Sessions(string tokenPath)
 {
     private sealed record Session(string? AccountId, string? Revision, string? Provider, DateTimeOffset Expires,
-        string Name, string Method, bool ClusterAdmin, Guid Reference, string[] GroupRevisions);
+        string Name, string Method, bool ClusterAdmin, Guid Reference, string[] GroupRevisions)
+    {
+        public Conversation Help { get; } = new();
+    }
     private readonly ConcurrentDictionary<string, Session> active = new();
     readonly SemaphoreSlim provision = new(1);
     public volatile string? Provider;
@@ -36,10 +39,15 @@ public sealed partial class Sessions(string tokenPath)
             : user.IsInRole("Member") && !user.IsInRole("Administrator");
     }
 
+    private void EndSession(string id)
+    {
+        if (active.TryRemove(id, out var ended)) ended.Help.Clear();
+    }
+
     internal void Revoke(string? accountId, string? except = null)
     {
         foreach (var pair in active)
-            if (pair.Value.AccountId == accountId && pair.Key != except) active.TryRemove(pair.Key, out _);
+            if (pair.Value.AccountId == accountId && pair.Key != except) EndSession(pair.Key);
     }
 
     public async Task<IResult> RevokeOthers(HttpContext context, IAntiforgery csrf)
@@ -124,8 +132,8 @@ public sealed partial class Sessions(string tokenPath)
             throw new SafeError("This account requires single sign-on.");
         var id = Guid.NewGuid().ToString("N");
         foreach (var pair in active)
-            if (pair.Value.Expires <= DateTimeOffset.UtcNow) active.TryRemove(pair.Key, out _);
-        if (context.User.FindFirstValue("session") is { } old) active.TryRemove(old, out _);
+            if (pair.Value.Expires <= DateTimeOffset.UtcNow) EndSession(pair.Key);
+        if (context.User.FindFirstValue("session") is { } old) EndSession(old);
         var now = DateTimeOffset.UtcNow;
         var expires = now.AddHours(8);
         if (groupRevisions.Length != 0)
@@ -154,13 +162,13 @@ public sealed partial class Sessions(string tokenPath)
         {
             await context.SignInAsync(new ClaimsPrincipal(identity), new AuthenticationProperties { ExpiresUtc = expires });
         }
-        catch { active.TryRemove(id, out _); throw; }
+        catch { EndSession(id); throw; }
     }
 
     public async Task<IResult> Logout(HttpContext context, IAntiforgery csrf)
     {
         if (!await csrf.IsRequestValidAsync(context)) return Results.BadRequest();
-        active.TryRemove(context.User.FindFirstValue("session")!, out _);
+        EndSession(context.User.FindFirstValue("session")!);
         await context.SignOutAsync();
         await Audit.Write(context.RequestServices.GetRequiredService<Store>(), context.User.Identity!.Name!, "Session", "Signed out");
         return Results.Redirect("/login");

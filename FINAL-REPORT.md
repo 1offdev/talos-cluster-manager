@@ -1,5 +1,29 @@
 # Talos Cluster Manager · 20 December 2026
 
+## Preview 22 · First-run token lookup
+
+The setup page and operator guide now cover deployments launched under another Compose project. Operators can copy commands to identify the running container and retrieve the token directly. The manager requires no Docker socket access. Chromium checks exercised clipboard contents, invalid token rejection, successful setup and token removal using an isolated instance. No commands were run against the operator’s deployment.
+
+## Reverse proxy diagnostics
+
+HTTP 400 responses and manager logs distinguish untrusted IPv4 and IPv6 connections, forwarded scheme, public host or port, and WebSocket origin failures. Rejections include a request reference and disable caching. No trust settings were widened. See [dual-stack configuration](REVERSE-PROXY.md#dual-stack-docker-networks).
+
+The Release build passed. Loopback checks reproduced an IPv6 rejection with IPv4-only trust and confirmed both families with two trusted addresses. Chromium through Nginx verified stylesheets, secure cookies, Blazor WebSockets, passkeys and a test OIDC callback. The external installation was not accessed.
+
+## Ask TCM · Scope and session recall
+
+Questions without sufficient guide evidence get a scope explanation. Granite can disambiguate supported candidates. Recent-question recall uses the existing 12-exchange session window, skips recap requests and preserves the prior guide topic. No transcript goes to the model.
+
+Recap entries jump to the exact earlier answer within the panel. Back to recap restores focus to the selected entry without resubmission. The recap uses one history slot and links expire with the original exchanges. Chromium checks covered desktop and mobile widths, keyboard activation, drafts, duplicate questions and expired entries.
+
+Release build, 71 isolated check groups, privacy checks and Chromium flows with Granite enabled and disabled passed. Verified the programming examples, relevant cluster tasks, recent questions, clear and session isolation. Inspected light and dark views. The development ranker check returned 144 direct matches, 63 additional suggestions and 46 misses across 253 examples. This reflects a tradeoff in coverage and does not measure independent accuracy. Ambiguous wording can still produce misses or incorrect matches.
+
+## Grouped help and control-plane scheduling
+
+Ask TCM groups command headings with their instructions and cluster names with their recorded layouts. Copy remains separate. Command text stays out of chat. Health uses existing Kubernetes node observations to count uncordoned control planes without hard taints. Import retains observed roles and leaves the original scheduling choice unknown.
+
+Release build passed with no warnings. All 71 isolated checks passed, including Compact and imported layouts, cordons, taints, missing data and stale samples. Chromium exercised grouped selection and a simulated 2-of-3 scheduling count in the manager. Reviewed light and dark views. No live cluster or vCenter changes.
+
 ## Ask TCM · Screen selection
 
 - **Explain item** answers immediately and preserves the draft. **Select & ask** attaches the item to questions until removed. The browser rechecks the selection on each submission. Clicking a target does not run its action.

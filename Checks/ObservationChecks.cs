@@ -8,6 +8,30 @@ static class ObservationChecks
 {
     public static async Task Run(string root)
     {
+        var control = new Node("control", true, "vm-1", "192.0.2.1");
+        foreach (var (spec, expected) in new[]
+        {
+            ("{}", "1 of 1"), ("""{"unschedulable":true}""", "0 of 1"),
+            ("""{"taints":[{"effect":"NoSchedule"}]}""", "0 of 1"),
+            ("""{"taints":[{"effect":"NoExecute"}]}""", "0 of 1"),
+            ("""{"taints":[{"effect":"PreferNoSchedule"}]}""", "1 of 1"),
+            ("""{"taints":[{}]}""", "Unknown"), ("null", "Unknown")
+        })
+        {
+            using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
+            {
+                metadata = new { name = "control", labels = new Dictionary<string,string> { ["node-role.kubernetes.io/control-plane"] = "" } },
+                spec = JsonSerializer.Deserialize<JsonElement>(spec),
+                status = new { addresses = new[] { new { type = "InternalIP", address = control.Ip } } }
+            }));
+            var machine = ObservationMonitor.Machine(document.RootElement, [control]) ?? throw new Exception("Missing control plane");
+            var observation = new ClusterObservation(DateTime.UtcNow, null, null, null, null, null, null, null, [machine], null, null);
+            if (!observation.ControlScheduling([control]).StartsWith(expected) ||
+                observation.ControlScheduling([control, control with { Name = "other" }]) != "Unknown" ||
+                (observation with { Checked = DateTime.UtcNow.AddMinutes(-2) }).ControlScheduling([control]) != "Unknown")
+                throw new Exception("Unexpected control-plane scheduling count");
+        }
+
         var options = new DbContextOptionsBuilder<Store>().UseSqlite($"Data Source={root}/observations.db").Options;
         await using var db = new Store(options);
         await ObservationMonitor.Initialize(db);

@@ -10,8 +10,9 @@ public sealed partial class Sessions
             ? session.Help : null;
 }
 
-internal sealed class Exchange(string question, HelpReply reply)
+internal sealed class Exchange(long id, string question, HelpReply reply)
 {
+    public long Id { get; } = id;
     public string Question { get; } = question;
     public HelpReply Reply { get; } = reply;
 }
@@ -23,6 +24,7 @@ internal sealed class Conversation
 {
     private readonly Lock gate = new();
     private CancellationTokenSource? pending;
+    private long nextId;
     private ChatState state = new(false, []);
     public ChatState Read() { lock (gate) return state; }
     public event Action? Changed;
@@ -70,17 +72,46 @@ internal sealed class Conversation
         {
             if (pending != null) return null;
             previous = state.History.LastOrDefault(t => t.Reply.Topic != null)?.Reply.Topic;
-            var reply = selection ?? (direct != null ? new HelpReply(direct, []) : context.Answer(question, previous, enhanced));
+            var recall = direct == null ? Recall(question) : null;
+            var reply = recall ?? selection ?? (direct != null ? new HelpReply(direct, []) : context.Answer(question, previous, enhanced));
             if (selection == null && reply.Topic?.Id == "drs" && context.Separation != null)
                 reply = reply with { Note = context.Separation };
-            var infer = enhanced && direct == null &&
+            var infer = enhanced && direct == null && recall == null &&
                 (reply.Topic != null || reply.Uncertain);
             work = pending = infer ? new() : null;
-            turn = new(question, reply);
+            turn = new(++nextId, question, reply);
             state = new(true, [.. state.History.TakeLast(11), turn], preserveDraft ? state.Draft : "", Thinking: infer);
         }
         Changed?.Invoke();
         return (turn, previous, work);
+    }
+
+    // Called under gate. Recaps use accepted questions only and never enter the model prompt.
+    private HelpReply? Recall(string question)
+    {
+        var text = Regex.Replace(question.ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim();
+        const string request = @"^(?:please |can you |could you |remind me |do you remember )*" +
+            @"(?:what (?:questions? |else )?(?:have |did |had )?i(?: ve)? ask(?:ed)?(?: you)?" +
+            @"|what (?:have we|did we) (?:talk(?:ed)? about|discuss(?:ed)?|cover(?:ed)?)" +
+            @"|what (?:was|is) my (?:last|first|previous) question" +
+            @"|(?:show|list|recap|summarize|repeat)(?: me)? (?:my |our |the )?(?:recent |last |previous |first )?(?:questions?|conversation|chat|history|chat history))" +
+            @"(?: about (?<subject>.+?))?(?: (?:so far|earlier|today|before|already|last|first|in this (?:session|chat)))?$";
+        var match = Regex.Match(text, request);
+        if (!match.Success) return null;
+
+        // The recap itself takes one slot. Keep only IDs so expired answers can be released.
+        var turns = state.History.TakeLast(11).Where(t => t.Reply.Questions == null);
+        if (match.Groups["subject"] is { Success: true } subject)
+        {
+            var terms = HelpEngine.Words(subject.Value).ToArray();
+            turns = turns.Where(t => terms.Length > 0 &&
+                terms.All(HelpEngine.Words($"{t.Question} {t.Reply.Topic?.Title}").ToHashSet().Contains));
+        }
+        var questions = turns.Select(t => t.Id).ToArray();
+        if (questions.Length == 0) return new(null, [], "I couldn’t find an earlier matching question in this chat.", Questions: []);
+        if (Regex.IsMatch(text, @"\b(last|previous question)\b")) questions = [questions[^1]];
+        else if (Regex.IsMatch(text, @"\bfirst\b")) questions = [questions[0]];
+        return new(null, [], "From the recent history of this sign-in", Questions: questions);
     }
 
     internal async Task AskAsync(string question, HelpContext context, HelpTopic? direct, Granite model)
@@ -95,7 +126,7 @@ internal sealed class Conversation
             {
                 if (pending != work) return;
                 pending = null;
-                state = state with { Thinking = false, History = [.. state.History[..^1], new(request.Turn.Question, reply)] };
+                state = state with { Thinking = false, History = [.. state.History[..^1], new(request.Turn.Id, request.Turn.Question, reply)] };
             }
             Changed?.Invoke();
         }
@@ -136,8 +167,7 @@ internal sealed partial class HelpContext
             var related = HelpEngine.Shared.Ask(previous.Title).Related;
             return new(null, related.Length == 0 ? Suggestions() : related, "Choose a related question to explore.");
         }
-        var reply = HelpEngine.Shared.Ask(text, Page, previous?.Id);
-        return reply.Topic == null && reply.Related.Length == 0 ? reply with { Related = Suggestions() } : reply;
+        return HelpEngine.Shared.Ask(text, Page, previous?.Id);
     }
 
     public HelpTopic[] Suggestions() => new[] { Page, Page switch

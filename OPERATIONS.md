@@ -1,5 +1,23 @@
 # Running Talos Cluster Manager
 
+## Find the setup token in Docker
+
+If the setup page opens but Compose reports `service "manager" is not running`, your deployment tool may have started the manager under a different project name. Use a private terminal on the Docker host. Keep the existing deployment running.
+
+1. List the running containers and identify the manager by its image. If several match, confirm which deployment serves the setup page.
+
+```sh
+docker ps --format "{{.ID}}  {{.Names}}  {{.Image}}"
+```
+
+2. Replace `CONTAINER` with that container’s ID or name. A network alias may differ from its name.
+
+```sh
+docker exec CONTAINER cat /state/data/setup-token
+```
+
+3. Paste the token into **Set up administrator**. Keep it private. The manager removes the file after setup. If you see **Sign in**, use the existing account.
+
 ## Docker Compose
 
 Use Docker Engine with BuildKit and Compose v2 or later on a Linux AMD64 or ARM64 host. Docker Desktop can build the Linux image too. Run these commands in the repository root.

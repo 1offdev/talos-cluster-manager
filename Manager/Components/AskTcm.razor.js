@@ -9,9 +9,31 @@ function remember(event) {
     } catch { /* Session storage is optional. */ }
 }
 
+// Navigation stays within this tab and never resubmits or changes the conversation.
+function revisit(event) {
+    const button = event.target.closest(".ask-jump,.ask-return");
+    if (!button) return;
+    const feed = event.currentTarget;
+    const target = document.getElementById(button.getAttribute("aria-controls"));
+    if (!target || !feed.contains(target)) return;
+    const previous = feed.querySelector(".ask-return:not([hidden])");
+    if (previous) previous.hidden = true;
+    const back = target.querySelector(".ask-return");
+    if (back) {
+        back.setAttribute("aria-controls", button.id);
+        back.hidden = false;
+    }
+    target.focus({ preventScroll: true });
+    const offset = target.getBoundingClientRect().top - feed.getBoundingClientRect().top;
+    feed.scrollTop += offset - (back ? 12 : feed.clientHeight / 2);
+}
+
 export function latest(feed) {
     if (!feed) return;
     feed.addEventListener("click", remember);
+    feed.addEventListener("click", revisit);
+    const back = feed.querySelector(".ask-return:not([hidden])");
+    if (back) back.hidden = true;
     try {
         const saved = sessionStorage.getItem(positionKey);
         sessionStorage.removeItem(positionKey);
@@ -32,6 +54,8 @@ export function latest(feed) {
 const targets = new WeakMap();
 const controls = "input:not([type=hidden]),textarea,select,button,a,summary,[role=button],[role=tab]";
 function resolve(node) {
+    const group = node.closest("[data-ask-group]");
+    if (group) return group.querySelector(":scope > [data-ask-primary]") || group;
     // A field also owns the whitespace between its caption, hint and input.
     const captions = node.querySelectorAll(":scope > .field-title");
     const title = node.closest(".field-title") || (captions.length === 1 ? captions[0] : null);
@@ -149,7 +173,7 @@ export function pick(panel, instant) {
         }
         function highlight(node, keyboard = false) {
             if (!node) return;
-            const rect = node.getBoundingClientRect();
+            const rect = (node.closest("[data-ask-group]") || node).getBoundingClientRect();
             Object.assign(outline.style, {
                 left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px"
             });
@@ -203,10 +227,11 @@ export function pick(panel, instant) {
             if (event.key === "Escape") finish();
             if (event.key === "Enter" || event.key === " ") finish(selected);
             if (event.key !== "Tab") return;
-            const items = [...document.querySelectorAll(controls + ",h1,h2,h3,[data-ask-topic],[data-ask-label],[data-ask-value]")]
+            const candidates = [...document.querySelectorAll(controls + ",h1,h2,h3,[data-ask-group],[data-ask-topic],[data-ask-label],[data-ask-value]")]
                 .filter(e => !shield.contains(e) && !panel.contains(e) && !e.closest(".skip,.sr-only,[inert]") &&
                     e.getBoundingClientRect().width > 2 && e.getBoundingClientRect().height > 2 &&
                     getComputedStyle(e).visibility === "visible");
+            const items = [...new Set(candidates.map(resolve))];
             if (!items.length) return;
             const index = items.indexOf(selected);
             selected = items[(index < 0 ? (event.shiftKey ? items.length - 1 : 0) :

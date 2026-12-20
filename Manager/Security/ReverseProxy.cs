@@ -28,6 +28,27 @@ internal static class ReverseProxy
         return options;
     }
 
+    // Diagnostic only. Forwarded Headers Middleware remains the authority for scheme changes.
+    private static string Rejection(HttpContext context, ForwardedHeadersOptions options, PasskeyOrigin expected)
+    {
+        if (!context.Request.IsHttps)
+        {
+            var peer = context.Connection.RemoteIpAddress;
+            bool Listed(IPAddress address) => options.KnownProxies.Contains(address) ||
+                options.KnownIPNetworks.Any(network => network.Contains(address));
+            if (peer != null && !Listed(peer) && !(peer.IsIPv4MappedToIPv6 && Listed(peer.MapToIPv4())))
+            {
+                var family = peer.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !peer.IsIPv4MappedToIPv6
+                    ? "IPv6" : "IPv4";
+                return $"Untrusted {family} proxy connection. Check TALOS_MANAGER_TRUSTED_PROXIES for the proxy’s exact addresses on the shared network. Check both IPv4 and IPv6.";
+            }
+            return "HTTPS was not forwarded. Check that the TLS proxy overwrites X-Forwarded-Proto with https.";
+        }
+        return !expected.Allows(context.Request)
+            ? "The forwarded Host or port does not match TALOS_MANAGER_PUBLIC_ORIGIN. Preserve the browser’s public Host header."
+            : "The WebSocket Origin does not match TALOS_MANAGER_PUBLIC_ORIGIN.";
+    }
+
     internal static void UseManagerProxy(this WebApplication app)
     {
         var proxies = Environment.GetEnvironmentVariable("TALOS_MANAGER_TRUSTED_PROXIES");
@@ -39,7 +60,8 @@ internal static class ReverseProxy
             throw new InvalidOperationException("Disable ASPNETCORE_FORWARDEDHEADERS_ENABLED. Configure only the manager's trusted proxies.");
 
         var expected = app.Services.GetRequiredService<PasskeyOrigin>();
-        app.UseForwardedHeaders(Options(proxies));
+        var options = Options(proxies);
+        app.UseForwardedHeaders(options);
         app.Use(async (context, next) =>
         {
             var request = context.Request;
@@ -53,7 +75,11 @@ internal static class ReverseProxy
                 socket && !expected.Matches(request, request.Headers.Origin)))
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await context.Response.WriteAsync("Use the configured HTTPS address. Check the proxy address, Host and X-Forwarded-Proto.");
+                context.Response.Headers.CacheControl = "no-store";
+                context.Response.ContentType = "text/plain; charset=utf-8";
+                var reason = Rejection(context, options, expected);
+                context.Items[typeof(ReverseProxy)] = reason;
+                await context.Response.WriteAsync($"Use the configured HTTPS address. {reason} Reference {context.TraceIdentifier}.");
                 return;
             }
             await next();

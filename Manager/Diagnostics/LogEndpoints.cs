@@ -19,7 +19,9 @@ internal static class LogEndpoints
             {
                 await next(context);
                 var status = context.Response.StatusCode;
-                if (context.Request.Path.StartsWithSegments("/passkeys") && status is 400 or 409 or 503)
+                if (status == 400 && context.Items[typeof(ReverseProxy)] is string rejection)
+                    log.Write(LogLevel.Warning, "HTTP", $"HTTP 400. {rejection}", id);
+                else if (context.Request.Path.StartsWithSegments("/passkeys") && status is 400 or 409 or 503)
                 {
                     var advice = context.Response.Headers["Passkey-Error"].ToString() switch
                     {

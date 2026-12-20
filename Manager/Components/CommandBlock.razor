@@ -1,7 +1,8 @@
-<div data-ask-label="Copy instructions" data-ask-help="Copy transfers the displayed text to your clipboard. Review any placeholders and the intended host before running a command. Selecting it here does neither." class="command-block" data-value="@ValueOnly.ToString().ToLowerInvariant()">
+<div data-ask-group data-ask-topic="" data-ask-label="@Label" data-ask-help="@Explanation" class="command-block" data-value="@ValueOnly.ToString().ToLowerInvariant()">
     <div class="command-bar">
         <strong>@Label</strong>
-        <button type="button" aria-label="@($"Copy {Label}{(ValueOnly ? "" : " command")}")">
+        <button data-ask-group data-ask-topic="" data-ask-label="Copy" data-ask-help="Copy transfers the displayed text to your clipboard. Review placeholders and the intended host before running a command. Selecting Copy in Ask TCM does neither."
+                type="button" aria-label="@($"Copy {Label}{(ValueOnly ? "" : " command")}")">
             <Icon Name="document-duplicate" /> Copy
         </button>
     </div>
@@ -16,4 +17,44 @@
     [Parameter] public bool ValueOnly { get; set; }
     [Parameter] public string? Hint { get; set; }
     internal const string Nodes = "kubectl get nodes -o wide";
+
+    // Only reviewed guidance crosses into chat. Commands can contain paths and private identifiers.
+    private string Explanation => Label switch
+    {
+        "Review network agents" => "Lists DaemonSets across all namespaces (-A). A DaemonSet runs a pod on each eligible node. Find Flannel or Cilium and compare DESIRED with READY. A shortfall means some expected agents aren’t ready. This check does not change networking.",
+        "Review disruption budgets" => "Lists PodDisruptionBudgets across all namespaces (-A). These limit voluntary interruptions to matching pods. An ALLOWED DISRUPTIONS count of zero can block a node drain. This command does not evict pods.",
+        "Inspect Hubble flows" => "Runs Hubble inside a Cilium agent to show its ten most recent network flows. Check for dropped traffic and keep addresses private.",
+        "Follow Docker Compose logs" => "Shows the last 30 minutes of manager logs and follows new entries. Ctrl+C stops viewing logs and leaves the manager running.",
+        "Read the current log in the data volume" => "Shows the last 100 lines of the active manager log inside the running container. Older entries may have rotated out.",
+        "Follow a native installation" => "Follows the manager log as the service writes new entries. Run as the service account and use Ctrl+C to stop watching.",
+        "Check Kubernetes node readiness" or "List Kubernetes nodes and addresses" => "Lists nodes with their status, roles, versions and addresses. Compare the internal IPs with the expected VMs and look for NotReady nodes.",
+        "Verify the snapshot" => "Checks the snapshot file against its recorded digest before recovery. A match verifies file integrity but cannot guarantee a successful restore.",
+        "List etcd members" => "Lists the database members known to one control plane. Compare them with the expected control planes before making recovery decisions.",
+        "Inspect the etcd service" => "Shows the local etcd service state on the chosen node. One running service alone cannot confirm cluster quorum.",
+        "Install verified tools" => "Downloads and installs the pinned command-line tools for a native manager installation. Run from the source checkout.",
+        "Inspect the operator" => "Checks whether the Falcon operator is running. The operator manages Falcon resources separately from the sensors it deploys.",
+        "List Falcon resources" => "Shows configured Falcon resources. Compare their status with the intended sensor coverage.",
+        "List custom resource definitions" => "Lists the extra Kubernetes resource types registered by operators and integrations. A registered type does not prove its controller is healthy.",
+        "Redirect URI" => "Register this exact callback address with your identity provider. The scheme, host, port and path must match the browser-facing manager address.",
+        "VMware installer image" => "Identifies the installer pulled by Talos during an upgrade. Its schematic selects extensions and its tag selects the Talos version.",
+        "Download the installer to an OCI cache" => "Saves the installer locally for transfer. Nodes still need access to the image through their configured registry or mirror.",
+        "Workflow YAML after registration" => "Use this runs-on value in a GitHub Actions job to target the registered runner scale set.",
+        "Pull the matching image" => "Downloads the manager image selected by Compose. Use the same build that created the recovery kit.",
+        "Restore from the encrypted kit" => "Starts a one-time recovery process that reads the passphrase and encrypted kit. Stop the original manager and use fresh data and key volumes.",
+        "Start the manager" => "Starts the services defined in Compose and waits for readiness. Run only after recovery succeeds.",
+        "Check the current context" => "Shows which kubeconfig context kubectl will use. Verify the target cluster before running other commands.",
+        "Inspect controller workloads" => "Lists controller workloads and pods in the integration namespace. Compare ready replicas with desired replicas and check for restarts.",
+        "Inspect the Flux repository" => "Checks whether Flux can fetch the configured Git source. Check Ready and the fetched revision before diagnosing sync.",
+        "Inspect the Flux sync" => "Checks the Flux Kustomization that applies the repository path. Compare the applied revision with the fetched revision.",
+        "Inspect the Argo CD application" => "Shows the application’s sync and health status. Sync compares Git with live resources. Health describes how those resources are running.",
+        "Pod security labels" => "Shows namespace policies that reject noncompliant pods or warn about them. Missing labels can still inherit cluster defaults.",
+        "Network policies" => "Lists traffic policies in all namespaces. Check which pods they select and whether the network plugin enforces them.",
+        "Role bindings" => "Lists cluster-wide grants. Review the subjects and the ClusterRole each binding assigns.",
+        "CIS reports in Trivy" => "Lists compliance reports produced by Trivy. Review the benchmark and report age before interpreting failures.",
+        "CIS assessment on one node" => "Reads kube-bench job logs. Results cover the assessed node and may differ on other nodes.",
+        "Image signature" => "Use a trusted public key and the actual image digest to verify who signed that exact image. A valid signature alone says nothing about vulnerabilities.",
+        "Find the manager container" => "Lists running container IDs, names and images on this Docker host. Check the image to identify the correct manager.",
+        "Docker Compose" or "Native Linux or macOS" or "Read the setup token" => "Reads the initial setup token on the manager host. Keep the output private.",
+        _ => ValueOnly ? "Use the displayed value in the corresponding settings." : "Review the command and its target before running it in your own terminal."
+    };
 }

@@ -6,7 +6,7 @@ namespace Manager;
 public record ObservedPod(string Namespace, string Name, string Node, string Owner, string State, bool Ready, long Restarts);
 public record WorkloadEvent(DateTime? Time, string Namespace, string Resource, string Reason, bool Warning, long Count);
 public record KubeMachine(string Machine, string Node, string Zone, string Region, string Version, string OperatingSystem,
-    string Architecture, bool Cordoned, string[] Pressures);
+    string Architecture, bool Cordoned, string[] Pressures, bool? HasHardTaint = null);
 
 public sealed partial class ObservationMonitor
 {
@@ -87,6 +87,23 @@ public sealed partial class ObservationMonitor
             Identifier(item, "reason"), Identifier(item, "type") == "Warning", count.ValueKind == JsonValueKind.Number ? count.GetInt64() : 1);
     }
 
+    private static bool? HardTaint(JsonElement spec)
+    {
+        if (spec.ValueKind != JsonValueKind.Object ||
+            Field(spec, "unschedulable").ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Undefined))
+            return null;
+        var taints = Field(spec, "taints");
+        if (taints.ValueKind == JsonValueKind.Undefined) return false;
+        if (taints.ValueKind != JsonValueKind.Array) return null;
+        foreach (var taint in taints.EnumerateArray())
+        {
+            var effect = Field(taint, "effect").ToString();
+            if (effect is "NoSchedule" or "NoExecute") return true;
+            if (effect != "PreferNoSchedule") return null;
+        }
+        return false;
+    }
+
     internal static KubeMachine? Machine(JsonElement item, Node[] nodes)
     {
         var meta = item.GetProperty("metadata");
@@ -98,6 +115,7 @@ public sealed partial class ObservationMonitor
         var matches = nodes.Where(n => n.Ip != null && ips.Contains(n.Ip)).ToArray();
         if (matches.Length != 1 || matches[0].Control != (Field(labels, "node-role.kubernetes.io/control-plane").ValueKind != JsonValueKind.Undefined))
             return null;
+        var spec = Field(item, "spec");
         var pressure = Elements(status, "conditions").Where(c => Identifier(c, "status") == "True")
             .Select(c => Identifier(c, "type")).Where(t => t is "DiskPressure" or "MemoryPressure" or "PIDPressure" or "NetworkUnavailable").ToArray();
         var os = Field(info, "osImage").ToString();
@@ -106,6 +124,6 @@ public sealed partial class ObservationMonitor
         return new(matches[0].Name, Identifier(meta, "name"), Identifier(labels, "topology.kubernetes.io/zone"),
             Identifier(labels, "topology.kubernetes.io/region"), Identifier(info, "kubeletVersion"),
             talos.Success ? "Talos " + talos.Groups["version"].Value : Identifier(info, "operatingSystem"),
-            Identifier(info, "architecture"), Field(Field(item, "spec"), "unschedulable").ValueKind == JsonValueKind.True, pressure);
+            Identifier(info, "architecture"), Field(spec, "unschedulable").ValueKind == JsonValueKind.True, pressure, HardTaint(spec));
     }
 }

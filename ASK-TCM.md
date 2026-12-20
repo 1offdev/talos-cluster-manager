@@ -4,10 +4,20 @@ Open **Ask TCM** in the header after signing in. On a small screen, use the spee
 
 Try “How do I expand my cluster?” followed by “Can it happen automatically?” or “Where do I find it?” The assistant can use the current page, the deployment section and the previous topic. On the new cluster form, ask “Why is DRS disabled?” to include the current placement restriction when one is known.
 
+## Recent questions
+
+Ask “What questions have I asked so far?”, “What was my last question?” or “What did I ask about workers?” Select a question to jump to the original answer. **Back to recap** returns to that question in the list. Your draft stays intact and the question is never resubmitted.
+
+The recap occupies one of the 12 exchanges kept for this sign-in. It lists matching questions from the previous 11 exchanges in order and skips other recaps. Links disappear when their answers leave the history. A recap leaves your last guide topic available for follow-ups. This lookup runs in memory without sending the transcript to Granite.
+
+Ask TCM focuses on manager tasks. If it cannot connect a question to the guide, it explains its scope. Include the feature or task you’re working on, such as adding workers for a Python application. General programming help is outside the guide.
+
 ## Ask about the screen
 
 - Choose **Explain item**, then click or tap a field, label, status, link or button. Ask TCM explains it without activating it or discarding your draft.
 - Choose **Select & ask**, pick the item and type a specific question. For example, select **Worker RAM (GiB)** and ask “What if I change this to 12 GiB?” The answer uses the current plan, including named worker groups. The form stays unchanged.
+- Pick a command heading or its text to learn what it does and how to interpret the result. **Copy** has its own explanation. The picker never reads or executes the command.
+- In **Clusters**, the cluster name and layout share an explanation of the recorded node plan. Check **Health** for current scheduling restrictions.
 - In **Machines**, select the IP or MAC in a **Network** cell. Ask “What are the IP and MAC here?” to see the last recorded pair for that VM. A missing address stays unknown. The column heading explains DHCP.
 - While picking, use **Tab** or **Shift+Tab** to move between controls and headings, **Enter** to choose, or **Esc** to cancel. The picker times out after 50 seconds.
 - The selection stays above the question box for follow-ups. Each question checks the item again, including supported unsaved edits. Use **×** to remove it. Selection is local to this tab. Pick again if the screen changes.
@@ -18,7 +28,7 @@ The picker reads numeric, checkbox and date controls by type. It reads only the 
 
 ### Adding a field
 
-Use a stable `data-ask-label` and a reviewed `data-ask-topic` or `data-ask-help`. Use `data-ask-value="setting"` only for non-sensitive single-line settings, `choice` for safe option captions and `display` on a single reviewed read-only value. Never mark a container of mixed data. Use `data-ask-private` to exclude a sensitive control or subtree. Keep help metadata itself free of credentials and personal information. Test selection with synthetic values and check that unapproved data never enters chat.
+Group related targets with `data-ask-group`. Mark a direct child with `data-ask-primary` when it alone supplies the reviewed value. Give independent actions their own nested group. Use a stable `data-ask-label` and a reviewed `data-ask-topic` or `data-ask-help`. Use `data-ask-value="setting"` only for non-sensitive single-line settings, `choice` for safe option captions and `display` on a single reviewed read-only value. Never mark a container of mixed data. Use `data-ask-private` to exclude a sensitive control or subtree. Keep help metadata itself free of credentials and personal information. Test selection with synthetic values and check that unapproved data never enters chat.
 
 ## Following an answer
 
@@ -34,7 +44,7 @@ As the administrator, open **Ask TCM → Local AI → Enable Granite**. This ena
 
 The [stable release](https://github.com/ggml-org/llama.cpp/releases/tag/v1.2.0) specifies its [binary tag](https://github.com/ggml-org/llama.cpp/releases/download/v1.2.0/nightly-tag.txt). TCM pins that exact build and its checksums. If you enabled an earlier build, select **Enable Granite** again to install the approved runtime. The existing model file is verified and reused.
 
-The model rewrites uncertain questions for a second search and can emphasize relevant sentences in the answer. Read the full guide, especially before making changes. A small language model can miss context or reverse a recommendation. TCM displays reviewed guide text and keeps generated search queries private. It does not show free-form AI instructions.
+The model can refine a choice between guide entries supported by the original question and can emphasize relevant sentences in the answer. Read the full guide, especially before making changes. A small language model can miss context or reverse a recommendation. TCM displays reviewed guide text and keeps generated search queries private. It does not show free-form AI instructions.
 
 - Linux x64 and ARM64 need a recent glibc, OpenSSL 3 and libgomp1. The Dockerfile includes the CPU dependency. Apple silicon uses the upstream macOS ARM64 build. Other platforms retain the built-in guide.
 - First setup requires HTTPS access to GitHub, Hugging Face and their release download hosts. For disconnected installations, place the two exact files listed for your platform in [GraniteAssets.cs](Manager/Assistant/GraniteAssets.cs) in the manager data directory under `assistant/` before enabling. Keep their original filenames. The data directory must allow execution and be writable only by the manager. In Compose it is `/state/data`.

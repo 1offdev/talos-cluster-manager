@@ -173,6 +173,26 @@ internal static class AssistantChecks
             page.Answer("Which language model powers you?", null, true).Note?.Contains(Granite.ModelName) != true ||
             Ask("How can I rename a cluster?").Topic?.Id != "rename")
             throw new Exception("Assistant identity or runtime status mismatch");
+        dialog.Clear();
+        page.Set("create");
+        Ask("What model are you?");
+        var unrelated = new[] { "Do you know Python code?", "I mean how to print number 1 to 10 to the console using Python.",
+            "How can I print a calendar in JavaScript?", "Create a poem about flamingos", "Create a Python script", "Write a short story about a server", "What is the weather like today?" };
+        foreach (var question in unrelated)
+            if (Ask(question) != HelpReply.OutsideGuide || page.Answer(question, null, true) != HelpReply.OutsideGuide)
+                throw new Exception($"Unrelated question received a suggestion: {question}");
+        var originalIds = dialog.Read().History.Select(t => t.Id).ToArray();
+        if (Ask("what questions have I asked so far?").Questions?.SequenceEqual(originalIds) != true ||
+            Ask("What was my last question?").Questions?.Single() != originalIds[^1] ||
+            Ask("What did I ask about Python?").Questions?.Length != 3 ||
+            Ask("How can I add a worker for my Python application?").Topic?.Id != "workers")
+            throw new Exception("Missing session recall or relevant task lost");
+        Ask("How can I install Kyverno?");
+        Ask("Show my chat history");
+        if (Ask("Which version is it?").Topic?.Answer.Contains(AddOn.Get("kyverno").Version) != true)
+            throw new Exception("Recap displaced the previous guide topic");
+        dialog.Clear();
+        if (Ask("what did we discuss?").Questions is not []) throw new Exception("Cleared questions recalled");
         var create = HelpContext.Topic("create")!;
         if (HelpDestination.For(create, true, false, true)?.Url != "/?view=Create" ||
             HelpDestination.For(create, true, false, false)?.View != "Connection" ||

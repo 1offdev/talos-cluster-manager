@@ -25,6 +25,45 @@ docker compose exec -T manager cat /state/data/setup-token
 
 Read the token only on first run. Leave `COMPOSE_FILE` in place for future updates. For a [source build](OPERATIONS.md#docker-compose), leave `TALOS_MANAGER_IMAGE` unset and use `docker compose up -d --build --wait` instead.
 
+### When another Compose project includes the manager
+
+If a deployment tool loads a parent Compose file, list both manager files under one `include` entry. The parent decides which files to load. Setting `COMPOSE_FILE` in the included project’s `.env` cannot add an override to that entry.
+
+Replace `/srv/manager` with the directory containing the two YAML files and `.env`. Keep the existing parent project name to reuse its named volumes.
+
+```yaml
+include:
+  - path:
+      - /srv/manager/compose.yaml
+      - /srv/manager/compose.proxy.yaml
+    env_file: /srv/manager/.env
+services: {}
+```
+
+The order matters. Compose merges the override into the base before including the service. Keep the image, public origin, trusted proxies and network name in `.env`. The parent does not need `COMPOSE_FILE`. Use the same parent project for updates. For initial setup, [read the token from the running container](OPERATIONS.md#find-the-setup-token-in-docker).
+
+### Dual-stack Docker networks
+
+If a login page sometimes loses styling or sign-in returns HTTP 400, check whether the proxy can reach the manager over both IPv4 and IPv6. From the Docker host, replace `manager-edge` with the shared network name.
+
+```sh
+docker network inspect manager-edge --format '{{range .Containers}}{{println .Name .IPv4Address .IPv6Address}}{{end}}'
+```
+
+Use the proxy container’s addresses on this network. Omit the prefix lengths such as `/24` and `/64`. Keep other containers outside the trust list. Reserve both addresses for the proxy so a different container cannot inherit trust if addresses change.
+
+```dotenv
+TALOS_MANAGER_TRUSTED_PROXIES=192.0.2.10,2001:db8::10
+```
+
+After editing `.env`, recreate the manager from the same Compose directory with the same project and volumes. A restart alone keeps the old environment.
+
+```sh
+docker compose up -d --no-build --force-recreate --wait manager
+```
+
+Reload the public HTTPS page. The manager validates every request, including stylesheets and sign-in. A connection from an untrusted address cannot report HTTPS. The internal health probe alone does not verify the browser path.
+
 ## Proxy on the host
 
 Use the base Compose file with its loopback port. Set only `TALOS_MANAGER_PUBLIC_ORIGIN` and `TALOS_MANAGER_TRUSTED_PROXIES` in `.env`. Forward to `http://127.0.0.1:5080`. When reaching a container through the host port, the immediate peer seen by the manager is often the Docker bridge gateway. Check your network configuration. With both processes running natively on the same machine the peer can be `127.0.0.1`.

@@ -19,7 +19,7 @@ try
         var fixture = new Fixture { PlacementChoices = args.Contains("--placement"), Failure = args.Contains("--ova") ? "browser-ova" : args.Contains("--import-denial") ? "browser-denial" : "browser", UpgradeDelay = 900 };
         if (args.Contains("--ova")) fixture.ImageCache = Path.Combine(root, "images");
         if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture);
-        await ManagerHost.Run(["--urls", args.Contains("--access") ? "http://127.0.0.1:5087" : args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : args.Contains("--screens") ? "http://127.0.0.1:5086" : "http://127.0.0.1:5099"], services =>
+        await ManagerHost.Run(["--urls", args.Contains("--access") ? "http://127.0.0.1:5087" : args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--dual-stack") ? "http://localhost:5098" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : args.Contains("--screens") ? "http://127.0.0.1:5086" : "http://127.0.0.1:5099"], services =>
         {
             if (args.Contains("--oidc") || args.Contains("--accounts")) new SsoChecks().Configure(services);
             services.AddSingleton<ITools>(args.Contains("--machine") ? new MachineTools() : new MonitorTools());

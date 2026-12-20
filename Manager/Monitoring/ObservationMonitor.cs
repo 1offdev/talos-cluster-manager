@@ -8,6 +8,19 @@ public sealed record ClusterObservation(DateTime Checked, Readiness? Readiness, 
     WorkloadEvent[]? Events, KubeMachine[]? Machines, DateTime? TalosExpiry, DateTime? KubernetesExpiry)
 {
     public bool Stale => DateTime.UtcNow - Checked > TimeSpan.FromMinutes(1);
+
+    internal string ControlScheduling(Node[] controls)
+    {
+        if (Stale || controls.Length == 0 || Machines == null) return "Unknown";
+        int open = 0;
+        foreach (var node in controls)
+        {
+            var machine = Machines.FirstOrDefault(m => m.Machine == node.Name);
+            if (machine?.HasHardTaint == null) return "Unknown";
+            if (!machine.Cordoned && !machine.HasHardTaint.Value) open++;
+        }
+        return $"{open} of {controls.Length} uncordoned without hard taints";
+    }
 }
 
 public partial class ConsoleService

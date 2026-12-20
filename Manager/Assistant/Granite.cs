@@ -178,16 +178,8 @@ internal sealed partial class Granite(string root, Sessions sessions, IDbContext
                     };
                 }
                 if (match == null) return guide;
-                if (!SharesTerms(match, question))
-                {
-                    // A paraphrase can bridge vocabulary gaps, but never silently switch the subject.
-                    return guide with
-                    {
-                        Note = "Did you mean one of these topics?",
-                        Related = guide.Related.Prepend(match).DistinctBy(t => t.Id).Take(3).ToArray(),
-                        LocalStatus = "Granite · Suggested topics"
-                    };
-                }
+                // A rewrite can disambiguate candidates supported by the original question only.
+                if (!guide.Related.Any(t => t.Id == match.Id) || !SharesTerms(match, question)) return guide;
                 topic = match;
                 guide = new(topic, guide.Related, "This guide entry may help.");
             }

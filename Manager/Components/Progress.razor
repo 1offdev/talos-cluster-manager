@@ -9,7 +9,7 @@
                 <StepTitle>@Job.Plan.Name</StepTitle>
                 <span data-ask-value="display" data-ask-label="Deployment status" class="badge" data-status="@Job.Status">@Job.Status</span>
             </div>
-            <p data-ask-topic="topology"><strong>Node plan</strong> · @Job.Plan.LayoutSummary()</p>
+            <p data-ask-group data-ask-label="Node plan" data-ask-topic="" data-ask-help="@Job.Plan.LayoutHelp()"><strong>Node plan</strong> · @Job.Plan.LayoutSummary()</p>
             @if (Job.Plan.Profile != null) { <p>Environment · @Job.Plan.Profile</p> }
             <p>Updated @Job.Updated.ToString("yyyy-MM-dd HH:mm:ss") UTC</p>
             @if (Job.Plan.Imported) { <p>Imported for monitoring · Teardown disabled</p> }
@@ -149,7 +149,7 @@
                 <div data-ask-label="Kubernetes VIP" data-ask-help="@($"Recorded API address — {SelectionContext.Address(Job.Plan.Vip)}.")" data-ask-topic="vip"><dt>@(Job.Status == "Destroyed" ? "Former VIP" : "Kubernetes VIP")</dt><dd>@Job.Plan.Vip</dd></div>
                 <div data-ask-label="Talos version" data-ask-topic="upgrade"><dt>Talos</dt><dd data-ask-value="display">@Job.Plan.TalosVersion</dd></div>
                 <div data-ask-label="Kubernetes version" data-ask-topic="kubernetes"><dt>Kubernetes</dt><dd data-ask-value="display">@Job.Plan.KubernetesVersion</dd></div>
-                <div data-ask-topic="topology"><dt>Planned nodes</dt><dd>@(Job.Plan.ControlCount + Job.Plan.TotalWorkers) total · @Job.Plan.ControlCount control plane@(Job.Plan.ControlCount == 1 ? "" : "s")</dd></div>
+                <div data-ask-group data-ask-label="Planned nodes" data-ask-topic="" data-ask-help="@Job.Plan.LayoutHelp()"><dt>Planned nodes</dt><dd>@(Job.Plan.ControlCount + Job.Plan.TotalWorkers) total · @Job.Plan.ControlCount control plane@(Job.Plan.ControlCount == 1 ? "" : "s")</dd></div>
             </dl>
             @if (Monitor)
             {

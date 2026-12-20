@@ -67,8 +67,8 @@
                     }
                     @foreach (var turn in state.History)
                     {
-                        <div class="ask-turn" @key="turn">
-                            <p class="ask-question"><span class="sr-only">You asked </span>@turn.Question</p>
+                        <div class="ask-turn" @key="turn" id="ask-turn-@(turn.Id)" tabindex="-1" role="group" aria-labelledby="ask-question-@(turn.Id)">
+                            <p class="ask-question" id="ask-question-@(turn.Id)"><span class="sr-only">You asked </span>@turn.Question</p>
                             @if (state.Thinking && turn == state.History[^1])
                             {
                                 <p role="status">Granite is checking the guide…</p>
@@ -77,6 +77,26 @@
                             {
                                 @if (turn.Reply.LocalStatus is { } status) { <p class="ask-source">@status</p> }
                                 @if (turn.Reply.Note != null) { <p>@turn.Reply.Note</p> }
+                                @if (turn.Reply.Questions is { Length: > 0 } questions)
+                                {
+                                    var available = state.History.Where(t => questions.Contains(t.Id)).ToArray();
+                                    @if (available.Length > 0)
+                                    {
+                                        <ol class="ask-recap">
+                                            @foreach (var earlier in available)
+                                            {
+                                                <li @key="earlier.Id">
+                                                    <button type="button" class="ask-jump" id="ask-from-@(turn.Id)-@(earlier.Id)"
+                                                            aria-controls="ask-turn-@(earlier.Id)">@earlier.Question</button>
+                                                </li>
+                                            }
+                                        </ol>
+                                    }
+                                    @if (available.Length < questions.Length)
+                                    {
+                                        <p class="ask-source">Older answers have left the 12-exchange history.</p>
+                                    }
+                                }
                                 @if (turn.Reply.Topic is { } topic)
                                 {
                                     <h3>@topic.Title</h3>
@@ -113,6 +133,10 @@
                                     }
                                 }
                             }
+                            @if (turn.Reply.Questions == null)
+                            {
+                                <button type="button" class="ask-return" hidden>Back to recap</button>
+                            }
                         </div>
                     }
                     @if (!state.Thinking && state.History.LastOrDefault()?.Reply is { } last)
@@ -138,7 +162,7 @@
                         <button type="button" @onclick="RemoveSelection" aria-label="Remove selection" title="Remove selection">×</button>
                     </div>
                 }
-                else if (HelpContext.Topic(Help.Page) is { } here && state.History.Length > 0 && state.History[^1].Reply.Topic?.Id != here.Id)
+                else if (HelpContext.Topic(Help.Page) is { } here && state.History.Length > 0 && state.History[^1].Reply != HelpReply.OutsideGuide && state.History[^1].Reply.Questions == null && state.History[^1].Reply.Topic?.Id != here.Id)
                 {
                     <button type="button" class="ask-here" @onclick="() => Choose(here)">On this page · @here.Title</button>
                 }
@@ -148,7 +172,7 @@
                            @bind="draft" @bind:event="oninput" @bind:after="SaveDraft" />
                     <button class="primary" disabled="@state.Thinking" type="submit" aria-label="Send question"><Icon Name="arrow-right" /></button>
                 </form>
-                <p>Offline · Session only · Keep secrets out of chat.</p>
+                <p>Offline · Last 12 exchanges · Cleared at sign-out. Keep secrets out of chat.</p>
                 <LocalAssistant User="user!" />
             </div>
         </aside>

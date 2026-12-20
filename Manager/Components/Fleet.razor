@@ -106,7 +106,7 @@
                                 else { @node.Name }
                                 <small><span data-ask-label="VM ID" data-ask-value="display">@node.Id</span> <CopyValue Value="@(node.Id!)" Label="@($"VM ID for {node.Name}")" /></small>
                             </td>
-                            <td data-ask-label="Cluster" data-ask-topic="topology" data-label="Cluster"><button type="button" class="text-link" data-ask-value="display" data-ask-label="Cluster" data-ask-help="Opens the deployment details for this cluster." @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button></td>
+                            <td data-ask-group data-ask-label="Cluster" data-ask-topic="" data-ask-help="@job.Plan.LayoutHelp()" data-label="Cluster"><button data-ask-primary type="button" class="text-link" data-ask-value="display" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button></td>
                             <td data-ask-label="Role" data-ask-value="display" data-ask-help="@(node.Control ? "This is a control-plane VM. It runs the Kubernetes control plane and participates in etcd quorum." : "This is a worker VM. It runs scheduled workloads and does not vote in etcd.")" data-label="Role">@(node.Control ? "Control plane" : node.Group ?? "Worker")</td>
                             <td data-ask-label="Network" data-ask-help="@SelectionContext.Network(node.Ip, node.Mac)" data-label="Network">@(node.Ip ?? "—")
                                 @if (node.PreviousIp != null) { <p>Was @node.PreviousIp</p> }
@@ -135,7 +135,7 @@
                         var sample = job.Status == "Complete" ? Samples.GetValueOrDefault(job.Id) : null;
                         var expected = job.Nodes.Count(n => !n.Removed);
                         <tr @key="job.Id" data-ask-context="@SelectionContext.For(job.Plan)">
-                            <td data-ask-label="Cluster" data-ask-topic="topology" data-label="Cluster"><button type="button" class="text-link" data-ask-value="display" data-ask-label="Cluster" data-ask-help="Opens the deployment details for this cluster." @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button>
+                            <td data-ask-group data-ask-label="Cluster" data-ask-topic="" data-ask-help="@job.Plan.LayoutHelp()" data-label="Cluster"><button data-ask-primary type="button" class="text-link" data-ask-value="display" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button>
                             <small>@job.Plan.LayoutSummary()</small>
                             @if (job.Plan.Profile != null) { <small>Environment · @job.Plan.Profile</small> }
                             @if (job.Plan.Labels != null) { <small>@job.Plan.Labels</small> }</td>

@@ -24,12 +24,14 @@
             {
                 <div class="token-guide">
                     <p id="token-help">Run the command for your installation on the manager host, then paste the result below.</p>
-                    <CommandBlock Label="Docker Compose" Hint="From the folder with compose.yaml" Command="docker compose exec -T manager cat /state/data/setup-token" />
-                    <CommandBlock Label="Native Linux or macOS" Command="@NativeCommand" />
+                    <CommandBlock Label="Docker Compose" Hint="Run from the Compose project that started the manager." Command="docker compose exec -T manager cat /state/data/setup-token" />
                     <details>
-                        <summary>Docker without Compose</summary>
-                        <CommandBlock Label="Docker" Hint="Replace CONTAINER with the container name or ID." Command="docker exec CONTAINER cat /state/data/setup-token" />
+                        <summary>Docker or “service is not running”</summary>
+                        <p>A deployment tool may use a different Compose project. Find the running manager by its image, then use its container ID. Keep the token private.</p>
+                        <CommandBlock Label="Find the manager container" Command="@ListContainers" />
+                        <CommandBlock Label="Read the setup token" Hint="Replace CONTAINER with the matching ID or name." Command="docker exec CONTAINER cat /state/data/setup-token" />
                     </details>
+                    <CommandBlock Label="Native Linux or macOS" Command="@NativeCommand" />
                 </div>
                 <div>
                     <label for="token">Setup token</label>
@@ -75,6 +77,7 @@
     [SupplyParameterFromQuery(Name = "ref")] public string? Reference { get; set; }
     [SupplyParameterFromQuery(Name = "changed")] public bool Changed { get; set; }
     private bool setup;
+    private const string ListContainers = "docker ps --format \"{{.ID}}  {{.Names}}  {{.Image}}\"";
     private static string NativeCommand => Environment.GetEnvironmentVariable("TALOS_MANAGER_HOME") is null
         ? "cat ~/.local/share/talos-manager/setup-token"
         : "cat \"${TALOS_MANAGER_HOME:?}/setup-token\"";

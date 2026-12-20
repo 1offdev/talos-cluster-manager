@@ -2,6 +2,18 @@
 
 Open a completed deployment and select **Health**. Select a machine there or from **Machines** to inspect its placement, operating system, current service states and performance. In **Machines**, selecting a machine name opens its diagnostics in place of the inventory. **Back to machines** restores your filters and returns focus to the row when it still exists. Monitoring is read-only. Dashboard access requires permission to monitor a completed cluster. Reading logs requires separate permission. No monitoring agent, Metrics Server or additional workload installation is required.
 
+## Combined nodes and imports
+
+**Compact** is TCM’s name for three control planes that also accept application workloads, with no separate worker VMs. Talos still configures each as a control plane. Kubernetes has no standard combined role.
+
+**Recovery → Verify and import** recovers VM roles for monitoring and downloads. A fresh import shows **3 control planes · 0 workers**. Restore the manager database with its protection keys to retain the recorded plan.
+
+**Health → Control-plane scheduling** counts uncordoned control planes without a `NoSchedule` or `NoExecute` taint. Unknown means the sample is stale or incomplete. Taints and cordons can change after creation. Pods can tolerate specific taints, and readiness, resource requests and placement rules still matter. To check directly with the cluster’s kubeconfig, run in Bash.
+
+```bash
+kubectl get nodes -l node-role.kubernetes.io/control-plane -o custom-columns='NAME:.metadata.name,CORDONED:.spec.unschedulable,TAINTS:.spec.taints'
+```
+
 ## Reading the dashboard
 
 | Panel | What it checks | What to check when unavailable |

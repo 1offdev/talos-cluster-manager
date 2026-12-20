@@ -25,6 +25,8 @@ docker compose exec -T manager cat /state/data/setup-token
 
 If you downloaded the files manually, run the last two commands in their directory. Open **[http://localhost:5080](http://localhost:5080)** and use the one-time token to create your administrator. Enter vCenter credentials in the app.
 
+**Compose says the service is not running?** If the setup page opens, [read the token directly from the running container](OPERATIONS.md#find-the-setup-token-in-docker).
+
 **HTTPS reverse proxy** · For Traefik, Nginx or Nginx Proxy Manager, follow the [proxy guide](REVERSE-PROXY.md). A containerized proxy also needs [compose.proxy.yaml](https://raw.githubusercontent.com/1offdev/talos-cluster-manager/main/compose.proxy.yaml).
 
 **Existing installation** · Keep your edited `.env` when upgrading. See [backups, updates and source builds](OPERATIONS.md) before switching from a native installation. Compose starts with independent state.

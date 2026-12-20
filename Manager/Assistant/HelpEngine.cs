@@ -3,7 +3,11 @@ using System.Text.RegularExpressions;
 namespace Manager;
 
 internal record HelpTopic(string Id, string Title, string Answer, string Source, string Keywords, string[] Examples);
-internal record HelpReply(HelpTopic? Topic, HelpTopic[] Related, string? Note = null, string[]? Highlights = null, string? LocalStatus = null, bool Uncertain = false);
+internal record HelpReply(HelpTopic? Topic, HelpTopic[] Related, string? Note = null, string[]? Highlights = null, string? LocalStatus = null, bool Uncertain = false, long[]? Questions = null)
+{
+    internal static readonly HelpReply OutsideGuide = new(null, [],
+        "I couldn’t connect that to the TCM guide. I can explain a setting, walk you through a cluster task or help troubleshoot an integration. If this is about TCM, name the feature or use Explain item.");
+}
 
 // Immutable after training. Only the reviewed examples train the intent classifier.
 internal sealed class HelpEngine
@@ -11,6 +15,13 @@ internal sealed class HelpEngine
     private readonly HelpTopic[] topics;
     private readonly Dictionary<string, double[]> weights = [];
     private readonly Dictionary<string, double>[] index;
+    private readonly HashSet<string>[] subjects;
+    private readonly HashSet<string> subjectVocabulary;
+    private static readonly HashSet<string> ProductTerms = [
+        "vcenter", "vmware", "vsphere", "talos", "talosctl", "kubernetes", "kubectl", "govc", "etcd", "drs",
+        "kubeconfig", "talosconfig", "vip", "dhcp", "gitops", "sso", "passkey", "cordon", "taint", "worker",
+        "autoscaling", "ovf", "ova", "litestream", "s3", "helm", "cilium", "flannel", "flux", "argo"
+    ];
     private readonly Dictionary<string, double> rarity;
     private readonly ILookup<int, string> vocabulary;
     private static readonly HashSet<string> Stop = new(("a an the how do i my is are on at what where which when why " +
@@ -27,6 +38,7 @@ internal sealed class HelpEngine
             if (word.Length is < 2 or > 32 || Stop.Contains(word)) continue;
             yield return word switch
             {
+                "greyed" or "grayed" => "disabled",
                 "k8s" or "kube" => "kubernetes",
                 "vips" => "vip",
                 "vm" or "vms" => "vm",
@@ -81,6 +93,9 @@ internal sealed class HelpEngine
     internal HelpEngine(HelpTopic[] topics)
     {
         this.topics = topics;
+        // Answer prose and navigation paths help rank matches, but cannot establish a subject.
+        subjects = topics.Select(t => Words(t.Title + " " + t.Keywords).ToHashSet()).ToArray();
+        subjectVocabulary = subjects.SelectMany(words => words).ToHashSet();
         index = topics.Select(t =>
         {
             var counts = new Dictionary<string, double>();
@@ -154,8 +169,8 @@ internal sealed class HelpEngine
         if (query.Length > 320) return new(null, [], "Keep your question under 320 characters.");
         var words = Words(query).Take(32).Select(Correct).ToArray();
         var keys = Features(words).Where(rarity.ContainsKey).ToArray();
-        if (keys.All(key => key is "who" or "goes" or "hey" or "hello" or "hi" or "howdy"))
-            return new(null, [], "What part of TCM would you like help with?", Uncertain: true);
+        var terms = words.Distinct().ToArray();
+        if (keys.Length == 0) return HelpReply.OutsideGuide;
         var scores = new double[topics.Length];
         foreach (var key in keys)
         {
@@ -176,17 +191,32 @@ internal sealed class HelpEngine
         }
 
         var context = Regex.IsMatch(query, @"\b(it|that|those|them|also|instead|again)\b", RegexOptions.IgnoreCase);
+        // A lone shared word in a longer request is weak evidence, even when rare.
+        // Count distinct terms per candidate, not matching pairs across the whole index.
+        var known = terms.Count(subjectVocabulary.Contains);
+        bool Relevant(int i)
+        {
+            var matches = terms.Count(term => index[i].GetValueOrDefault(term) >= 1);
+            if (matches == 0) return false;
+            if (matches == 1)
+                return terms.Length == 1 || terms.Any(term => subjects[i].Contains(term) &&
+                    term is not ("create" or "write" or "show" or "start" or "new" or "add" or "change" or "number" or "run") &&
+                    (ProductTerms.Contains(term) || known * 2 > terms.Length || terms.Length == 2));
+            return matches * 3 > terms.Length || terms.Any(subjects[i].Contains);
+        }
         var ranked = Enumerable.Range(0, topics.Length).Where(i => scores[i] > .5)
             .OrderByDescending(i => scores[i] + (topics[i].Id == page ? .7 : 0) +
                 (context && topics[i].Id == previous ? 1.1 : 0)).ToArray();
-        var best = ranked.FirstOrDefault(-1);
-        if (best < 0 || scores[best] < 1.45 || keys.Length < words.Distinct().Count() * .25)
-            return new(null, ranked.Take(3).Select(i => topics[i]).ToArray(),
+        var supported = ranked.Where(Relevant).ToArray();
+        if (supported.Length == 0) return HelpReply.OutsideGuide;
+        var best = supported[0];
+        if (scores[best] < 1.45)
+            return new(null, supported.Take(3).Select(i => topics[i]).ToArray(),
                 "I couldn’t match that confidently. Try a feature name or a shorter question.", Uncertain: true);
-        if (ranked.Length > 1 && scores[ranked[1]] >= scores[best] * .90 && topics[best].Id != page &&
+        if (supported.Length > 1 && scores[supported[1]] >= scores[best] * .90 && topics[best].Id != page &&
             !topics[best].Examples.Append(topics[best].Title).Contains(query, StringComparer.OrdinalIgnoreCase))
-            return new(null, ranked.Take(3).Select(i => topics[i]).ToArray(), "Which of these did you mean?", Uncertain: true);
-        return new(topics[best], ranked.Skip(1).Where(i => scores[i] > scores[best] * .32)
+            return new(null, supported.Take(3).Select(i => topics[i]).ToArray(), "Which of these did you mean?", Uncertain: true);
+        return new(topics[best], ranked.Where(i => i != best && scores[i] > scores[best] * .32)
             .Take(2).Select(i => topics[i]).ToArray());
     }
 }

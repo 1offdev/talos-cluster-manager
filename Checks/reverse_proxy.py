@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -20,12 +21,17 @@ host = "manager.example.org:5443"
 origin = "https://" + host
 
 
-def backend(peer, authority, scheme, path="/login"):
-    conn = http.client.HTTPConnection("127.0.0.1", 5098, timeout=3, source_address=(peer, 0))
+def backend(peer, authority, scheme, path="/login", reason=None):
+    conn = http.client.HTTPConnection("::1" if ":" in peer else "127.0.0.1", 5098, timeout=3, source_address=(peer, 0))
     try:
         conn.request("GET", path, headers={"Host": authority, "X-Forwarded-Proto": scheme,
                                           "X-Forwarded-Host": host, "X-Forwarded-For": "127.0.0.1"})
-        return conn.getresponse().status
+        response = conn.getresponse()
+        if reason:
+            assert response.getheader("Cache-Control") == "no-store"
+            message = response.read().decode()
+            assert reason in message and response.getheader("X-Request-ID") in message, message
+        return response.status
     finally:
         conn.close()
 
@@ -50,6 +56,7 @@ def browser_check(root, pin):
             wait.until(lambda b: b.find_element("xpath", f'//button[normalize-space(.)="{text}"]')).click()
         password = secrets.token_hex(20)
         d.get(origin + "/login")
+        assert d.execute_script("return [...document.querySelectorAll('link[rel=stylesheet]')].every(link => link.sheet)")
         element("#token").send_keys((root/"setup-token").read_text().strip())
         element("#password").send_keys(password)
         element("#confirm").send_keys(password)
@@ -101,9 +108,12 @@ with tempfile.TemporaryDirectory() as folder:
     (work/"nginx.conf").write_text("daemon off; pid nginx.pid; events {} http { client_body_temp_path body; "
         "proxy_temp_path proxy; fastcgi_temp_path fast; uwsgi_temp_path uwsgi; scgi_temp_path scgi; " + config + "}")
     env = dict(os.environ, TALOS_MANAGER_PUBLIC_ORIGIN=origin, TALOS_MANAGER_TRUSTED_PROXIES="127.0.0.1")
-    server = subprocess.Popen(["dotnet", "run", "--no-build", "-c", "Release", "--project", "Checks",
-                               "--", "--browser", "--oidc"], cwd=repo, env=env, stdout=subprocess.PIPE, text=True)
-    try:
+    def launch():
+        flags = ["--dual-stack"] if socket.has_ipv6 and Path("/proc/net/if_inet6").exists() else []
+        return subprocess.Popen(["dotnet", "run", "--no-build", "-c", "Release", "--project", "Checks",
+                                 "--", "--browser", "--oidc", *flags], cwd=repo, env=env, stdout=subprocess.PIPE, text=True)
+
+    def ready(server):
         root = Path(server.stdout.readline().strip())
         assert root.name.startswith("manager-check-")
         for attempt in range(100):
@@ -113,9 +123,28 @@ with tempfile.TemporaryDirectory() as folder:
             except ConnectionRefusedError:
                 time.sleep(.1)
         assert server.poll() is None and (root/"setup-token").is_file()
-        assert backend("127.0.0.2", host, "https") == 400
-        assert backend("127.0.0.1", "other.example.org", "https") == 400
-        assert backend("127.0.0.1", host, "http") == 400
+        return root
+
+    if socket.has_ipv6 and Path("/proc/net/if_inet6").exists():
+        server = launch()
+        try:
+            ready(server)
+            assert backend("127.0.0.1", host, "https") == 200
+            assert backend("::1", host, "https", reason="Untrusted IPv6") == 400
+        finally:
+            server.terminate()
+            server.wait(timeout=20)
+        env["TALOS_MANAGER_TRUSTED_PROXIES"] = "127.0.0.1,::1"
+
+    server = launch()
+    try:
+        root = ready(server)
+        if "::1" in env["TALOS_MANAGER_TRUSTED_PROXIES"]:
+            assert backend("::1", host, "https") == 200
+            print("PASS IPv6 rejected with IPv4-only trust and accepted with both proxy addresses")
+        assert backend("127.0.0.2", host, "https", reason="Untrusted IPv4") == 400
+        assert backend("127.0.0.1", "other.example.org", "https", reason="Host or port") == 400
+        assert backend("127.0.0.1", host, "http", reason="X-Forwarded-Proto") == 400
         print("PASS health probe and rejection of untrusted proxy, wrong host and plain HTTP")
         if traefik:
             dynamic = (repo/"examples/traefik.yml").read_text().replace("talos-manager:5080", "127.0.0.1:5098")

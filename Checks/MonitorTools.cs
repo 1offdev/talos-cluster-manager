@@ -34,8 +34,12 @@ sealed class MonitorTools : ITools, IDashboardStream
         if (tool == "kubectl" && args is ["get", .., "--request-timeout=6s", "-o", "json"] &&
             args[1].EndsWith("/machine-test-bootstrap") && File.ReadAllText(Path.Combine(cwd!, "kubeconfig")) == "test")
             return Task.FromResult(new Result(1, "", "synthetic-private-value"));
+        if (tool == "kubectl" && args is [.., "get", "--raw=/apis/apps/v1/daemonsets?limit=500"
+            or "--raw=/apis/policy/v1/poddisruptionbudgets?limit=500" or "--raw=/api/v1/persistentvolumeclaims?limit=500"
+            or "--raw=/apis/networking.k8s.io/v1/networkpolicies?limit=500"])
+            return Task.FromResult(new Result(0, """{"metadata":{},"items":[]}""", ""));
         if (tool != "kubectl" || args[^2] != "get" || !args.Contains("--server") ||
-            args[^1] is not ("--raw=/readyz" or "--raw=/api/v1/nodes" or "--raw=/apis/metrics.k8s.io/v1beta1/nodes") ||
+            args[^1] is not ("--raw=/readyz" or "--raw=/api/v1/nodes?limit=250" or "--raw=/api/v1/nodes?limit=26" or "--raw=/api/v1/nodes" or "--raw=/apis/metrics.k8s.io/v1beta1/nodes") ||
             File.ReadAllText(Path.Combine(cwd!, "kubeconfig")) != "sensitive-value")
             throw new Exception("Unexpected probe");
         Requests++;
@@ -48,9 +52,11 @@ sealed class MonitorTools : ITools, IDashboardStream
             }), ""));
         var output = JsonSerializer.Serialize(new
         {
+            metadata = new { },
             items = Enumerable.Range(1, 5).Select(i => new
             {
                 metadata = new { name = "node" + i, labels = i <= 3 ? new Dictionary<string, string> { ["node-role.kubernetes.io/control-plane"] = "" } : new() },
+                spec = new { unschedulable = i == 3 },
                 status = new
                 {
                     addresses = new[] { new { type = "InternalIP", address = $"192.0.2.{i}" } },

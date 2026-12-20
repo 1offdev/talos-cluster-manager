@@ -48,6 +48,9 @@ static class TopologyChecks
         var single = new Plan("demo", "192.0.2.99", new(), ControlCount: 1, WorkerCount: 0, ScheduleControls: true);
         var compact = single with { ControlCount = 3 };
         var grouped = compact with { Groups = [group], ScheduleControls = false, WorkerCount = 1 };
+        if (!compact.LayoutHelp().StartsWith("Compact · 3 combined nodes") || !compact.LayoutHelp().Contains("no separate worker VMs") ||
+            !(compact with { Imported = true }).LayoutHelp().StartsWith("3 control planes · 0 workers. Import identifies VM roles."))
+            throw new Exception("Cluster help confused observed roles with recorded scheduling intent.");
         if (single.LayoutSummary() != "Sandbox · 1 combined node" || compact.LayoutSummary() != "Compact · 3 combined nodes" ||
             (single with { WorkerCount = 1, ScheduleControls = false }).LayoutSummary() != "Development · 1 control plane · 1 worker" ||
             (single with { Imported = true }).LayoutSummary() != "1 control plane · 0 workers" ||

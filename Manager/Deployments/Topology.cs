@@ -25,6 +25,18 @@ internal static class Topology
         return $"{layout} · {counts}";
     }
 
+    internal static string LayoutHelp(this Plan plan)
+    {
+        var purpose = plan.Imported
+            ? "Import identifies VM roles. The original scheduling choice is unknown."
+            : !plan.ScheduleControls
+                ? "The plan reserves control planes for cluster services. Application pods normally run on workers."
+                : plan.TotalWorkers == 0
+                    ? "Each combined node runs control-plane services and can also host application pods. There are no separate worker VMs."
+                    : "Application pods can share control planes with cluster services as well as run on workers.";
+        return $"{plan.LayoutSummary()}. {purpose} Check Cluster health for current scheduling restrictions.";
+    }
+
     public static Dictionary<string, string> Pairs(string? input, bool taints = false)
     {
         var values = new Dictionary<string, string>();

@@ -61,6 +61,21 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         assert emulate('light') == emulate('dark')
         driver.set_window_size(390,844)
         snapshot('mobile')
+        if '--setup-guide' in sys.argv:
+            driver.execute_cdp_cmd('Browser.grantPermissions', {'origin': base, 'permissions': ['clipboardReadWrite', 'clipboardSanitizedWrite']})
+            summary = driver.find_element('css selector','.token-guide summary')
+            summary.send_keys(Keys.ENTER)
+            blocks = driver.find_elements('css selector','.token-guide details .command-block')
+            assert len(blocks) == 2
+            for block, expected in zip(blocks, ['docker ps --format "{{.ID}}  {{.Names}}  {{.Image}}"', 'docker exec CONTAINER cat /state/data/setup-token']):
+                block.find_element('tag name','button').click()
+                WebDriverWait(driver,5).until(lambda d: 'copied' in block.text)
+                assert driver.execute_async_script('let done=arguments[0];navigator.clipboard.readText().then(done)') == expected
+            for width in (390,1360):
+                driver.set_window_size(width,940)
+                driver.execute_script("arguments[0].scrollIntoView({block:'start',behavior:'instant'})", summary)
+                snapshot('setup-guide-'+str(width))
+            summary.click()
         driver.set_window_size(1360,940)
         for token in ['invalid',(root/'setup-token').read_text().strip()]:
             field('token').send_keys(token)
@@ -69,6 +84,47 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
             click('Create administrator')
             if token=='invalid': wait('Setup failed')
         wait('Connect to vCenter')
+        def check_recall(mode):
+            for question in ('Do you know Python code?', 'I mean how to print number 1 to 10 to the console using Python.'):
+                field('ask-input').send_keys(question, Keys.ENTER)
+                wait(question)
+                turn = driver.find_elements('css selector','.ask-turn')[-1]
+                assert 'couldn’t connect that to the TCM guide' in turn.text and 'Granite' not in turn.text
+                assert not driver.find_elements('css selector','.ask-feed .ask-choices,.ask-here')
+            field('ask-input').send_keys('What questions have I asked so far?', Keys.ENTER)
+            wait('From the recent history')
+            items = [item.text for item in driver.find_elements('css selector','.ask-recap li')]
+            assert items[-2] == 'Do you know Python code?' and items[-1] == question
+            assert 'what model are you?' in items
+            snapshot('recall-' + mode)
+            turns = driver.find_elements('css selector','.ask-turn')
+            field('ask-input').send_keys('unfinished draft')
+            for width in (1360, 390):
+                driver.set_window_size(width,844)
+                jump = driver.find_element('css selector','.ask-recap .ask-jump')
+                if width == 390:
+                    jump.send_keys(Keys.ENTER)
+                else:
+                    jump.click()
+                target = field(jump.get_attribute('aria-controls'))
+                assert target == turns[0] and driver.switch_to.active_element == target
+                assert driver.execute_script('''
+                    const top = document.querySelector('.ask-feed').getBoundingClientRect().top;
+                    return Math.abs(arguments[0].getBoundingClientRect().top - top) < 20;
+                ''',target)
+                back = target.find_element('css selector','.ask-return')
+                assert back.is_displayed()
+                back.click()
+                assert driver.switch_to.active_element == jump and not back.is_displayed()
+                assert field('ask-input').get_attribute('value') == 'unfinished draft'
+                assert driver.find_elements('css selector','.ask-turn') == turns
+            driver.set_window_size(1360,940)
+            field('ask-input').send_keys(Keys.CONTROL,'a',Keys.NULL,Keys.BACKSPACE)
+            print('PASS recap navigation and draft preservation',flush=True)
+        if '--setup-guide' in sys.argv:
+            assert not (root/'setup-token').exists()
+            print('PASS direct container setup guide, clipboard and first run')
+            sys.exit(0)
         if '--granite' in sys.argv:
             def control(selector):
                 return WebDriverWait(driver, 10).until(lambda d: d.find_element('css selector', selector))
@@ -84,6 +140,7 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
                 field('ask-input').send_keys(question, Keys.ENTER)
                 wait(answer)
             assert not driver.find_elements('css selector', '.ask-turn h3')
+            check_recall('granite')
             for question in ['How do I add more workers?', 'Can my Gateway share the Kubernetes VIP?', 'Why is DRS unavailable?', 'What happens if I cordon a node?']:
                 field('ask-input').send_keys(question, Keys.ENTER)
                 wait(question)
@@ -180,9 +237,22 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
             wait('This is Talos Cluster Manager')
             ask('what model are you?')
             wait('Granite is off')
+            check_recall('guide')
             ask('how do I create my first cluster?')
             wait('Open vCenter settings first')
             assert len(driver.find_elements('css selector', '.ask-turn h3')) == 1
+            ask('what model are you?')
+            WebDriverWait(driver,5).until(lambda d: len(d.find_elements('css selector','.ask-turn')) == 9)
+            ask('show my questions')
+            WebDriverWait(driver,5).until(lambda d: len(d.find_elements('css selector','.ask-recap')) == 2)
+            repeated = [b for b in driver.find_elements('css selector','.ask-recap')[-1].find_elements('tag name','button')
+                        if b.text == 'what model are you?']
+            assert len(repeated) == 2 and len({b.get_attribute('aria-controls') for b in repeated}) == 2
+            for phrase in ('hi there', 'hello there', 'thanks'):
+                ask(phrase)
+                WebDriverWait(driver,5).until(lambda d: phrase in d.find_elements('css selector','.ask-question')[-1].text)
+            wait('Older answers have left')
+            assert all(driver.find_elements('id',b.get_attribute('aria-controls')) for b in driver.find_elements('css selector','.ask-jump'))
             click('Clear chat')
             click('Topics')
             wait('Browse the TCM guide')
@@ -570,11 +640,32 @@ with webdriver.Chrome(options=options,service=Service('/usr/bin/chromedriver')) 
         assert len(driver.find_elements('css selector', '.readiness')) == 1
         snapshot('success')
         if '--network-picker' in sys.argv:
-            click('Machines')
-            wait('02:00:00:00:00:02')
             driver.set_window_size(1800,1020)
+            click('Check migration risks')
+            wait('Review network agents')
             driver.find_element('css selector','.ask-toggle').click()
             wait('What would you like to do?')
+            block = driver.find_element('css selector','[data-ask-label="Review network agents"]')
+            for selector in ('strong','code','button'):
+                pick(block.find_element('css selector',selector))
+                expected = 'Copy transfers' if selector == 'button' else 'Lists DaemonSets across all namespaces'
+                WebDriverWait(driver,5).until(lambda d: expected in d.find_elements('css selector','.ask-turn')[-1].text)
+            assert not block.find_element('css selector','[role=status]').text
+            snapshot('picker-command')
+            click('Health')
+            wait('2 of 3 uncordoned without hard taints')
+            snapshot('picker-scheduling')
+            click('Clusters')
+            wait('Standard · 3 control planes')
+            cluster = WebDriverWait(driver,5).until(lambda d: d.find_element('css selector','td[data-label="Cluster"]'))
+            for selector in ('small','button'):
+                pick(cluster.find_element('css selector',selector))
+                WebDriverWait(driver,5).until(lambda d: 'Standard · 3 control planes' in d.find_elements('css selector','.ask-turn')[-1].text)
+                answer = driver.find_elements('css selector','.ask-turn')[-1].text
+                assert 'Open New cluster' not in answer and cluster.find_element('css selector','button').text in answer
+            snapshot('picker-layout')
+            click('Machines')
+            wait('02:00:00:00:00:02')
             cells = driver.find_elements('css selector','td[data-label="Network"]')
             pick(cells[1].find_element('css selector', 'small'), False)
             field('ask-input').send_keys('what is my mac and ip here?', Keys.ENTER)

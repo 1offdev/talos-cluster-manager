@@ -31,6 +31,10 @@
                 <dd data-ask-value="display" data-ask-label="Pods ready" data-ask-topic="field:Pods ready">@(sample.Pods == null ? "—" : $"{sample.Pods.Count(p => p.Ready)} / {sample.Pods.Length}")</dd>
             </dl>
         </div>
+        <p data-ask-group data-ask-value="display" data-ask-label="Control-plane scheduling" data-ask-topic=""
+           data-ask-help="Counts control planes where Kubernetes has no cordon or NoSchedule or NoExecute taint blocking ordinary pods. Readiness, capacity and pod placement rules still apply. These settings can change after creation. Unknown means the sample is incomplete or stale.">
+            <strong>Control-plane scheduling</strong> · @sample.ControlScheduling(controls)
+        </p>
         @if (sample.Etcd == null)
         {
             <p class="warning">etcd status unknown. Check control-plane addresses, TCP 50000 and Talos client access.</p>

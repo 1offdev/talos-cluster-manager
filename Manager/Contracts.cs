@@ -71,5 +71,6 @@ public interface ITalos
     Task WaitForApi(string dir, string ip, CancellationToken ct);
     Task<bool> Bootstrapped(string dir, string ip, CancellationToken ct);
     Task Bootstrap(string dir, string ip, CancellationToken ct);
+    Task<string> DiscoverVip(string dir, Plan plan, string[] addresses, CancellationToken ct);
     Task Ready(string dir, Plan plan, Node[] nodes, CancellationToken ct);
 }

@@ -4,7 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace Manager;
 
-public record DiscoveredCluster(string Key, Plan Plan, Node[] Nodes, string? Warning = null);
+public record DiscoveredCluster(string Key, Plan Plan, Node[] Nodes, string? Warning = null,
+    int? OriginalCount = null, string? FolderPath = null, string[]? ControlAddresses = null);
 
 public interface INodeInventory
 {
@@ -21,7 +22,7 @@ public sealed partial class Vmware : INodeInventory
         "config.template", "runtime.powerState", "runtime.connectionState", "guest.ipAddress", "guest.net"
     ];
 
-    private static Node Observe(ManagedObject vm, Node expected, Placement placement, string vip)
+    private static Node Observe(ManagedObject vm, Node expected, Placement placement, string vip, List<string>? candidates = null)
     {
         if (expected.Id != vm.Id || expected.Name != vm.Text("name") || vm.Text("config.annotation") != Marker(expected) ||
             vm.Text("config.template") != "False" || vm.Text("runtime.connectionState") != "connected" ||
@@ -50,6 +51,8 @@ public sealed partial class Vmware : INodeInventory
         var addresses = ips.Where(ip => ip != vip && IPAddress.TryParse(ip, out var parsed) && parsed.ToString() == ip &&
             parsed.GetAddressBytes() is [> 0 and < 224 and not 127, _, _, _] && !ip.StartsWith("169.254.")).Distinct().ToArray();
         var ip = vm.Text("runtime.powerState") == "poweredOn" && addresses.Length == 1 ? addresses[0] : null;
+        if (expected.Control && vm.Text("runtime.powerState") == "poweredOn" && addresses.Length == 2)
+            candidates?.AddRange(addresses.OfType<string>());
         return expected with { Ip = ip, Mac = mac, DiskIdentity = disk };
     }
 
@@ -82,11 +85,26 @@ public sealed partial class Vmware : INodeInventory
         var inventory = await Discover(c, selected, ct);
         if (!inventory.Folders.Any(f => f.Id == selected.Folder)) throw Stale();
 
-        // Bound the search to the selected folder and its direct child VM folders.
+        // Follow managed object references, never path prefixes. The selected folder
+        // may be above several environments, each containing its own cluster folders.
+        var all = await vc.List("f", dc, "name", "parent", "childEntity");
+        var root = all.SingleOrDefault(f => f.Id == selected.Folder) ?? throw Stale();
+        var children = all.ToLookup(f => f.Ref("parent"));
+        var folders = new Dictionary<string, ManagedObject>();
+        var paths = new Dictionary<string, string> { [root.Id] = inventory.Folders.Single(f => f.Id == root.Id).Name };
+        var pending = new Queue<ManagedObject>();
+        pending.Enqueue(root);
+        while (pending.TryDequeue(out var parent))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!folders.TryAdd(parent.Id, parent)) throw Stale();
+            foreach (var child in children[parent.Id])
+            {
+                paths[child.Id] = paths[parent.Id] + "/" + child.Text("name");
+                pending.Enqueue(child);
+            }
+        }
         // Avoid a govc container view on an empty folder, which waits for changes.
-        var folders = (await vc.List("f", dc, "name", "parent", "childEntity"))
-            .Where(f => f.Id == selected.Folder || f.Ref("parent") == selected.Folder)
-            .ToDictionary(f => f.Id);
         var visible = folders.Values.SelectMany(f => f.Refs("childEntity"))
             .Where(id => id.StartsWith("VirtualMachine:")).ToHashSet();
         if (visible.Count == 0) return [];
@@ -109,9 +127,10 @@ public sealed partial class Vmware : INodeInventory
                 .Select(x => new Node(x.Match.Value, x.Match.Groups["role"].Value.StartsWith("cp"), x.Vm.Id, Group: x.Match.Groups["group"].Success ? x.Match.Groups["group"].Value : null)).ToArray();
             try
             {
-                if (nodes.Length > 25 || nodes.Select(n => n.Name).Distinct().Count() != nodes.Length)
+                if (nodes.Length > 25) throw new SafeError("More than 25 machines share this cluster identity. Check for duplicate VMs.");
+                if (nodes.Select(n => n.Name).Distinct().Count() != nodes.Length)
                     throw new SafeError("Duplicate machine names. Verify original VMs in vCenter.");
-                var expected = first.Match.Groups["count"].Success ? int.Parse(first.Match.Groups["count"].Value) : 5;
+                var candidates = new List<string>();
                 var machines = new List<ManagedObject>();
                 var placements = new Dictionary<string, Placement>();
                 for (var i = 0; i < nodes.Length; i++)
@@ -151,21 +170,28 @@ public sealed partial class Vmware : INodeInventory
                         }
                     }
                     await CheckScope(vc, c, actual, plan.Folder?.Id, ct);
-                    nodes[i] = Observe(vm, nodes[i], actual, "");
+                    nodes[i] = Observe(vm, nodes[i], actual, "", candidates);
                     machines.Add(vm);
                 }
-                if (nodes.Length != expected || nodes.Count(n => n.Control) is not (1 or 3) ||
-                    nodes.Any(n => n.Control && n.Group != null) || group.Any(x => x.Match.Groups["count"].Value != first.Match.Groups["count"].Value))
-                    throw new SafeError($"Incomplete group. Expected {expected} nodes with one or three control planes.");
+                // Scaling preserves the initial n<count> prefix. Only the original
+                // standard layout omits it. Worker numbers can have gaps after removal.
+                var marker = first.Match.Groups["count"];
+                var original = marker.Success ? int.Parse(marker.Value) : 5;
+                var controls = group.Where(x => x.Match.Groups["role"].Value.StartsWith("cp"))
+                    .Select(x => x.Match.Groups["role"].Value).Order().ToArray();
+                if (original > 25 || original < controls.Length ||
+                    !(controls.SequenceEqual(["cp1", "cp2", "cp3"]) || marker.Success && controls.SequenceEqual(["cp1"])) ||
+                    nodes.Any(n => n.Control && n.Group != null) || group.Any(x => x.Match.Groups["count"].Value != marker.Value))
+                    throw new SafeError("Incomplete group. Verify the original control planes and matching VM name prefixes. Search a common parent folder.");
                 plan = MeasuredPlan(plan, machines, nodes, placements);
                 if (nodes.Where(n => n.Ip != null).GroupBy(n => n.Ip).Any(g => g.Count() > 1) ||
                     nodes.Select(n => n.Mac).Distinct().Count() != nodes.Length)
                     throw new SafeError("Verify power, DHCP and unique guest IPs and MAC addresses before importing.");
-                result.Add(new(group.Key, plan, nodes));
+                result.Add(new(group.Key, plan, nodes, OriginalCount: original, FolderPath: paths[folder.Id], ControlAddresses: candidates.ToArray()));
             }
             catch (SafeError error)
             {
-                result.Add(new(group.Key, plan, nodes, error.Message));
+                result.Add(new(group.Key, plan, nodes, error.Message, FolderPath: paths[folder.Id]));
             }
         }
         return result.ToArray();

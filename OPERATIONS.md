@@ -46,6 +46,10 @@ docker compose exec -T manager dotnet Manager.dll --check-tools
 
 ### Restart, updates and backups
 
+Under **Administration → Software updates**, enable **Notify administrators about new TCM images** for a daily check of the published quick-install image, including previews. This opt-in setting lives in the manager data directory. The server reads the public sample environment file from `raw.githubusercontent.com` on enablement, startup and daily thereafter. It never uploads your environment file. Source builds have no release tag to compare.
+
+When a newer image is available, follow the header notification to review the release notes and copy the Compose image setting or Kubernetes image reference. Apply it through your deployment system. The separate **Check GitHub releases** action can show a newer release while its image is still building.
+
 See [Litestream setup and server recovery](BACKUPS.md) for streaming to S3, encrypted kit export and bootstrap from an empty host.
 
 ```sh

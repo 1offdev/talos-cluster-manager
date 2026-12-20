@@ -95,6 +95,34 @@ public partial class ConsoleService
             """ + "\n";
     }
 
+    private async Task<DiscoveredCluster> ReviewedCluster(DiscoveredCluster review, CancellationToken ct)
+    {
+        var candidate = (await DiscoverClusters(review.Plan.Placement, ct)).SingleOrDefault(x => x.Key == review.Key);
+        if (candidate == null || candidate.Warning != null || System.Text.Json.JsonSerializer.Serialize(candidate.Plan) != System.Text.Json.JsonSerializer.Serialize(review.Plan) ||
+            !candidate.Nodes.SequenceEqual(review.Nodes) || candidate.Nodes.Length != candidate.Plan.ControlCount + candidate.Plan.TotalWorkers ||
+            candidate.Nodes.Count(n => n.Control) != candidate.Plan.ControlCount)
+            throw new SafeError("Inventory changed or incomplete. Search again and verify all machines.");
+        return candidate;
+    }
+
+    public async Task<string> DiscoverRecoveryVip(DiscoveredCluster review, string backup, CancellationToken token)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromMinutes(3));
+        var ct = limit.Token;
+        var config = Backup(backup, review.Plan.Name);
+        var candidate = await ReviewedCluster(review, ct);
+        var addresses = candidate.Nodes.Where(n => n.Control).Select(n => n.Ip).OfType<string>()
+            .Concat(candidate.ControlAddresses ?? []).ToArray();
+        var dir = Directory.CreateDirectory(Path.Combine(scratch.Root, "talos-job-recover-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(dir.FullName, "talosconfig"), config, ct);
+            return await talos.DiscoverVip(dir.FullName, candidate.Plan, addresses, ct);
+        }
+        finally { dir.Delete(true); }
+    }
+
     public async Task<int> Recover(DiscoveredCluster review, string vip, string backup, bool replace, CancellationToken token)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -105,11 +133,7 @@ public partial class ConsoleService
         var admin = await db.Admins.AsNoTracking().SingleAsync(ct);
         var c = vault.Read(admin, selectedEndpoint);
         if (vm is not INodeInventory source) throw new SafeError("Recovery requires vCenter inventory.");
-        var candidate = (await DiscoverClusters(review.Plan.Placement, ct)).SingleOrDefault(x => x.Key == review.Key);
-        if (candidate == null || candidate.Warning != null || System.Text.Json.JsonSerializer.Serialize(candidate.Plan) != System.Text.Json.JsonSerializer.Serialize(review.Plan) ||
-            !candidate.Nodes.SequenceEqual(review.Nodes) || candidate.Nodes.Length != candidate.Plan.ControlCount + candidate.Plan.TotalWorkers ||
-            candidate.Nodes.Count(n => n.Control) != candidate.Plan.ControlCount)
-            throw new SafeError("Inventory changed or incomplete. Search again and verify all machines.");
+        var candidate = await ReviewedCluster(review, ct);
         var plan = candidate.Plan with { Vip = vip, Imported = true, VCenter = c.Url };
         var nodes = await source.ReadNodes(c, plan, candidate.Nodes, ct);
         if (nodes.Any(n => n.Ip == null || n.Ip == vip || n.Id == null || n.DiskIdentity == null) ||
@@ -138,7 +162,7 @@ public partial class ConsoleService
             if (existing == null)
             {
                 if (replace) throw new SafeError("Original record missing. Refresh and review again.");
-                await VipPool.RequirePlan(current, plan, monitor.Latest());
+                await VipPool.RegisterImport(current, vip, owners, monitor.Latest(), ct);
                 job = new Job
                 {
                     Name = plan.Name,
@@ -165,7 +189,7 @@ public partial class ConsoleService
             job.Kubeconfig = vault.Seal("kubeconfig-" + job.Id, await File.ReadAllTextAsync(Path.Combine(dir, "kubeconfig"), ct));
             job.Record(replace ? "Recovered downloads after verifying cluster membership" : "Imported for monitoring after Talos, etcd and Kubernetes verification");
             await current.SaveChangesAsync(ct);
-            await Audit.Write(current, "admin", "Approval", replace ? "Restore configuration downloads" : $"Import {job.Name} for monitoring", job.Id);
+            await Audit.Write(current, "admin", "Approval", replace ? "Restore configuration downloads" : $"Import {job.Name} for monitoring and register API VIP {vip}", job.Id);
             await tx.CommitAsync(ct);
             return job.Id;
         }

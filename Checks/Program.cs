@@ -17,6 +17,7 @@ try
         if (args.Contains("--accounts") || args.Contains("--access")) await AccountChecks.Seed(root, args.Contains("--terminal"));
         if (args.Contains("--machine")) await MachineChecks.Seed(root, true);
         var fixture = new Fixture { PlacementChoices = args.Contains("--placement"), Failure = args.Contains("--ova") ? "browser-ova" : args.Contains("--import-denial") ? "browser-denial" : "browser", UpgradeDelay = 900 };
+        if (args.Contains("--scaled-recovery")) fixture.ScaledRecovery = fixture.Membership = true;
         if (args.Contains("--ova")) fixture.ImageCache = Path.Combine(root, "images");
         if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture);
         await ManagerHost.Run(["--urls", args.Contains("--access") ? "http://127.0.0.1:5087" : args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--dual-stack") ? "http://localhost:5098" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : args.Contains("--screens") ? "http://127.0.0.1:5086" : "http://127.0.0.1:5099"], services =>
@@ -26,6 +27,8 @@ try
             services.AddSingleton(sp => new ArtifactStore(root, Path.Combine(root, "artifacts"),
                 sp.GetRequiredService<Vault>(), sp.GetRequiredService<OperationLog>()));
             services.AddSingleton(new OvaUpload(Path.Combine(root, "images")));
+            if (args.Contains("--scaled-recovery"))
+                services.AddSingleton(new ManagerUpdates(new ImageNotificationChecks(), root, "0.1.0-preview.9"));
             services.AddSingleton<ITalos>(fixture);
             services.AddSingleton<IVmware>(fixture);
         });
@@ -67,6 +70,7 @@ try
     await ToolChecks.Run();
     TerminalChecks.Run();
     OperationLogChecks.Run(root);
+    await ImageNotificationChecks.Run(root);
     await OperationsChecks.Run(root);
     await BackupChecks.Run(root);
     await TlsChecks.Run();

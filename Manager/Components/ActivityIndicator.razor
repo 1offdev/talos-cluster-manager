@@ -1,8 +1,17 @@
 @inject ConsoleService Service
+@inject ManagerUpdates Updates
 @implements IDisposable
 @inject BackupWorker Backups
 @inject EtcdSnapshots Snapshots
 
+@if (available != null)
+{
+    <AuthorizeView Roles="Administrator">
+        <a class="manager-update" href="/updates" data-enhance-nav="false" title="TCM @available available" aria-label="TCM update available @available">
+            <Icon Name="arrow-up-circle" /><span>Update available</span>
+        </a>
+    </AuthorizeView>
+}
 @if (failed || items.Length > 0)
 {
     <button class="activity-toggle" type="button" popovertarget="active-work"
@@ -35,6 +44,7 @@
     private readonly CancellationTokenSource stop = new();
     private BackgroundActivity[] items = [];
     private bool failed;
+    private string? available;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -44,6 +54,8 @@
         {
             while (!ct.IsCancellationRequested)
             {
+                var previousTag = available;
+                available = Updates.Available;
                 var previous = items;
                 var wasFailed = failed;
                 try
@@ -57,7 +69,7 @@
                     items = [];
                     failed = true;
                 }
-                if (!ct.IsCancellationRequested && (wasFailed != failed || !previous.SequenceEqual(items))) StateHasChanged();
+                if (!ct.IsCancellationRequested && (previousTag != available || wasFailed != failed || !previous.SequenceEqual(items))) StateHasChanged();
                 await Task.Delay(TimeSpan.FromSeconds(failed ? 10 : 3), ct);
             }
         }

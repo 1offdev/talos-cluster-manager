@@ -1,5 +1,6 @@
 @inject ConsoleService Service
 @inject ReleaseCatalog Catalog
+@inject ManagerUpdates Updates
 @implements IAsyncDisposable
 
 <div class="stack releases">
@@ -21,6 +22,22 @@
 
     <section aria-labelledby="manager-version">
         <h2 id="manager-version">Manager</h2>
+        <label><input type="checkbox" checked="@Updates.Enabled" disabled="@busy" @onchange="ToggleUpdates" /> Notify administrators about new TCM images</label>
+        <p>Checks the public quick-install image on GitHub daily, including previews. No automatic installation.</p>
+        @if (Updates.Latest is { } check)
+        {
+            <p role="status">Image check · @check.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC · @(check.Tag ?? "Unavailable. Check access to raw.githubusercontent.com.")</p>
+        }
+        @if (Updates.Available is string tag)
+        {
+            var image = $"{ManagerUpdates.Repository}:{tag}";
+            <div class="well stack">
+                <h3>TCM update available · @tag</h3>
+                <p>Review the <a href="@($"{ReleaseSource.Manager.Page}/tag/{tag}")" target="_blank" rel="noopener noreferrer">release notes</a>, finish running jobs and back up the manager before upgrading.</p>
+                <CommandBlock Label="Compose · replace the image line in .env and redeploy" Command="@($"TALOS_MANAGER_IMAGE={image}")" ValueOnly="true" />
+                <CommandBlock Label="Kubernetes · update the image in your workload or GitOps repository" Command="@image" ValueOnly="true" />
+            </div>
+        }
         <table>
             <thead><tr><th>Application</th><th>Running build</th><th>Latest including previews</th><th>Comparison</th></tr></thead>
             <tbody>
@@ -139,6 +156,16 @@
         }
         catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
         catch (Exception) { installations = null; inventoryError = true; }
+    }
+
+    private async Task ToggleUpdates(ChangeEventArgs args)
+    {
+        if (busy) return;
+        busy = true;
+        error = false;
+        try { await Service.SetManagerChecks(Updates, args.Value is true, closing.Token); }
+        catch (Exception) { error = true; }
+        finally { busy = false; }
     }
 
     private async Task Check()

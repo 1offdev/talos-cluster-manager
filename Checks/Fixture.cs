@@ -3,7 +3,7 @@ using Manager;
 sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection, INodeInventory, IChildPools
 {
     public string Failure = "";
-    public bool PlacementChoices;
+    public bool PlacementChoices, ScaledRecovery;
     public string? ImageCache;
     public readonly Dictionary<string, string> Versions = [];
     public readonly List<string> Upgrades = [];
@@ -68,6 +68,7 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection
                 return n with { Ip = null };
             }
             if (Failure == "guest-new-ip" && n.Name == "node-5") return n with { Ip = "192.0.2.55" };
+            if (ScaledRecovery && i == 0 && plan.Vip == "192.0.2.99") n = n with { Ip = "192.0.2.1" };
             var octet = int.TryParse(n.Id?.Split('-').Last(), out var id) ? id : i;
             return n with { Mac = $"02:00:00:00:00:{octet:x2}" };
         }).ToArray());
@@ -75,6 +76,13 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection
     public Task<DiscoveredCluster[]> DiscoverClusters(Connection c, Placement scope, CancellationToken ct)
     {
         var plan = new Plan(c.Url == "https://second.example.invalid/" ? "second-recovery" : "recovered", "", scope, Folder: new("demo", "demo-id"), Imported: true);
+        if (ScaledRecovery)
+        {
+            var machines = Enumerable.Range(1, 7).Select(i => new Node("recovered-" + i, i <= 3, "existing-" + i,
+                i == 1 ? null : "192.0.2." + i, DiskIdentity: "disk-" + i)).ToArray();
+            return Task.FromResult(new DiscoveredCluster[] { new("recovered-12345678", plan with { WorkerCount = 4 },
+                machines, OriginalCount: 5, FolderPath: "/Example/vm/Managed/Test/demo") });
+        }
         var nodes = Enumerable.Range(1, 5).Select(i => new Node("recovered-" + i, i <= 3, "existing-" + i, "192.0.2." + i, DiskIdentity: "disk-" + i)).ToArray();
         return Task.FromResult(new DiscoveredCluster[] { new("recovered-12345678", plan, nodes) });
     }
@@ -166,5 +174,7 @@ sealed partial class Fixture : ITalosUpgrade, ITalos, IVmware, IImportInspection
         Membership = true;
         return Task.CompletedTask;
     }
+    public Task<string> DiscoverVip(string dir, Plan plan, string[] addresses, CancellationToken ct) =>
+        addresses.Length > 0 ? Task.FromResult("192.0.2.99") : throw new SafeError("No control plane");
     public Task Ready(string dir, Plan plan, Node[] nodes, CancellationToken ct) => File.WriteAllTextAsync(Path.Combine(dir, "kubeconfig"), "sensitive-value", ct);
 }

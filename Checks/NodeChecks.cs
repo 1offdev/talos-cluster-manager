@@ -21,7 +21,9 @@ static class NodeChecks
         try
         {
             Environment.SetEnvironmentVariable("TALOS_MANAGER_VM_ROOT", placement.Folder);
-            data = await vm.ReadNodes(conn, plan, [node], ct);
+            var unknown = await vm.ReadNodes(conn, plan with { Vip = "" }, [node], ct);
+            if (unknown.Single().Ip != null) throw new Exception("Ambiguous guest IP guessed before VIP selection.");
+            data = await vm.ReadNodes(conn, plan, unknown, ct);
             await CheckRestore(conn, plan, node);
             await Reject(() => vm.ReadNodes(conn, plan, [node with { DiskIdentity = "uuid=other" }], ct));
             await Reject(() => vm.ReadNodes(conn, plan, [node with { Name = "renamed" }], ct));

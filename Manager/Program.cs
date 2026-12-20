@@ -126,6 +126,8 @@ public static class ManagerHost
         builder.Services.AddSingleton<Vault>();
         builder.Services.AddSingleton<ITools, Tools>();
         builder.Services.AddSingleton<ReleaseCatalog>();
+        builder.Services.AddSingleton(sp => new ManagerUpdates(sp.GetRequiredService<IHttpClientFactory>(), root, ReleaseSource.Manager.Current));
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<ManagerUpdates>());
         builder.Services.AddHttpClient("ReleaseMetadata", client =>
         {
             client.BaseAddress = new Uri("https://api.github.com/");

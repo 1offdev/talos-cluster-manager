@@ -75,6 +75,8 @@ internal sealed record ReleaseSource(string Id, string Project, string Prefix)
         return int.TryParse(parts[1], out var preview) && preview < int.MaxValue ? (core, preview) : null;
     }
 
+    internal static bool ValidVersion(string version) => Order(version) != null;
+
     internal static string Compare(string? current, string? upstream)
     {
         if (Order(upstream) is not { } target) return "Unavailable";

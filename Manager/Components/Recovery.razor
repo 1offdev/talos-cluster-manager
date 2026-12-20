@@ -8,8 +8,9 @@
 else
 {
     <fieldset class="stack" disabled="@busy">
-        <h2>@candidate.Plan.Name · @candidate.Key</h2>
-        <p>Verify all discovered nodes using the original talosconfig download. Recovery checks etcd and Kubernetes and retrieves a fresh kubeconfig. It cannot restore machine secrets.</p>
+        <h2>@(repairing ? "Repair downloads" : "Import running cluster") · @candidate.Plan.Name</h2>
+        <p>VM group · @candidate.Key</p>
+        <p>Keep the cluster running. TCM uses the original talosconfig to verify the nodes, check etcd and Kubernetes health, and retrieve a fresh kubeconfig.</p>
         @if (repairing)
         {
             <p>Existing deployment · @vip</p>
@@ -17,35 +18,33 @@ else
         }
         else
         {
-            <p>Imports support monitoring and downloads only. Add the original address to the VIP pool first.</p>
-            <label for="recovery-vip">Existing Kubernetes API VIP</label>
-            <div class="select">
-                <select data-ask-value="choice" data-ask-label="Recovery VIP" data-ask-help="Select an approved Kubernetes API address for the recovered cluster." id="recovery-vip" @bind="vip">
-                    <option value="">Select approved VIP</option>
-                    @foreach (var entry in Entries.Where(e => e.Available))
-                    {
-                        <option value="@entry.Address">@entry.Address</option>
-                    }
-                </select><Icon Name="chevron-down" />
-            </div>
+            <p>The cluster will appear in Clusters for monitoring and configuration downloads. Import cannot recover the machine secrets needed for full management.</p>
+            <p>Choose the original talosconfig to detect the existing API VIP. After verification, TCM records it as in use in the VIP pool. The cluster’s network settings stay unchanged.</p>
         }
         <label for="backup">Original talosconfig (64 KiB maximum)</label>
-        <InputFile id="backup" OnChange="e => file = e.File" />
+        <InputFile id="backup" OnChange="ChooseFile" />
+        @if (detecting)
+        {
+            <p role="status">Reading the API VIP from the running cluster…</p>
+        }
+        else if (!repairing && vip != "")
+        {
+            <p role="status">Detected API VIP · <strong>@vip</strong></p>
+        }
         @if (error != null) { <p role="alert" class="error">@error</p> }
         <div class="actions">
             <button type="button" @onclick="() => candidate = null">Back to discovery</button>
-            <button class="primary" type="button" disabled="@(file == null || vip == "" || repairing && !replace)" @onclick="Import">@(busy ? "Verifying cluster…" : !repairing ? "Verify and import" : "Verify and recover downloads")</button>
+            <button class="primary" type="button" disabled="@(file == null || vip == "" || repairing && !replace)" @onclick="Import">@(busy && !detecting ? "Verifying cluster…" : !repairing ? "Verify and import" : "Verify and recover downloads")</button>
         </div>
     </fieldset>
 }
 @code {
-    [Parameter] public VipEntry[] Entries { get; set; } = [];
     [Parameter] public EventCallback<int> Imported { get; set; }
     private readonly CancellationTokenSource stop = new();
     private IBrowserFile? file;
     private DiscoveredCluster? candidate;
     private bool repairing;
-    private bool busy, replace;
+    private bool busy, replace, detecting;
     private string vip = "";
     private string? error;
 
@@ -59,6 +58,27 @@ else
         file = null;
     }
 
+    private async Task<string> ReadBackup(IBrowserFile upload)
+    {
+        if (upload.Size > 65536) throw new SafeError("Select a talosconfig no larger than 64 KiB.");
+        using var reader = new StreamReader(upload.OpenReadStream(65536, stop.Token));
+        return await reader.ReadToEndAsync(stop.Token);
+    }
+
+    private async Task ChooseFile(InputFileChangeEventArgs args)
+    {
+        if (busy || candidate == null) return;
+        file = args.File;
+        error = null;
+        if (repairing) return;
+        vip = "";
+        busy = detecting = true;
+        try { vip = await Service.DiscoverRecoveryVip(candidate, await ReadBackup(file), stop.Token); }
+        catch (OperationCanceledException) { error = "VIP detection stopped or timed out. Check connectivity and select the file again."; }
+        catch (Exception ex) { error = ex is SafeError ? ex.Message : "Cannot detect the API VIP. Check cluster access and select the file again."; }
+        finally { busy = detecting = false; }
+    }
+
     private async Task Import()
     {
         if (busy || candidate == null || file == null) return;
@@ -66,10 +86,7 @@ else
         error = null;
         try
         {
-            if (file.Size > 65536) throw new SafeError("Select a talosconfig no larger than 64 KiB.");
-            var ct = stop.Token;
-            using var reader = new StreamReader(file.OpenReadStream(65536, ct));
-            var id = await Service.Recover(candidate, vip, await reader.ReadToEndAsync(ct), replace, ct);
+            var id = await Service.Recover(candidate, vip, await ReadBackup(file), replace, stop.Token);
             await Imported.InvokeAsync(id);
         }
         catch (OperationCanceledException) { error = "Verification stopped or timed out. Check cluster health and connectivity."; }

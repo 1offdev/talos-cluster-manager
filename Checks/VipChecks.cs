@@ -35,6 +35,19 @@ static class VipChecks
         samples[existing.Id] = new(DateTime.UtcNow, "Ready", new(), 1) { Addresses = ["192.0.2.3"] };
         await Reject(() => VipPool.RequireAvailable(reopened, "192.0.2.3", samples));
         await VipPool.RequireAvailable(reopened, "192.0.2.4", samples);
+        await using (var import = new Store(options))
+        {
+            await using var tx = await import.Database.BeginTransactionAsync();
+            var owners = await VipPool.Owners(import);
+            foreach (var ip in new[] { "192.0.2.1", "192.0.2.2", "192.0.2.3" })
+                await Reject(() => VipPool.RegisterImport(import, ip, owners, samples, default));
+            await VipPool.RegisterImport(import, "192.0.2.4", owners, samples, default);
+            await VipPool.RegisterImport(import, "192.0.2.99", owners, samples, default);
+            await import.SaveChangesAsync();
+            if (await import.Vips.CountAsync() != 5) throw new Exception("Expected only one new reservation");
+            await tx.RollbackAsync();
+        }
+        if (await reopened.Vips.AnyAsync(v => v.Address == "192.0.2.99")) throw new Exception("Failed import left a VIP");
         var extra = new Plan("sample", existing.Vip, new(), GatewayVip: "192.0.2.4", F5Vip: "192.0.2.5");
         await Reject(() => VipPool.RequirePlan(reopened, extra with { Vip = "192.0.2.4" }, samples));
         existing.Plan = extra;

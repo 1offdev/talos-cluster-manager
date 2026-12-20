@@ -123,6 +123,23 @@ public sealed partial class TalosEngine(ITools tools, IHttpClientFactory clients
         Require(dir, ["bootstrap", .. Target(ip)],
             "Bootstrap outcome unknown. Inspect etcd members on the first control plane. Retry only checks existing membership.", ct);
 
+    public async Task<string> DiscoverVip(string dir, Plan plan, string[] addresses, CancellationToken ct)
+    {
+        // The VIP holder can report two addresses. Only try vCenter-observed control-plane NICs.
+        foreach (var address in addresses.Distinct().Take(6))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await Require(dir, ["kubeconfig", "kubeconfig", "--merge=false", "--force", .. Target(address)],
+                    "Cannot read the control-plane kubeconfig.", ct, 15);
+            }
+            catch (SafeError) when (!ct.IsCancellationRequested) { continue; }
+            return await RecoveredConfig.Restrict(tools, dir, plan, ct, discover: true);
+        }
+        throw new SafeError("Cannot read the API VIP from Talos. Check the original talosconfig, guest addresses and TCP 50000 access to the control planes.");
+    }
+
     public async Task Ready(string dir, Plan plan, Node[] nodes, CancellationToken ct)
     {
         var controls = nodes.Where(n => n.Control).Select(n => n.Ip!).ToArray();

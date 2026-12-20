@@ -315,6 +315,33 @@ Console.WriteLine("PASS post-restore inspection and additional worker detection 
 foreach (var machine in recovered.Nodes) await vm.Destroy(connection, custom, machine, ct);
 Console.WriteLine("PASS custom topology discovery and worker sizing.");
 
+// Reproduce a five-node deployment scaled to seven inside an environment folder.
+Environment.SetEnvironmentVariable("TALOS_MANAGER_VM_ROOT", null);
+await vm.CreateFolder(connection, plan.Placement, "Scaled", ct);
+var nested = await vm.Folder(connection, plan.Placement, "Scaled", ct);
+var scaled = (plan with { Folder = nested, WorkerCount = 4 }).Target();
+foreach (var role in new[] { "cp1", "cp2", "cp3", "w1", "w2", "w3", "w4" })
+{
+    var machine = new Node("expanded-12345678-" + role, role.StartsWith("cp"));
+    var imported = machine with { Id = await vm.Import(connection, scaled, machine, ova, ct) };
+    await vm.Configure(connection, scaled, imported, config, ct);
+}
+var top = (await vm.DiscoverClusters(connection, p, ct)).Single();
+if (top.Warning != null || top.OriginalCount != 5 || top.Plan.WorkerCount != 4 || top.Plan.ControlCount != 3 ||
+    top.Plan.Target().Placement != scaled.Placement || top.FolderPath?.EndsWith("/Team A/Scaled") != true)
+    throw new Exception("Nested seven-node discovery failed. " + top.Warning);
+var narrow = (await vm.DiscoverClusters(connection, plan.Placement, ct)).Single();
+if (!top.Nodes.SequenceEqual(narrow.Nodes)) throw new Exception("Different machines under parent and child searches.");
+if ((await vm.DiscoverClusters(connection, profiles[0].Placement, ct)).Length != 0)
+    throw new Exception("Discovery escaped the selected folder.");
+foreach (var machine in top.Nodes.Where(n => !n.Control && !n.Name.EndsWith("-w3")))
+    await vm.Destroy(connection, scaled, machine, ct);
+var reduced = (await vm.DiscoverClusters(connection, p, ct)).Single();
+if (reduced.Warning != null || reduced.Plan.WorkerCount != 1 || reduced.Nodes.Length != 4)
+    throw new Exception("Scale-in with a gap in worker numbers was rejected. " + reduced.Warning);
+foreach (var machine in reduced.Nodes) await vm.Destroy(connection, scaled, machine, ct);
+Console.WriteLine("PASS recursive recovery after scale-out and scale-in, path identity and sibling isolation.");
+
 // vcsim uses a privileged test identity. Narrow the role response for this negative test.
 sealed class WithoutDelete(ITools inner) : ITools
 {

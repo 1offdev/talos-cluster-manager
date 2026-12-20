@@ -4,13 +4,13 @@
 <div class="stack">
     <div>
         <h2>Find existing clusters</h2>
-        <p>Use Recovery when a cluster is missing from the manager or its configuration downloads are unreadable. Search checks the selected VM folder and its direct children without changing vCenter.</p>
+        <p>Import a running TCM cluster for monitoring or repair its configuration downloads. Search checks the selected VM folder and all visible subfolders without changing vCenter. Bring the original talosconfig. TCM detects the existing API VIP automatically.</p>
     </div>
     <fieldset disabled="@busy" class="stack">
         <ResourceField Title="Datacenter" Help="Limit discovery to this datacenter." Options="centers" Value="@dc" ValueChanged="LoadFolders" />
         @if (dc != "")
         {
-            <ResourceField Title="Search folder" Help="Choose the cluster folder or its parent." Options="folders" Value="@folder" ValueChanged="ChooseFolder" />
+            <ResourceField Title="Search folder" Help="Choose a cluster folder or a common parent that includes all worker groups. Select an environment to narrow the search." Options="folders" Value="@folder" ValueChanged="ChooseFolder" />
         }
         <div>
             <button class="primary" type="button" disabled="@(folder == "")" @onclick="Scan">Search vCenter</button>
@@ -41,6 +41,7 @@
                     <button type="button" @onclick="() => Open.InvokeAsync(id)">Open deployment</button>
                 }
             </div>
+            <p>VM folder · @(cluster.FolderPath ?? cluster.Plan.Folder?.Name)</p>
             @if (result.JobId != null)
             {
                 <p>Already in manager · @result.Vip</p>
@@ -56,7 +57,11 @@
             }
             @if (result.JobId == null || result.Repair || cluster.Warning != null)
             {
-                <p>Group @cluster.Key · @cluster.Plan.Folder?.Name</p>
+                <p>Group @cluster.Key</p>
+                @if (cluster.OriginalCount is int original && original != cluster.Nodes.Length)
+                {
+                    <p role="status">Original layout · @original nodes. Found @cluster.Plan.ControlCount control planes and @cluster.Plan.TotalWorkers workers. Scaling can change the count. Import requires an exact match with the current Kubernetes nodes.</p>
+                }
                 <details>
                     <summary>Placement IDs</summary>
                     <dl class="identifier">
@@ -84,6 +89,10 @@
                         </tbody>
                     </table>
                 </div>
+                @if (cluster.Warning == null && cluster.Nodes.Any(n => n.Ip == null))
+                {
+                    <p>Unknown guest IPs are checked again during verification. A control plane may report both its DHCP address and the API VIP. Recovery excludes the VIP and requires one unique IPv4 address per VM.</p>
+                }
                 @if (cluster.Warning != null)
                 {
                     <p class="warning">@cluster.Warning</p>

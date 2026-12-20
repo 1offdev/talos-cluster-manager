@@ -146,7 +146,7 @@ internal static class Knowledge
             ["Can I close the tab during installation?", "Does cancellation delete VMs?", "How do I stop a deployment?", "Will work continue after I sign out?"]),
 
         new("recovery", "How do I rediscover an existing cluster?",
-            "Search the parent VM folder and its direct children for TCM-marked VMs. For an existing record, open the deployment or use Repair downloads when available. To import for monitoring, approve the original API VIP and supply the original single-cluster talosconfig. vCenter credentials alone cannot restore management secrets.",
+            "Search the parent VM folder and all visible subfolders for TCM-marked VMs. For an existing record, open the deployment or use Repair downloads when available. To import for monitoring, supply the original single-cluster talosconfig and review the detected API VIP. Import automatically registers it in the VIP pool. vCenter credentials alone cannot restore management secrets.",
             "Infrastructure → Recovery", "recover rediscover import existing cluster monitoring repair downloads lost discovery reinstall lost rediscovery",
             ["Can I import an existing Talos cluster?", "How do I recover with only vCenter access?", "Why does recovery show my current cluster?", "Can I find clusters after reinstalling TCM?"]),
 
@@ -286,7 +286,7 @@ internal static class Knowledge
             ["What pod network is installed?", "Can I use Cilium?", "How do I enable Hubble?", "Should I change the default CNI?"]),
 
         new("updates", "What does Software updates check?",
-            "Compare the manager and installed tool versions with upstream releases. The integration catalog lists available components and does not establish what runs in a cluster. Check Integrations for actual deployments. A newer upstream release still needs compatibility review before TCM can use it.",
+            "Compare the manager and installed tool versions with upstream releases. Enable daily TCM image notifications for administrators to see the latest quick-install image. Apply updates through your deployment system. The integration catalog lists available components and does not establish what runs in a cluster. Check Integrations for actual deployments. A newer upstream release still needs compatibility review before TCM can use it.",
             "Administration → Software updates", "software updates upstream approved installed versions tools cli catalog installed catalog upstream check tools",
             ["Which tools are installed?", "Why isn't the latest version approved?", "How do I check for software updates?", "Are all catalog entries installed?"]),
 

@@ -76,6 +76,16 @@ internal static class VipPool
     public static async Task<Job[]> Owners(Store db) => await db.Jobs.AsNoTracking().Where(j => j.Status != "Destroyed")
         .Select(j => new Job { Id = j.Id, Vip = j.Vip, Name = j.Name, Intent = j.Intent, Resources = j.Resources, Status = j.Status }).ToArrayAsync();
 
+    // Stage the reservation alongside the job so a failed import cannot leave an unused VIP.
+    internal static async Task RegisterImport(Store db, string vip, Job[] owners, IReadOnlyDictionary<int, Readiness> samples, CancellationToken ct)
+    {
+        Validate(vip);
+        if (!Resolve([vip], owners, samples).Single().Available)
+            throw new SafeError("The detected API VIP is already in use. Review its owner in the VIP pool before importing.");
+        if (!await db.Vips.AnyAsync(v => v.Address == vip, ct))
+            db.Vips.Add(new ReservedVip { Address = vip });
+    }
+
     public static async Task RequirePlan(Store db, Plan plan, IReadOnlyDictionary<int, Readiness> samples)
     {
         var addresses = new[] { plan.Vip, plan.GatewayVip, plan.F5Vip }.OfType<string>().ToArray();

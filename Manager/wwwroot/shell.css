@@ -547,3 +547,8 @@ a.identity:hover { text-decoration: underline; }
     border-top: 1px solid var(--line);
 }
 #panel-script #setup-script { border: none; user-select: text; }
+
+.utilities .manager-update { display: inline-flex; align-items: center; gap: .375rem; white-space: nowrap; }
+@media (max-width: 72rem) {
+    .utilities .manager-update span { display: none; }
+}

@@ -1,5 +1,13 @@
 # Talos Cluster Manager · 20 December 2026
 
+## Preview 23 · Running cluster import and manager notifications
+
+Under **Administration → Software updates**, admins can enable daily checks of the published quick-install image. Newer tags trigger a header link to release notes and copyable Compose and Kubernetes references. The deployment stays under operator control. Tests used isolated release metadata to check opt-in, restart, caching, invalid tags, notification visibility and disabling.
+
+Recovery searches all visible descendants of the selected VM folder and accounts for worker scaling. The original talosconfig lets TCM detect and display the API VIP from the running control plane. Import checks that address again, verifies live Kubernetes membership and registers the VIP in the same transaction as the cluster. No prior pool entry is required. It restores monitoring and downloads only.
+
+Release build and 72 checks passed. The isolated vCenter simulator covered nested folders, sibling isolation and worker additions and removals. Chromium exercised a simulated seven-node import starting with an empty pool and confirmed one VIP in use. Local kubectl and SQLite tests covered endpoint validation, conflicting reservations, duplicate prevention and rollback. Reviewed both themes. No live vCenter or cluster was tested or changed.
+
 ## Preview 22 · First-run token lookup
 
 The setup page and operator guide now cover deployments launched under another Compose project. Operators can copy commands to identify the running container and retrieve the token directly. The manager requires no Docker socket access. Chromium checks exercised clipboard contents, invalid token rejection, successful setup and token removal using an isolated instance. No commands were run against the operator’s deployment.

@@ -29,6 +29,17 @@ internal static class RecoveryChecks
             current-context: demo
             """;
         await File.WriteAllTextAsync(path, config);
+        var empty = plan with { Vip = "" };
+        if (await RecoveredConfig.Restrict(tools, dir, empty, default, discover: true) != plan.Vip)
+            throw new Exception("Did not discover API VIP");
+        foreach (var endpoint in new[] { "http://192.0.2.1:6443", "https://127.0.0.1:6443", "https://api.invalid:6443",
+                     "https://192.0.2.1:443", "https://192.0.2.1:6443/path" })
+        {
+            await File.WriteAllTextAsync(path, config.Replace("https://192.0.2.1:6443", endpoint));
+            try { await RecoveredConfig.Restrict(tools, dir, empty, default, discover: true); throw new Exception("Unsafe endpoint accepted"); }
+            catch (SafeError) { }
+        }
+        await File.WriteAllTextAsync(path, config);
         await RecoveredConfig.Restrict(tools, dir, plan, default);
         await RecoveredConfig.Restrict(tools, dir, plan, default);
         foreach (var bad in new[] { config.Replace("192.0.2.1", "192.0.2.2"),

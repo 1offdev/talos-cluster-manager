@@ -22,8 +22,8 @@
             <p>Confirm the policy exists and applies to the cluster's datastores. The driver resolves it when a claim is consumed.</p>
         }
         <div class="actions">
-            <button type="button" @onclick="Cancelled">Cancel</button>
-            <button type="button" @onclick="Review">Review configuration</button>
+            <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" @onclick="Cancelled">Cancel</button>
+            <button data-ask-label="Review configuration" data-ask-help="Shows the planned changes for review before you approve them." type="button" @onclick="Review">Review configuration</button>
         </div>
     }
     else
@@ -45,8 +45,8 @@
                 <input id="service-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" disabled="@busy" />
             </div>
             <div class="actions">
-                <button type="button" disabled="@busy" @onclick="Back">Back</button>
-                <button type="button" disabled="@(busy || confirmation != Job.Name)" class="primary" @onclick="Create">
+                <button data-ask-label="Back" data-ask-help="Returns to the previous step so you can review your choices." type="button" disabled="@busy" @onclick="Back">Back</button>
+                <button data-ask-label="@(App == "listener" ? "Publish HTTPS listener" : "Create storage class")" data-ask-help="@(App == "listener" ? "Creates the reviewed HTTPS listener for incoming application traffic." : "Creates the reviewed storage class for workloads that request persistent volumes.")" type="button" disabled="@(busy || confirmation != Job.Name)" class="primary" @onclick="Create">
                     @(App == "listener" ? "Publish HTTPS listener" : "Create storage class")
                 </button>
             </div>

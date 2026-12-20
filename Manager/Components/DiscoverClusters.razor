@@ -13,7 +13,7 @@
             <ResourceField Title="Search folder" Help="Choose a cluster folder or a common parent that includes all worker groups. Select an environment to narrow the search." Options="folders" Value="@folder" ValueChanged="ChooseFolder" />
         }
         <div>
-            <button class="primary" type="button" disabled="@(folder == "")" @onclick="Scan">Search vCenter</button>
+            <button data-ask-label="Search vCenter" data-ask-help="Looks for TCM-marked VMs in the selected folder and its visible descendants. This search leaves the VMs unchanged." class="primary" type="button" disabled="@(folder == "")" @onclick="Scan">Search vCenter</button>
         </div>
     </fieldset>
     @if (busy)
@@ -23,7 +23,7 @@
     @if (error != null)
     {
         <p class="error" role="alert">@error</p>
-        <button type="button" disabled="@busy" @onclick="Load">Reload inventory</button>
+        <button data-ask-label="Reload inventory" data-ask-help="Reads datacenters and folders from vCenter again. Use it after access or inventory changes." type="button" disabled="@busy" @onclick="Load">Reload inventory</button>
     }
     @if (found is { Length: 0 })
     {
@@ -38,7 +38,7 @@
                 <h3>@cluster.Plan.Name · @cluster.Nodes.Length machines</h3>
                 @if (result.JobId is int id)
                 {
-                    <button type="button" @onclick="() => Open.InvokeAsync(id)">Open deployment</button>
+                    <button data-ask-label="Open deployment" data-ask-help="Opens the matching deployment already recorded in this instance." type="button" @onclick="() => Open.InvokeAsync(id)">Open deployment</button>
                 }
             </div>
             <p>VM folder · @(cluster.FolderPath ?? cluster.Plan.Folder?.Name)</p>
@@ -48,7 +48,7 @@
                 @if (result.Repair)
                 {
                     <p class="warning">A configuration download is missing or unreadable. Use your original talosconfig to restore both downloads.</p>
-                    <div><button type="button" @onclick="() => Selected.InvokeAsync(result)">Repair downloads</button></div>
+                    <div><button data-ask-label="Repair downloads" data-ask-help="Uses your original talosconfig to verify the running cluster and replace missing or unreadable configuration downloads." type="button" @onclick="() => Selected.InvokeAsync(result)">Repair downloads</button></div>
                 }
             }
             @if (result.Conflict != null)
@@ -99,7 +99,7 @@
                 }
                 else if (result.JobId == null && result.Conflict == null)
                 {
-                    <div><button type="button" class="primary" @onclick="() => Selected.InvokeAsync(result)">Review import</button></div>
+                    <div><button data-ask-label="Review import" data-ask-help="Opens the checks for importing a running cluster. You’ll need the original talosconfig to detect its API VIP." type="button" class="primary" @onclick="() => Selected.InvokeAsync(result)">Review import</button></div>
                 }
             }
         </section>

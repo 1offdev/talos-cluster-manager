@@ -38,8 +38,8 @@
                     <p>The controller uses a Kubernetes Secret in its namespace. Use a dedicated repository token and enable encryption at rest.</p>
                 </details>
                 <div class="actions">
-                    <button type="button" @onclick="Clear">Clear form</button>
-                    <button type="button" @onclick="Review">Review first sync</button>
+                    <button data-ask-label="Clear form" data-ask-help="Resets the proposed GitOps connection settings. Existing resources stay in the cluster." type="button" @onclick="Clear">Clear form</button>
+                    <button data-ask-label="Review first sync" data-ask-help="Shows which repository, revision and path the controller will apply. Review the files before starting reconciliation." type="button" @onclick="Review">Review first sync</button>
                 </div>
             }
             else
@@ -61,7 +61,7 @@
                     <input id="sync-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" spellcheck="false" />
                 </div>
                 <div class="actions">
-                    <button type="button" @onclick="() => review = null">Back</button>
+                    <button data-ask-label="Back" data-ask-help="Returns to the previous step so you can review your choices." type="button" @onclick="() => review = null">Back</button>
                     <button data-ask-label="Start GitOps sync" data-ask-help="Starts automatic reconciliation including future commits. Verify the branch and path first. Automatic pruning stays off." type="button" class="primary" disabled="@(confirmation != Job.Name)" @onclick="Start">Start GitOps sync</button>
                 </div>
             }

@@ -131,7 +131,7 @@
                 </section>
                 <div class="actions">
                     <a href="/users" data-enhance-nav="false">Cancel</a>
-                    <button type="submit" class="primary">@(account == null ? "Create user" : "Save changes")</button>
+                    <button data-ask-label="Save user" data-ask-help="Creates or updates this account using the selected sign-in method and permissions." type="submit" class="primary">@(account == null ? "Create user" : "Save changes")</button>
                 </div>
             </form>
             <script type="module" src="@Assets["account-signin.js"]"></script>

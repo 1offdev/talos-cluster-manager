@@ -5,7 +5,7 @@
 <div class="intro">
     <h1>Assigned clusters</h1>
     <AuthorizeView Roles="ClusterAdministrator">
-        <Authorized><p>Cluster administrator · All clusters and actions. Updates every five seconds.</p></Authorized>
+        <Authorized><p>Cluster administrator · Imported clusters are limited to monitoring and downloads. Updates every five seconds.</p></Authorized>
         <NotAuthorized><p>Only clusters shared with you appear here. Updates every five seconds.</p></NotAuthorized>
     </AuthorizeView>
 </div>
@@ -30,7 +30,7 @@ else
                 <select data-ask-value="choice" data-ask-label="Assigned cluster" data-ask-help="Switches the active cluster. Actions depend on your grants." name="assigned" value="@selected" @onchange="ChangeSelection">
                     @foreach (var item in jobs)
                     {
-                        <option value="@item.Id">@item.Name · @item.Status</option>
+                        <option value="@item.Id">@item.Name · @item.Status@(item.Plan.Imported ? " · Monitor only" : "")</option>
                     }
                 </select>
             </label>

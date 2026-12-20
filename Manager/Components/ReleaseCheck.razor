@@ -6,7 +6,7 @@
 <div class="stack releases">
     <div class="row">
         <p>Check public releases without sending cluster or account data. This won’t install or update anything.</p>
-        <button class="primary" disabled="@busy" @onclick="Check">@(busy ? "Checking…" : "Check GitHub releases")</button>
+        <button class="primary" disabled="@busy" @onclick="Check" data-ask-label="Check GitHub releases" data-ask-help="Compares public releases with this manager, installed tools and the integration catalog. It does not install updates.">@(busy ? "Checking…" : "Check GitHub releases")</button>
     </div>
     <div role="status" class="release-status">
         @if (Catalog.Latest is { } last)
@@ -22,7 +22,7 @@
 
     <section aria-labelledby="manager-version">
         <h2 id="manager-version">Manager</h2>
-        <label><input type="checkbox" checked="@Updates.Enabled" disabled="@busy" @onchange="ToggleUpdates" /> Notify administrators about new TCM images</label>
+        <label><input type="checkbox" checked="@Updates.Enabled" disabled="@busy" @onchange="ToggleUpdates" data-ask-label="TCM image notifications" data-ask-help="Checks the public quick-install image daily and shows administrators when a newer image is available. Apply updates through your deployment system." /> Notify administrators about new TCM images</label>
         <p>Checks the public quick-install image on GitHub daily, including previews. No automatic installation.</p>
         @if (Updates.Latest is { } check)
         {

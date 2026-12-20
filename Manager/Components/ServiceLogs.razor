@@ -17,14 +17,14 @@
             </span>
         </label>
         <div class="row">
-            <button type="button" disabled="@(loading || following != null)" @onclick="Read">@(loading ? "Checking…" : "Read latest logs")</button>
+            <button data-ask-label="Read latest logs" data-ask-help="Fetches recent log entries for the selected service once. Follow service keeps the view updated." type="button" disabled="@(loading || following != null)" @onclick="Read">@(loading ? "Checking…" : "Read latest logs")</button>
             @if (following == null)
             {
-                <button type="button" disabled="@loading" @onclick="Follow">Follow service</button>
+                <button data-ask-label="Follow service" data-ask-help="Streams new log entries for the selected service." type="button" disabled="@loading" @onclick="Follow">Follow service</button>
             }
             else
             {
-                <button type="button" @onclick="StopStream">Stop following</button>
+                <button data-ask-label="Stop following" data-ask-help="Stops streaming entries in this view. The service keeps running." type="button" @onclick="StopStream">Stop following</button>
             }
         </div>
         @if (following != null)

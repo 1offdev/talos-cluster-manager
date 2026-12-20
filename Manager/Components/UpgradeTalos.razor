@@ -61,18 +61,18 @@
         <p>Closing this tab leaves the operation running. Stopping prevents further commands. A node may still reboot or stay cordoned, which prevents Kubernetes from scheduling new pods on it.</p>
         @if (Job.Allows(ClusterAction.Cancel))
         {
-            <div><button type="button" disabled="@busy" @onclick="Stop">@(RollingBack ? "Stop rollback" : "Stop upgrade")</button></div>
+            <div><button data-ask-label="@(RollingBack ? "Stop rollback" : "Stop upgrade")" data-ask-help="Requests a stop before further nodes are changed. Inspect the current node’s version and health before resuming." type="button" disabled="@busy" @onclick="Stop">@(RollingBack ? "Stop rollback" : "Stop upgrade")</button></div>
         }
     }
     else if (Job.Status is "Complete" or "Upgrade paused" or "Rollback paused" && Job.Allows(ClusterAction.Upgrade | ClusterAction.Rollback))
     {
         @if (Job.Allows(ClusterAction.Upgrade) && Job.Status == "Upgrade paused" && Job.Plan.Upgrade is { Verified: 0, Pending: null })
         {
-            <div><button type="button" disabled="@busy" @onclick="Discard">Cancel unstarted upgrade</button></div>
+            <div><button data-ask-label="Cancel unstarted upgrade" data-ask-help="Cancels a queued upgrade before it starts changing nodes." type="button" disabled="@busy" @onclick="Discard">Cancel unstarted upgrade</button></div>
         }
         @if (Job.Allows(ClusterAction.Rollback) && Job.Status == "Rollback paused" && Job.Plan.Upgrade is { Verified: 0, Pending: null, Rollback.Drained: null })
         {
-            <div><button type="button" disabled="@busy" @onclick="Discard">Cancel unstarted rollback</button></div>
+            <div><button data-ask-label="Cancel unstarted rollback" data-ask-help="Cancels a queued rollback before it starts changing nodes." type="button" disabled="@busy" @onclick="Discard">Cancel unstarted rollback</button></div>
         }
         @if (Candidate is { } candidate)
         {
@@ -124,7 +124,7 @@
                     <ConfirmationLabel For="upgrade-name" Value="@Job.Name" Purpose="@($"confirm the rolling upgrade to Talos {Target}")" />
                     <input id="upgrade-name" autocomplete="off" @bind="name" @bind:event="oninput" />
                 </div>
-                <div><button type="button" class="primary" disabled="@(busy || !backedUp || name != Job.Name)" @onclick="Start">
+                <div><button data-ask-label="Rolling Talos upgrade" data-ask-help="Starts or resumes updating Talos one node at a time. Review available capacity and recent backups first." type="button" class="primary" disabled="@(busy || !backedUp || name != Job.Name)" @onclick="Start">
                     @(Job.Status == "Complete" ? "Start rolling upgrade" : "Resume rolling upgrade")
                 </button></div>
             }
@@ -155,7 +155,7 @@
                         <input id="rollback-name" autocomplete="off" @bind="name" @bind:event="oninput" />
                     </div>
                     <div class="actions">
-                        <button type="button" disabled="@busy" @onclick="ToggleRollback">Cancel</button>
+                        <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" disabled="@busy" @onclick="ToggleRollback">Cancel</button>
                         <button data-ask-topic="rollback" type="button" class="primary" disabled="@(busy || !risk || !backedUp || name != Job.Name)" @onclick="Rollback">
                             @(RollingBack ? "Resume rolling rollback" : "Start rolling rollback")
                         </button>

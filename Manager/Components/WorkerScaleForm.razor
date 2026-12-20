@@ -43,7 +43,7 @@
         {
             <div class="actions">
                 <p>Uses the cluster’s vCenter placement.</p>
-                <button type="button" disabled="@loading" @onclick="Discover">@(loading ? "Reading inventory…" : "Override placement")</button>
+                <button data-ask-label="Override placement" data-ask-help="Loads vCenter inventory so you can choose placement for the new workers. Leave this alone to use the existing placement." type="button" disabled="@loading" @onclick="Discover">@(loading ? "Reading inventory…" : "Override placement")</button>
             </div>
             @if (error != null) { <p role="alert">@error</p> }
         }

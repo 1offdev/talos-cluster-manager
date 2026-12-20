@@ -4,7 +4,7 @@
 <section class="stack">
     <div class="row">
         <h2>Pod networking</h2>
-        <button type="button" disabled="@busy" @onclick="Inspect">@(busy ? "Checking network…" : "Check migration risks")</button>
+        <button data-ask-label="Check migration risks" data-ask-help="Inspects networking and workload dependencies that could be affected by a change of network plugin." type="button" disabled="@busy" @onclick="Inspect">@(busy ? "Checking network…" : "Check migration risks")</button>
     </div>
     <p>Initial network · @(Job.Plan.Imported ? "Unknown" : Job.Plan.CiliumVersion == null ? "Flannel" : $"Cilium {Job.Plan.CiliumVersion} with Hubble Relay")</p>
     @if (error != null) { <p role="alert" class="warning">@error</p> }

@@ -3,7 +3,7 @@
 
 <a class="skip" href="@($"{Context.Request.Path}{Context.Request.QueryString}#workspace")" data-enhance-nav="false">Skip to content</a>
 <header class="masthead">
-    <button type="button" id="menu-toggle" aria-controls="navigation" aria-expanded="false" aria-label="Navigation menu"><Icon Name="bars3" /></button>
+    <button data-ask-label="Navigation menu" data-ask-help="Shows or hides the main navigation on narrow screens." type="button" id="menu-toggle" aria-controls="navigation" aria-expanded="false" aria-label="Navigation menu"><Icon Name="bars3" /></button>
     <Brand />
     <AskTcm Path="@Path" HasConnection="hasConnection" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
     <div class="utilities">

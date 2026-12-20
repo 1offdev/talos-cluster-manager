@@ -170,7 +170,7 @@
                 }
                 @if (Pending?.Phase == MaintenancePhase.Review)
                 {
-                    <button disabled="@busy" @onclick="() => Change(() => Service.DiscardMaintenance(Job))">@(Pending.Worker?.Completed > 0 ? "Cancel remaining workers" : "Cancel unstarted maintenance")</button>
+                    <button data-ask-label="Cancel pending maintenance" data-ask-help="Stops the work that has not started. Workers already created remain in the cluster." disabled="@busy" @onclick="() => Change(() => Service.DiscardMaintenance(Job))">@(Pending.Worker?.Completed > 0 ? "Cancel remaining workers" : "Cancel unstarted maintenance")</button>
                 }
             </div>
             @if (report != null)

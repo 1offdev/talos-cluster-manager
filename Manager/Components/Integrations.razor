@@ -153,7 +153,7 @@
                         <input id="integration-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" spellcheck="false" />
                     </div>
                     <div class="actions">
-                        <button type="button" @onclick="Cancel">Cancel</button>
+                        <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" @onclick="Cancel">Cancel</button>
                         <button data-ask-label="Install integration" data-ask-help="Queues installation on the selected cluster. Check for conflicting controllers first. Track progress in Activity." type="button" disabled="@(confirmation != Job.Name)" class="primary" @onclick="Install">Install integration</button>
                     </div>
                 }
@@ -171,7 +171,7 @@
                 {
                     <div class="actions">
                         <small>@owners.GetValueOrDefault(entry.App, "Installed directly · GitOps ownership unverified")</small>
-                        <button type="button" @onclick='() => Export(entry.App)'>Export to GitOps</button>
+                        <button data-ask-label="Export to GitOps" data-ask-help="Prepares the installed integration’s configuration for review and storage in a Git repository." type="button" @onclick='() => Export(entry.App)'>Export to GitOps</button>
                     </div>
                 }
                 @if (entry.Health is { } health)

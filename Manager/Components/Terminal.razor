@@ -12,7 +12,7 @@
         <div role="group" aria-label="Terminal layout" class="term-layout">
             @foreach (var (name, label, path) in Layouts)
             {
-                <button type="button" data-mode="@name" aria-label="@label" title="@label" aria-pressed="false">
+                <button type="button" data-mode="@name" data-ask-label="@label" data-ask-help="Changes how terminal sessions are arranged. Each pane keeps its own target and command history." aria-label="@label" title="@label" aria-pressed="false">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
                         <rect x="1.5" y="2.5" width="13" height="11" rx="1" /><path d="@path" />
                     </svg>
@@ -20,11 +20,11 @@
             }
         </div>
         <button data-ask-label="Wrap lines" data-ask-help="Wraps long output in all panes to fit the available width. Turn it off to preserve table alignment." type="button" id="wrap-terminal" aria-pressed="false" title="Wrap long lines in all panes">Wrap lines</button>
-        <button type="button" id="terminal-sidebar" aria-controls="navigation" aria-expanded="true">Hide sidebar</button>
-        <button type="button" id="expand-terminal" aria-pressed="false">Expand</button>
+        <button type="button" id="terminal-sidebar" data-ask-label="Navigation sidebar" data-ask-help="Hides or restores the navigation sidebar to give the terminal more horizontal space." aria-controls="navigation" aria-expanded="true">Hide sidebar</button>
+        <button type="button" id="expand-terminal" data-ask-label="Terminal size" data-ask-help="Toggles the expanded terminal layout without ending your sessions." aria-pressed="false">Expand</button>
     </div>
     <div class="term-tabs" role="group" aria-label="Terminal sessions">
-        <button type="button" id="add-terminal" title="New terminal" aria-label="New terminal"><Icon Name="plus" /></button>
+        <button type="button" id="add-terminal" data-ask-label="New terminal" data-ask-help="Opens another terminal session. Check the target in the new pane before running a query." title="New terminal" aria-label="New terminal"><Icon Name="plus" /></button>
     </div>
     <div class="term-grid"></div>
     <div class="term-hints">
@@ -52,19 +52,19 @@
                         <option value="@url">vCenter · @(new Uri(url).Authority)</option>
                     }
                 </select>
-                <button type="button" data-action="help" title="Supported commands">Help</button>
-                <button type="button" data-action="copy" title="Copy selection or output" aria-label="Copy selection or output"><Icon Name="document-duplicate" /></button>
-                <button type="button" data-action="paste" title="Paste command" aria-label="Paste command">
+                <button type="button" data-action="help" data-ask-label="Supported commands" data-ask-help="Lists the read-only queries you can use in the browser terminal." title="Supported commands">Help</button>
+                <button type="button" data-action="copy" data-ask-label="Copy terminal output" data-ask-help="Copies the selected text or the pane’s output if nothing is selected. Review sensitive output before sharing." title="Copy selection or output" aria-label="Copy selection or output"><Icon Name="document-duplicate" /></button>
+                <button type="button" data-action="paste" data-ask-label="Paste command" data-ask-help="Places clipboard text in the command field. Review the target and command before running it." title="Paste command" aria-label="Paste command">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 3H3v11h10V3h-2M5 2h6v3H5zM5 8h6M5 11h4" /></svg>
                 </button>
-                <button type="button" data-action="clear">Clear</button>
-                <button type="button" data-action="close" title="Close terminal" aria-label="Close terminal">×</button>
+                <button type="button" data-action="clear" data-ask-label="Clear terminal" data-ask-help="Clears the visible output in this pane. Other panes are unaffected.">Clear</button>
+                <button type="button" data-action="close" data-ask-label="Close terminal" data-ask-help="Closes this terminal session. If a command is running, you’ll be asked to confirm stopping it." title="Close terminal" aria-label="Close terminal">×</button>
             </div>
             <div class="term-output" tabindex="0" role="region" aria-label="Command output"></div>
             <div class="term-line">
                 <span aria-hidden="true">&gt;</span>
                 <input data-ask-label="Read-only command" data-ask-help="Use Help for supported queries. TCM supplies connection settings for the selected target. Keep credentials out of commands." type="text" aria-label="Command" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a command or help" />
-                <button type="button" data-action="run">Run</button>
+                <button type="button" data-action="run" data-ask-label="Run or stop query" data-ask-help="Runs a supported read-only command against the selected target. While it runs, Stop requests cancellation.">Run</button>
             </div>
             <div class="term-status" role="status">Ready</div>
         </section>

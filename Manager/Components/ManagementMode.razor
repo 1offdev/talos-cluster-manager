@@ -1,0 +1,17 @@
+<span class="management-mode" data-ask-group data-ask-label="@Label" data-ask-help="@Explanation" data-ask-topic="">
+    <button type="button" data-ask-primary class="mode-badge" data-imported="@(Imported ? "yes" : "no")"
+            popovertarget="@id" title="@Explanation" aria-label="@($"Management mode · {Label}")">@Label</button>
+    <span popover="auto" id="@id" class="mode-description">
+        <strong>@Label</strong>
+        @Explanation
+    </span>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public bool Imported { get; set; }
+    private readonly string id = "mode-" + Guid.NewGuid().ToString("N");
+    private string Label => Imported ? "Monitor only" : "Managed";
+    private string Explanation => Imported
+        ? "This TCM instance imported the cluster for monitoring and configuration downloads. Use the original manager for scaling, upgrades and teardown."
+        : "This TCM instance manages the cluster lifecycle, including scaling, upgrades and teardown. Available actions depend on your permissions and the deployment state.";
+}

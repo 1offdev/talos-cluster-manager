@@ -56,7 +56,7 @@ else
             <div role="alert" class="error">@error</div>
         }
         <div class="actions">
-            <button type="button" disabled="@busy" @onclick="Close">Back</button>
+            <button data-ask-label="Back" data-ask-help="Returns to the previous step so you can review your choices." type="button" disabled="@busy" @onclick="Close">Back</button>
             <button data-ask-label="Destroy cluster" data-ask-help="Permanently deletes the listed VMs and attached disks without draining or backing up workloads. Verify external volumes and VIP use separately." type="button" class="danger" disabled="@(busy || confirmation != Job.Name)" @onclick="Destroy">Destroy cluster</button>
         </div>
     </section>

@@ -33,8 +33,8 @@ else
         }
         @if (error != null) { <p role="alert" class="error">@error</p> }
         <div class="actions">
-            <button type="button" @onclick="() => candidate = null">Back to discovery</button>
-            <button class="primary" type="button" disabled="@(file == null || vip == "" || repairing && !replace)" @onclick="Import">@(busy && !detecting ? "Verifying cluster…" : !repairing ? "Verify and import" : "Verify and recover downloads")</button>
+            <button data-ask-label="Back to discovery" data-ask-help="Returns to the folder search without importing this cluster." type="button" @onclick="() => candidate = null">Back to discovery</button>
+            <button class="primary" type="button" disabled="@(file == null || vip == "" || repairing && !replace)" @onclick="Import" data-ask-label="@(repairing ? "Recover downloads" : "Verify and import")" data-ask-help="@(repairing ? "Verifies the running cluster before replacing the configuration downloads." : "Verifies membership and readiness, then registers the API VIP and adds the cluster for monitoring. The running nodes stay unchanged.")">@(busy && !detecting ? "Verifying cluster…" : !repairing ? "Verify and import" : "Verify and recover downloads")</button>
         </div>
     </fieldset>
 }

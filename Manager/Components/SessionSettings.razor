@@ -22,7 +22,7 @@
                     <AntiforgeryToken />
                     @if (AllAccounts) { <input type="hidden" name="scope" value="all" /> }
                     <input type="hidden" name="reference" value="@item.Reference.ToString("N")" />
-                    <button type="submit">End session</button>
+                    <button data-ask-label="End session" data-ask-help="Revokes the selected sign-in session. The user will need to authenticate again." type="submit">End session</button>
                 </form>
             }
         </div>
@@ -31,7 +31,7 @@
     {
         <form method="post" action="/security/revoke-others">
             <AntiforgeryToken />
-            <button type="submit">Sign out other sessions</button>
+            <button data-ask-label="Sign out other sessions" data-ask-help="Revokes your other sessions while keeping this one active." type="submit">Sign out other sessions</button>
             <p>Applies to your own account only.</p>
         </form>
         @if (!Context.User.HasClaim("sso-only", "true"))
@@ -48,7 +48,7 @@
                     <label>Current password<input name="current" type="password" autocomplete="current-password" minlength="14" maxlength="1024" required /></label>
                     <label>New password<input name="replacement" type="password" autocomplete="new-password" minlength="14" maxlength="1024" required /></label>
                     <label>Confirm new password<input name="repeat" type="password" autocomplete="new-password" minlength="14" maxlength="1024" required /></label>
-                    <div><button type="submit">Change password and sign out</button></div>
+                    <div><button data-ask-label="Change password and sign out" data-ask-help="Saves the new password and ends your current sign-in. Use the new password when you return." type="submit">Change password and sign out</button></div>
                 </form>
             </details>
         }

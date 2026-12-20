@@ -9,17 +9,17 @@
         @if (view == View.Catalog)
         {
             <div class="actions">
-                <button id="source-settings" disabled="@busy" @onclick="() => Open(View.Settings)">Source settings</button>
+                <button data-ask-label="Source settings" data-ask-help="Opens the source and cache configuration, including mirrors and optional S3 storage." id="source-settings" disabled="@busy" @onclick="() => Open(View.Settings)">Source settings</button>
                 @if (settings.S3 != null)
                 {
                     <button data-ask-topic="cache" data-ask-label="Migrate cache" data-ask-help="Preview transfer size and space first. Moving to S3 removes verified local copies. Copying back leaves remote objects in place." id="source-migration" disabled="@busy" @onclick="() => Open(View.Migration)">Migrate cache</button>
                 }
-                <button id="source-check" class="primary" disabled="@Locked" @onclick="Check">Check sources</button>
+                <button data-ask-label="Check sources" data-ask-help="Tests whether the configured download locations are reachable. A successful check does not install anything." id="source-check" class="primary" disabled="@Locked" @onclick="Check">Check sources</button>
             </div>
         }
         else
         {
-            <button class="text-link" disabled="@busy" @onclick="() => Open(View.Catalog)">@(view == View.Settings ? "Discard and return to catalog" : "Back to catalog")</button>
+            <button data-ask-label="Return to catalog" data-ask-help="Leaves this view and returns to the artifact list. Unsaved edits are discarded." class="text-link" disabled="@busy" @onclick="() => Open(View.Catalog)">@(view == View.Settings ? "Discard and return to catalog" : "Back to catalog")</button>
         }
     </div>
 
@@ -44,7 +44,7 @@
             {
                 <div>
                     <strong>S3 · @destination.Bucket</strong>
-                    <div>@RemoteSize · <button class="text-link" disabled="@Locked" @onclick="() => Run(Sources.RefreshBucket)">Refresh sizes</button></div>
+                    <div>@RemoteSize · <button data-ask-label="Refresh sizes" data-ask-help="Recalculates storage usage to help you plan cache transfers." class="text-link" disabled="@Locked" @onclick="() => Run(Sources.RefreshBucket)">Refresh sizes</button></div>
                 </div>
             }
             else
@@ -87,7 +87,7 @@
                         var item = row.Item;
                         <tr data-artifact="@item.Id" @key="item.Id">
                             <th scope="row">
-                                <button class="text-link" disabled="@busy" @onclick="() => Open(View.Artifact, item.Id)">@item.Label @item.Version</button>
+                                <button data-ask-label="Artifact details" data-ask-help="Shows the selected version’s source, verification and cache options." class="text-link" disabled="@busy" @onclick="() => Open(View.Artifact, item.Id)">@item.Label @item.Version</button>
                                 <div>@item.Category</div>
                             </th>
                             <td data-label="Source check">
@@ -149,15 +149,15 @@
                         <p>Leave both keys blank to reuse saved credentials. Enter both again if changing the destination or CA.</p>
                     }
                     <div class="row">
-                        <button id="bucket-test" type="button" disabled="@Locked" @onclick="TestBucket">Test S3 access</button>
+                        <button data-ask-label="Test S3 access" data-ask-help="Checks access to the configured object store before you rely on it for cached artifacts." id="bucket-test" type="button" disabled="@Locked" @onclick="TestBucket">Test S3 access</button>
                         <span>Writes and reads a small file at <code>&lt;prefix&gt;/artifacts/probe</code>.</span>
                     </div>
                 }
             </fieldset>
             @Feedback
             <div class="actions">
-                <button type="button" id="source-cancel" disabled="@busy" @onclick="() => Open(View.Catalog)">Cancel</button>
-                <button id="source-save" class="primary" disabled="@Locked">Save settings</button>
+                <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" id="source-cancel" disabled="@busy" @onclick="() => Open(View.Catalog)">Cancel</button>
+                <button data-ask-label="Save settings" data-ask-help="Applies the changes in this settings form." id="source-save" class="primary" disabled="@Locked">Save settings</button>
             </div>
         </form>
     }
@@ -168,12 +168,12 @@
             <section class="well stack">
                 <h3>Move local files to S3</h3>
                 <div>Verify the S3 copies before removing local files. The move pauses if a VMware image is in use. Future operations can cache files locally again.</div>
-                <div><button id="to-s3" disabled="@Locked" @onclick="() => Preview(true)">Preview move to S3</button></div>
+                <div><button data-ask-label="Preview move to S3" data-ask-help="Estimates the transfer before moving cached files. Verified local copies are removed during the move." id="to-s3" disabled="@Locked" @onclick="() => Preview(true)">Preview move to S3</button></div>
             </section>
             <section class="well stack">
                 <h3>Copy S3 files to local storage</h3>
                 <div>Download and verify available approved files. After a successful copy, disconnect S3 in source settings if desired.</div>
-                <div><button id="to-local" disabled="@Locked" @onclick="() => Preview(false)">Preview local copy</button></div>
+                <div><button data-ask-label="Preview local copy" data-ask-help="Checks how much local space is needed to copy cached objects back from S3." id="to-local" disabled="@Locked" @onclick="() => Preview(false)">Preview local copy</button></div>
             </section>
         </div>
         @if (plan != null)
@@ -211,7 +211,7 @@
                 @if (plan.Fits && plan.Count > 0)
                 {
                     <label><input data-ask-label="Migration confirmation" id="migrate-confirm" type="checkbox" @bind="confirmed" />@(toS3 ? "Remove local files after verifying their S3 copies" : "Copy these files to local storage")</label>
-                    <div><button id="migrate" disabled="@(Locked || !confirmed)" class="primary" @onclick="StartMigration">@(toS3 ? "Move to S3" : "Copy to local storage")</button></div>
+                    <div><button data-ask-label="Migrate cache" data-ask-help="Starts the reviewed transfer. Moving to S3 removes verified local copies. Copying back keeps the remote objects." id="migrate" disabled="@(Locked || !confirmed)" class="primary" @onclick="StartMigration">@(toS3 ? "Move to S3" : "Copy to local storage")</button></div>
                 }
             </section>
         }
@@ -233,10 +233,10 @@
                 @if (settings.Mirror != "") { @SourceValue("Mirror URL", $"{settings.Mirror.TrimEnd('/')}/{digest}") }
             }
             <div class="row">
-                <button id="artifact-fetch" class="primary" disabled="@Locked" @onclick='() => Run(ct => Sources.Fetch(item.Id, ct), "File verified and cached.")'>Fetch and cache</button>
+                <button data-ask-label="Fetch and cache" data-ask-help="Downloads the selected artifact and verifies it before keeping a local copy for reuse." id="artifact-fetch" class="primary" disabled="@Locked" @onclick='() => Run(ct => Sources.Fetch(item.Id, ct), "File verified and cached.")'>Fetch and cache</button>
                 @if (current.Cached)
                 {
-                    <button id="artifact-clear" disabled="@Locked" @onclick="() => clearing = true">Remove local copy</button>
+                    <button data-ask-label="Remove local copy" data-ask-help="Opens a confirmation before removing the local cached file. Check that it can be fetched again." id="artifact-clear" disabled="@Locked" @onclick="() => clearing = true">Remove local copy</button>
                 }
             </div>
             @if (clearing && current.Cached)
@@ -244,7 +244,7 @@
                 <div class="row well">
                     <div>Remove the local copy? The next use may need another download.</div>
                     <div class="actions">
-                        <button disabled="@busy" @onclick="() => clearing = false">Cancel</button>
+                        <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." disabled="@busy" @onclick="() => clearing = false">Cancel</button>
                         <button data-ask-topic="cache" data-ask-label="Remove local copy" data-ask-help="Check that the artifact can be fetched again before removing it. S3 copies remain available if configured." id="clear-confirm" class="danger" disabled="@Locked" @onclick="() => Clear(item.Id)">Remove local copy</button>
                     </div>
                 </div>
@@ -254,7 +254,7 @@
                 <h3>Upload manually</h3>
                 <div>Choose the approved file, up to @Size(item.Limit). The manager rejects files with an unmatched checksum.</div>
                 <label>File<input id="artifact-file" type="file" required /></label>
-                <div><button>Verify and cache</button></div>
+                <div><button data-ask-label="Verify and cache" data-ask-help="Checks the submitted artifact against the expected metadata before making it available for reuse.">Verify and cache</button></div>
                 <output role="status"></output>
             </form>
         </div>

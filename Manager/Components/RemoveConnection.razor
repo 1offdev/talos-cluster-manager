@@ -6,7 +6,7 @@
     <p>Forget this endpoint, its credentials, certificate trust and placement profiles in TCM. All vCenter accounts, permissions, folders, pools and VMs remain intact.</p>
     @if (review is null)
     {
-        <div><button type="button" id="review-removal" disabled="@busy" @onclick="Review">Review removal</button></div>
+        <div><button data-ask-label="Review removal" data-ask-help="Reviews the impact of removing this saved vCenter connection." type="button" id="review-removal" disabled="@busy" @onclick="Review">Review removal</button></div>
     }
     else
     {
@@ -24,7 +24,7 @@
             <input id="confirm-removal" autocomplete="off" spellcheck="false" @bind="confirmation" @bind:event="oninput" />
         }
         <div class="actions">
-            <button type="button" disabled="@busy" @onclick="Cancel">Cancel</button>
+            <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" disabled="@busy" @onclick="Cancel">Cancel</button>
             @if (review.Dependencies.Length == 0)
             {
                 <button data-ask-label="Remove connection" data-ask-help="Forgets the endpoint, credentials, trust and placement profiles in TCM. vCenter resources and permissions stay in place." type="button" class="danger" id="remove-connection" disabled="@(busy || confirmation != Endpoint)" @onclick="Remove">Remove connection</button>

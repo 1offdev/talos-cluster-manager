@@ -45,7 +45,7 @@
             data-ask-help="Search and health filters narrow the table. Fleet totals above still include all eligible clusters." role="status">@filtered.Length of @all.Length @(all.Length == 1 ? "cluster" : "clusters")</span>
         @if (filter != "All clusters" || search != "")
         {
-            <button type="button" class="text-link" @onclick='() => { search = ""; filter = "All clusters"; }'>Clear filters</button>
+            <button data-ask-label="Clear filters" data-ask-help="Resets the filters in this view so all matching records can be shown again. The records stay intact." type="button" class="text-link" @onclick='() => { search = ""; filter = "All clusters"; }'>Clear filters</button>
         }
     </div>
     @if (failed) { <p role="alert" class="warning">Health history unavailable. Retrying in 30 seconds.</p> }
@@ -63,14 +63,18 @@
                         var plan = job.Plan;
                         var current = Current(row);
                         <tr @key="job.Id">
-                            <td data-label="Cluster"><button type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@plan.Name</button><small>@plan.Profile</small><small>@row.Policy</small></td>
+                            <td data-label="Cluster"><button type="button" class="text-link" data-ask-label="Cluster details" data-ask-help="Opens this cluster’s status, node readiness and activity history." @onclick="() => Selected.InvokeAsync(job.Id)">@plan.Name</button>
+                                <ManagementMode Imported="plan.Imported" />
+                                <small>@plan.Profile</small>
+                                @if (!plan.Imported) { <small>@row.Policy</small> }
+                            </td>
                             <td data-ask-value="display" data-ask-label="Patch path"
                                 data-ask-help="Shows the recorded versions and next approved patch for each product. Talos and Kubernetes upgrades run separately." data-label="Patch path"><div>Talos @VersionPath(plan.Imported, plan.TalosVersion, row.TalosTarget)<br />Kubernetes @VersionPath(plan.Imported, plan.KubernetesVersion, row.KubernetesTarget)</div></td>
                             <td data-label="Observed versions">
                                 @if (job.Status == "Complete" && !plan.Imported)
                                 {
                                     var state = current?.Versions ?? (row.Latest == null ? "Unknown" : "Stale");
-                                    <button type="button" class="text-link" aria-label="@($"Inspect node versions for {job.Name} · {state}")"
+                                    <button data-ask-label="Observed versions" data-ask-help="Shows the versions reported by individual nodes. Compare them with the recorded versions to identify drift." type="button" class="text-link" aria-label="@($"Inspect node versions for {job.Name} · {state}")"
                                             aria-expanded="@(versions == job.Id ? "true" : "false")"
                                             @onclick="() => { expanded = null; versions = versions == job.Id ? null : job.Id; }">@state</button>
                                 }
@@ -85,7 +89,7 @@
                                         <div class="fleet-checks" aria-hidden="true">
                                             <span style="flex-grow:@row.Good"></span><span style="flex-grow:@row.Issues"></span><span style="flex-grow:@row.Unknown"></span>
                                         </div>
-                                        <button type="button" class="text-link" aria-expanded="@(expanded == job.Id ? "true" : "false")" @onclick="() => { versions = null; expanded = expanded == job.Id ? null : job.Id; }">
+                                        <button data-ask-label="Health history" data-ask-help="Shows recent health checks and reasons for failures. Unknown means there was insufficient evidence to judge health." type="button" class="text-link" aria-expanded="@(expanded == job.Id ? "true" : "false")" @onclick="() => { versions = null; expanded = expanded == job.Id ? null : job.Id; }">
                                             @row.Good passed · @row.Issues @(row.Issues == 1 ? "issue" : "issues") · @row.Unknown unknown
                                         </button>
                                     </div>

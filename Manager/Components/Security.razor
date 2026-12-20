@@ -88,10 +88,10 @@
                 </div>
             </section>
             <div class="actions">
-                <button type="submit" name="action" value="save" class="primary">@(Config.Current == null ? "Enable SSO" : "Update SSO")</button>
+                <button data-ask-label="Save SSO provider" data-ask-help="Applies the provider settings for federated sign-in. Test the connection and keep a local recovery account available." type="submit" name="action" value="save" class="primary">@(Config.Current == null ? "Enable SSO" : "Update SSO")</button>
                 @if (Config.Current != null)
                 {
-                    <button type="submit" name="action" value="disable" class="danger" formnovalidate>Disable SSO</button>
+                    <button data-ask-label="Disable SSO" data-ask-help="Disables federated sign-in. Confirm that you can sign in locally first." type="submit" name="action" value="disable" class="danger" formnovalidate>Disable SSO</button>
                 }
             </div>
         </form>

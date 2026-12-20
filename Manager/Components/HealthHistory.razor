@@ -4,7 +4,7 @@
 <section class="well stack health-history" aria-label="Health history">
     <div class="row">
         <h2>@Cluster.Name · Health history</h2>
-        <button type="button" @onclick="Close">Close</button>
+        <button data-ask-label="Close" data-ask-help="Closes this view and returns to the underlying page." type="button" @onclick="Close">Close</button>
     </div>
     <p>Last check @Clock(Hours.Max(h => h.Captured), "yyyy-MM-dd HH:mm:ss") UTC. Each check counts once, even when several conditions failed.</p>
     @if (CurrentHour is { } hour)
@@ -14,13 +14,13 @@
                 <h3 tabindex="-1" @ref="title">Check details · @hour.Time.ToString("MMM d, HH:mm") UTC</h3>
                 @if (selected != null)
                 {
-                    <button type="button" class="text-link" @onclick="() => Select(null)">Return to latest</button>
+                    <button data-ask-label="Return to latest" data-ask-help="Returns to the newest health observations after browsing older samples." type="button" class="text-link" @onclick="() => Select(null)">Return to latest</button>
                 }
             </div>
             @if (loading) { <p role="status">Loading check details…</p> }
             else if (failed)
             {
-                <p role="alert" class="warning">Details unavailable. <button type="button" @onclick="() => Load(hour)">Retry</button></p>
+                <p role="alert" class="warning">Details unavailable. <button data-ask-label="Retry" data-ask-help="Requests the health history again after a failed read." type="button" @onclick="() => Load(hour)">Retry</button></p>
             }
             else
             {
@@ -79,7 +79,7 @@
                                         @if (count == 0) { <span>0</span> }
                                         else
                                         {
-                                            <button type="button" class="text-link" aria-label="@($"Inspect {count} {kind} at {row.Time:MMM d HH:mm} UTC")"
+                                            <button data-ask-label="Health checks" data-ask-help="Opens the selected time period to show health results and any recorded reasons." type="button" class="text-link" aria-label="@($"Inspect {count} {kind} at {row.Time:MMM d HH:mm} UTC")"
                                                     @onclick="() => Select(row)">@count</button>
                                         }
                                     </td>

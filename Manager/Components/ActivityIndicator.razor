@@ -14,7 +14,7 @@
 }
 @if (failed || items.Length > 0)
 {
-    <button class="activity-toggle" type="button" popovertarget="active-work"
+    <button data-ask-label="Background activity" data-ask-help="Shows work running in the background and links to its progress. Closing the list does not stop jobs." class="activity-toggle" type="button" popovertarget="active-work"
             aria-label="@(failed ? "Activity unavailable" : $"View background activity ({items.Length})")">
         @if (failed) { <Icon Name="clock" /> }
         else { <i class="work-spinner" aria-hidden="true"></i> }

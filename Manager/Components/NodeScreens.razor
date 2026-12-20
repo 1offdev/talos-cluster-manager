@@ -10,9 +10,9 @@
         @if (nodes.Length > TalosDashboard.PageSize)
         {
             <div class="actions">
-                <button type="button" disabled="@(offset == 0)" @onclick="() => Move(-1)">Previous</button>
+                <button type="button" disabled="@(offset == 0)" data-ask-label="Previous nodes" data-ask-help="Switches to the previous page of nodes and closes the current dashboard sessions." @onclick="() => Move(-1)">Previous</button>
                 <span>@(offset + 1)–@(offset + page.Length) of @nodes.Length</span>
-                <button type="button" disabled="@(offset + page.Length >= nodes.Length)" @onclick="() => Move(1)">Next</button>
+                <button type="button" disabled="@(offset + page.Length >= nodes.Length)" data-ask-label="Next nodes" data-ask-help="Switches to the next page of nodes and closes the current dashboard sessions." @onclick="() => Move(1)">Next</button>
             </div>
         }
     </div>
@@ -54,7 +54,7 @@
                         </select>
                     </label>
                 }
-                <button type="button" data-toggle>Start dashboards</button>
+                <button type="button" data-toggle data-ask-label="Start dashboards" data-ask-help="Opens a read-only Talos dashboard for each selected node. Select a single node first to limit the number of clients.">Start dashboards</button>
             </div>
         </div>
         <div class="screen-grid" data-running>
@@ -66,23 +66,23 @@
                             <h3>@node.Name</h3>
                             <p>@(node.Control ? "Control plane" : node.Group ?? "Worker") · @node.Ip</p>
                         </div>
-                        <button type="button" aria-label="Expand @node.Name" data-name="@node.Name" hidden="@(shown.Length == 1)" title="Expand this view while other dashboards keep running" aria-pressed="false">Expand</button>
+                        <button type="button" aria-label="Expand @node.Name" data-name="@node.Name" data-ask-label="Expand" data-ask-help="Enlarges this node’s dashboard. Other clients keep running. Show all returns to the grid." hidden="@(shown.Length == 1)" title="Expand this view while other dashboards keep running" aria-pressed="false">Expand</button>
                     </div>
-                    <div class="screen-controls" role="group" aria-label="@($"{node.Name} dashboard screen")">
-                        <button type="button" data-action="summary" aria-pressed="true" disabled>F1 Summary</button>
-                        <button type="button" data-action="monitor" aria-pressed="false" disabled>F2 Monitor</button>
-                        <button type="button" data-action="resources" aria-pressed="false" disabled>F3 Resources</button>
+                    <div class="screen-controls" data-ask-label="Dashboard views" data-ask-help="Choose F1 for console messages, F2 for processes or F3 for Talos resource types on this node." role="group" aria-label="@($"{node.Name} dashboard screen")">
+                        <button type="button" data-action="summary" data-ask-label="F1 Summary" data-ask-help="Shows this node’s system and network overview with recent console messages. Use Follow tail to return to live output." aria-pressed="true" disabled>F1 Summary</button>
+                        <button type="button" data-action="monitor" data-ask-label="F2 Monitor" data-ask-help="Displays running processes on this node. Use it to investigate CPU and memory use." aria-pressed="false" disabled>F2 Monitor</button>
+                        <button type="button" data-action="resources" data-ask-label="F3 Resources" data-ask-help="Lists Talos resource types on this node. TCM restricts access to their contents because they may contain sensitive values." aria-pressed="false" disabled>F3 Resources</button>
                     </div>
-                    <div class="screen-frame" role="region" aria-label="@node.Name Talos console" tabindex="0"><div></div></div>
+                    <div class="screen-frame" data-ask-label="Live Talos console" data-ask-help="This read-only view displays the selected node’s Talos dashboard. Ask TCM does not read console output. Use F1, F2 or F3 to change the view." role="region" aria-label="@node.Name Talos console" tabindex="0"><div></div></div>
                     <div class="row screen-footer">
                         <p data-state>Waiting for output…</p>
-                        <div class="screen-scroll" role="group" aria-label="Scroll @node.Name">
-                            <button type="button" data-action="home" disabled>Home</button>
-                            <button type="button" data-action="pageUp" aria-label="Page up" disabled>PgUp</button>
-                            <button type="button" data-action="up" aria-label="Scroll up on @node.Name" disabled>↑</button>
-                            <button type="button" data-action="down" aria-label="Scroll down on @node.Name" disabled>↓</button>
-                            <button type="button" data-action="pageDown" aria-label="Page down" disabled>PgDn</button>
-                            <button type="button" data-action="end" disabled>Follow tail</button>
+                        <div class="screen-scroll" data-ask-label="Dashboard scrolling" data-ask-help="Use the arrows for single steps, PgUp or PgDn for pages and Home to jump to the beginning. Follow tail resumes live Summary messages." role="group" aria-label="Scroll @node.Name">
+                            <button type="button" data-action="home" data-ask-label="Home" data-ask-help="Jumps to the beginning of the current view on this node. In Summary, use Follow tail to return to live messages." disabled>Home</button>
+                            <button type="button" data-action="pageUp" data-ask-label="Page up (PgUp)" data-ask-help="Moves one page toward earlier entries on this node. Use it to review messages before an error." aria-label="Page up" disabled>PgUp</button>
+                            <button type="button" data-action="up" data-ask-label="Scroll up" data-ask-help="Moves up one line or item in this node’s current view. Use PgUp for a larger jump." aria-label="Scroll up on @node.Name" disabled>↑</button>
+                            <button type="button" data-action="down" data-ask-label="Scroll down" data-ask-help="Moves down one line or item in this node’s current view. Use PgDn for a larger jump." aria-label="Scroll down on @node.Name" disabled>↓</button>
+                            <button type="button" data-action="pageDown" data-ask-label="Page down (PgDn)" data-ask-help="Moves one page toward later entries on this node. Follow tail jumps straight to the newest Summary messages." aria-label="Page down" disabled>PgDn</button>
+                            <button type="button" data-action="end" data-ask-label="Follow tail" data-ask-help="Jumps to the latest console messages and resumes automatic scrolling as new messages arrive." disabled>Follow tail</button>
                         </div>
                     </div>
                     <p class="resource-note" hidden>Resource types only. Opening resource data can expose secrets.</p>

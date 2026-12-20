@@ -20,7 +20,7 @@
             @if (Model.Error != null) { <p role="alert">@Model.Error</p> }
             @if (Model.Status == null)
             {
-                <button type="button" @onclick="Configure">@(Model.Enabled ? "Disable Granite" : "Enable Granite")</button>
+                <button data-ask-label="Local Granite model" data-ask-help="Enables or disables local CPU inference for users. The guide works independently. Granite can highlight relevant passages and help resolve ambiguous questions." type="button" @onclick="Configure">@(Model.Enabled ? "Disable Granite" : "Enable Granite")</button>
             }
         }
     </details>

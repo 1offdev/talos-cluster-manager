@@ -4,7 +4,7 @@
 <ConsoleNav Administrator="true" Current="@view.ToString()" Navigate="OpenView" Unavailable="@(saved == null)">
     @if (saved != null && Active != null)
     {
-        <button type="button" aria-current="@(view == View.Status ? "page" : null)" @onclick="() => Select(selected)">
+        <button data-ask-label="Deployment details" data-ask-help="Opens the selected cluster’s status, machines and activity." type="button" aria-current="@(view == View.Status ? "page" : null)" @onclick="() => Select(selected)">
             <Icon Name="queue-list" />Deployment details
         </button>
     }
@@ -32,7 +32,7 @@
                 <h1>vCenter settings</h1>
                 @if (saved != null && !adding)
                 {
-                    <button type="button" @onclick="() => adding = true"><Icon Name="plus" />Add vCenter</button>
+                    <button data-ask-label="Add vCenter" data-ask-help="Starts a separate connection setup. Existing deployments keep their original vCenter binding." type="button" @onclick="() => adding = true"><Icon Name="plus" />Add vCenter</button>
                 }
             </div>
             @if (!adding && saved != null && endpoints.Length > 1)
@@ -46,7 +46,7 @@
             {
                 <p class="warning">Cannot decrypt saved credentials. Restore your original keys first if possible. Saving replaces the unreadable connection after checking the original vCenter inventory. Recover downloads separately from a talosconfig backup.</p>
             }
-            @if (adding) { <button type="button" @onclick="() => { adding = false; Back(); }">Cancel adding vCenter</button> }
+            @if (adding) { <button data-ask-label="Cancel adding vCenter" data-ask-help="Returns to the saved connection without adding another endpoint." type="button" @onclick="() => { adding = false; Back(); }">Cancel adding vCenter</button> }
             <p>Credentials are encrypted and used by background deployments.</p>
         </div>
         <div class="columns">
@@ -83,7 +83,7 @@
                         <select data-ask-value="choice" data-ask-label="Deployment" data-ask-help="Switches the active deployment and its details." name="deployment" value="@selected" @onchange="ChangeDeployment">
                             @foreach (var item in jobs)
                             {
-                                <option value="@item.Id">@item.Name · @item.Status</option>
+                                <option value="@item.Id">@item.Name · @item.Status@(item.Plan.Imported ? " · Monitor only" : "")</option>
                             }
                         </select>
                     </label>
@@ -103,7 +103,7 @@
                 @if (view == View.Clusters)
                 {
                     <button type="button" data-ask-topic="vcenter" data-ask-label="vCenter settings" @onclick="EditEndpoint"><Icon Name="pencil-square" />Edit vCenter</button>
-                    <button type="button" @onclick="() => { adding = true; view = View.Connection; }"><Icon Name="plus" />Add vCenter</button>
+                    <button data-ask-label="Add vCenter" data-ask-help="Starts a separate connection setup. Existing deployments keep their original vCenter binding." type="button" @onclick="() => { adding = true; view = View.Connection; }"><Icon Name="plus" />Add vCenter</button>
                 }
                 @if (view is View.Clusters or View.Machines or View.Status or View.Vips)
                 {

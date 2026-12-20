@@ -3,7 +3,7 @@
 <div class="stack">
     @if (review == null)
     {
-        <div><button type="button" disabled="@busy" @onclick="() => Inspect(false)">@(busy ? "Checking vCenter…" : "Review failed import")</button></div>
+        <div><button data-ask-label="Review failed import" data-ask-help="Checks for a VM or task before retrying. Independently confirm in vCenter that nothing remains." type="button" disabled="@busy" @onclick="() => Inspect(false)">@(busy ? "Checking vCenter…" : "Review failed import")</button></div>
     }
     else
     {
@@ -23,8 +23,8 @@
                 <input id="failed-import" aria-describedby="import-vm-name" autocomplete="off" spellcheck="false" @bind="confirmation" @bind:event="oninput" />
             </div>
             <div class="actions">
-                <button type="button" disabled="@busy" @onclick="Reset">Cancel</button>
-                <button type="button" class="primary" disabled="@(busy || !verified || confirmation != review.Node)" @onclick="() => Inspect(true)">@(busy ? "Rechecking…" : "Retry failed import")</button>
+                <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" disabled="@busy" @onclick="Reset">Cancel</button>
+                <button data-ask-label="Retry failed import" data-ask-help="Rechecks vCenter before authorizing one new attempt with the existing cluster secrets. Stop if a VM or task may still exist." type="button" class="primary" disabled="@(busy || !verified || confirmation != review.Node)" @onclick="() => Inspect(true)">@(busy ? "Rechecking…" : "Retry failed import")</button>
             </div>
         </div>
     }

@@ -1,7 +1,7 @@
 <section class="well stack" aria-label="Node versions">
     <div class="row">
         <h2>@Cluster.Name · Node versions</h2>
-        <button type="button" @onclick="Close">Close</button>
+        <button data-ask-label="Close" data-ask-help="Closes this view and returns to the underlying page." type="button" @onclick="Close">Close</button>
     </div>
     <p>Recorded plan · Talos @Cluster.Plan.TalosVersion · Kubernetes @Cluster.Plan.KubernetesVersion. These live node reports can be newer than the fleet summary.</p>
     <ObservationFeed Id="Cluster.Id" Context="sample">

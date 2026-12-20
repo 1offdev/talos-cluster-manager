@@ -1,5 +1,13 @@
 # Talos Cluster Manager · 20 December 2026
 
+## Preview 24 · Management mode and control help
+
+Clusters, deployment details and fleet health identify Managed and Monitor only records. Select the badge to review what the current instance can do. These labels describe local capabilities. They do not detect other managers or confer new permissions.
+
+Ask TCM now explains dashboard navigation, terminal actions and additional controls across the console using explicit descriptions. Browser checks exercised all six dashboard scrolling controls and F2 Monitor without triggering navigation. Reviewed both themes and mobile badge help. The Release build, 72 isolated checks and privacy scan passed. No live infrastructure was used.
+
+A six-question local comparison with Granite enabled and disabled returned the same guide topics. Granite highlighted sentences for two questions. This small sample demonstrates the interface behavior only.
+
 ## Preview 23 · Running cluster import and manager notifications
 
 Under **Administration → Software updates**, admins can enable daily checks of the published quick-install image. Newer tags trigger a header link to release notes and copyable Compose and Kubernetes references. The deployment stays under operator control. Tests used isolated release metadata to check opt-in, restart, caching, invalid tags, notification visibility and disabling.

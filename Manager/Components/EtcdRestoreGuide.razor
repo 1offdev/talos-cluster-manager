@@ -52,8 +52,8 @@
                         </div>
                         <label>Local administrator password<input type="password" name="password" required autocomplete="current-password" /></label>
                         <div class="actions">
-                            <button type="submit" name="operation" value="record">Download recovery record</button>
-                            <button type="submit" name="operation" value="snapshot">Verify and download snapshot</button>
+                            <button data-ask-label="Download recovery record" data-ask-help="Saves the recovery information for this snapshot. Store it securely with your recovery materials." type="submit" name="operation" value="record">Download recovery record</button>
+                            <button data-ask-label="Verify and download snapshot" data-ask-help="Checks the snapshot before downloading it. Protect this file because it contains sensitive cluster data." type="submit" name="operation" value="snapshot">Verify and download snapshot</button>
                         </div>
                         <details>
                             <summary>Check a local copy offline</summary>

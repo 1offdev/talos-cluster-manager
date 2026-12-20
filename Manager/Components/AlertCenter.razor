@@ -19,7 +19,7 @@
                     <h2>Notifications</h2>
                     <p>In-app health alerts are always on. HTTPS webhook @(inbox.HasWebhook ? $"enabled · {inbox.Rules.Format} · {ModeName(inbox.AuthMode)}" : "off").</p>
                 </div>
-                <button type="button" disabled="@(busy || edit != null)" @onclick="StartEdit">Configure alerts</button>
+                <button data-ask-label="Configure alerts" data-ask-help="Opens alert rules and delivery settings for operational issues." type="button" disabled="@(busy || edit != null)" @onclick="StartEdit">Configure alerts</button>
             </div>
             <p>Completed clusters are checked in the background about every 30 seconds. Most recent check @(last?.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "pending").</p>
             @if (Jobs.Any(j => j.Status == "Complete") && (last == null || last < DateTime.UtcNow.AddMinutes(-3)))
@@ -156,10 +156,10 @@
                                             <div class="webhook-header" @key="header">
                                                 <label>Header name<input maxlength="64" placeholder="X-Example" autocomplete="off" spellcheck="false" @bind="header.Name" @bind:event="oninput" @bind:after="ResetFeedback" /></label>
                                                 <label>Header value<input type="password" maxlength="4096" autocomplete="off" @bind="header.Value" @bind:event="oninput" @bind:after="ResetFeedback" /></label>
-                                                <button type="button" disabled="@(credentials.Headers.Count == 1)" @onclick="() => RemoveHeader(header)">Remove</button>
+                                                <button type="button" disabled="@(credentials.Headers.Count == 1)" @onclick="() => RemoveHeader(header)" data-ask-label="Remove header" data-ask-help="Removes this header from the proposed webhook settings. Save to apply the change.">Remove</button>
                                             </div>
                                         }
-                                        <div><button type="button" disabled="@(credentials.Headers.Count >= 4)" @onclick="AddHeader"><Icon Name="plus" />Add header</button></div>
+                                        <div><button data-ask-label="Add header" data-ask-help="Adds a custom HTTP header to outbound webhook requests. Keep credentials private." type="button" disabled="@(credentials.Headers.Count >= 4)" @onclick="AddHeader"><Icon Name="plus" />Add header</button></div>
                                         break;
                                     case "MutualTls":
                                         <p>Choose the leaf client certificate and matching unencrypted private key in PEM format, up to 32 KiB each.</p>
@@ -172,7 +172,7 @@
                             </div>
                             <div class="webhook-test">
                                 <p>Testing sends a visible sample alert to the selected destination. It does not save changes.</p>
-                                <button type="button" disabled="@(credentials.Mode == "" || (!inbox.HasWebhook && string.IsNullOrWhiteSpace(endpoint)))" @onclick="Test">
+                                <button data-ask-label="Test webhook" data-ask-help="Sends a test notification to the configured destination. Check that the intended recipient receives it." type="button" disabled="@(credentials.Mode == "" || (!inbox.HasWebhook && string.IsNullOrWhiteSpace(endpoint)))" @onclick="Test">
                                     @(testing ? "Sending test…" : "Test webhook")
                                 </button>
                             </div>
@@ -181,8 +181,8 @@
                     </section>
                     @if (error != null) { <p class="warning" role="alert">@error</p> }
                     <div class="actions">
-                        <button type="button" @onclick="CancelEdit">Cancel</button>
-                        <button type="button" class="primary" disabled="@(!clear && credentials.Mode == "")" @onclick="Save">Save alert rules</button>
+                        <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" @onclick="CancelEdit">Cancel</button>
+                        <button data-ask-label="Save alert rules" data-ask-help="Applies your choices for detecting issues and sending notifications." type="button" class="primary" disabled="@(!clear && credentials.Mode == "")" @onclick="Save">Save alert rules</button>
                     </div>
                 </fieldset>
             }
@@ -200,7 +200,7 @@
                                     <td>
                                         @if (job != null)
                                         {
-                                            <button type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Name</button>
+                                            <button data-ask-label="Affected cluster" data-ask-help="Opens the deployment associated with this alert." type="button" class="text-link" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Name</button>
                                         }
                                         else { <span>Deployment @alert.JobId</span> }
                                     </td>
@@ -218,7 +218,7 @@
                                         }
                                         else
                                         {
-                                            <button type="button" disabled="@busy" @onclick="() => Acknowledge(alert.Id)">Acknowledge</button>
+                                            <button data-ask-label="Acknowledge" data-ask-help="Marks this alert as reviewed. The underlying issue can remain open." type="button" disabled="@busy" @onclick="() => Acknowledge(alert.Id)">Acknowledge</button>
                                         }
                                     </td>
                                 </tr>

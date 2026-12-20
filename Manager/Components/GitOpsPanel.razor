@@ -15,7 +15,7 @@
                 <h2 tabindex="-1" @ref="heading">@current.Name · @addon.Label</h2>
                 <p>@current.Plan.VCenter · @current.Plan.Vip · @addon.Namespace</p>
             </div>
-            <button type="button" @onclick="Back">All controllers</button>
+            <button data-ask-label="All controllers" data-ask-help="Clears the controller selection so you can compare GitOps activity across controllers." type="button" @onclick="Back">All controllers</button>
         </div>
         @if (blocked != null)
         {
@@ -103,7 +103,7 @@
             {
                 <div class="fleet-empty">
                     <p>No controllers match these filters.</p>
-                    <button type="button" class="text-link" @onclick="Reset">Clear filters</button>
+                    <button data-ask-label="Clear filters" data-ask-help="Resets the filters in this view so all matching records can be shown again. The records stay intact." type="button" class="text-link" @onclick="Reset">Clear filters</button>
                 </div>
             }
             else
@@ -147,7 +147,7 @@
                                         }
                                     </td>
                                     <td data-label="Action">
-                                        <button type="button" aria-label="@($"{action} · {app.Label} on {job.Name}")" @onclick="() => Open(job.Id, app.Id)">@action</button>
+                                        <button data-ask-label="@action" data-ask-help="Opens the controller details for this cluster. Review current installation and sync status before starting new work." type="button" aria-label="@($"{action} · {app.Label} on {job.Name}")" @onclick="() => Open(job.Id, app.Id)">@action</button>
                                     </td>
                                 </tr>
                             }

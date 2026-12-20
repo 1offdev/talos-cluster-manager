@@ -12,7 +12,7 @@
                 <option value="lastName">Last name</option>
             </select>
             <input type="search" name="term" aria-label="Directory search" placeholder="Enter at least two characters" required minlength="2" maxlength="128" autocomplete="off" />
-            <button type="submit" disabled><Icon Name="magnifying-glass" /> Search</button>
+            <button data-ask-label="Search" data-ask-help="Applies the search criteria entered above and shows matching results." type="submit" disabled><Icon Name="magnifying-glass" /> Search</button>
         </div>
         <p role="status"></p>
         <ul class="directory-results"></ul>

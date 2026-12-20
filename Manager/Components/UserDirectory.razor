@@ -41,7 +41,7 @@ else
                 </select>
                 <Icon Name="chevron-down" />
             </div>
-            <button type="submit"><Icon Name="magnifying-glass" /> <span>Search</span></button>
+            <button data-ask-label="Search users" data-ask-help="Filters the account list using your search criteria." type="submit"><Icon Name="magnifying-glass" /> <span>Search</span></button>
             @if (Filtered)
             {
                 <a href="/users" data-enhance-nav="false">Clear filters</a>

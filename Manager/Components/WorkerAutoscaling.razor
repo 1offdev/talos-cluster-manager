@@ -5,7 +5,7 @@
         <h3 id="worker-auto-title">Automatic scale-out</h3>
         @if (!editing && Job.Status == "Complete" && Available.Length > 0 && Job.Nodes.Length < 25 && Toolchain.Current.Ready)
         {
-            <button type="button" disabled="@(busy || policies == null)" @onclick="Begin">Configure scale-out</button>
+            <button data-ask-label="Configure scale-out" data-ask-help="Sets when pending workloads can trigger creation of additional worker VMs and how many are allowed." type="button" disabled="@(busy || policies == null)" @onclick="Begin">Configure scale-out</button>
         }
     </div>
     <p>TCM can add worker VMs when Kubernetes cannot place pods for lack of CPU or memory. A pod autoscaler changes how many pods run. Removing a VM always requires manual approval.</p>
@@ -26,7 +26,7 @@
             <div @key="policy.Revision" class="well">
                 <div class="row">
                     <strong>@WorkerPolicy.Label(policy.Pool) · limit @policy.Ceiling · @policy.Cooldown min cooldown</strong>
-                    <button type="button" disabled="@busy" aria-label="Disable scale-out for @WorkerPolicy.Label(policy.Pool)"
+                    <button data-ask-label="Disable" data-ask-help="Stops automatic scale-out for this worker group. Existing worker VMs remain." type="button" disabled="@busy" aria-label="Disable scale-out for @WorkerPolicy.Label(policy.Pool)"
                             @onclick="() => Save(policy)">Disable</button>
                 </div>
                 <p>@policy.State @if (policy.CheckedAt > 0) { <span>· @stamp.ToString("MMM d HH:mm:ss") UTC @(stale ? "· Stale" : "")</span> }</p>
@@ -74,7 +74,7 @@
         </div>
         <div class="actions">
             <button data-ask-label="Enable scale-out" data-ask-help="Matching pending pods can trigger VM creation up to the group limit, even outside maintenance windows." type="button" class="primary" disabled="@(busy || !valid || confirmation != Job.Name)" @onclick="() => Save(null)">Enable scale-out</button>
-            <button type="button" disabled="@busy" @onclick="Cancel">Cancel</button>
+            <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" disabled="@busy" @onclick="Cancel">Cancel</button>
         </div>
     }
     @if (error != null) { <p role="alert" class="warning">@error</p> }

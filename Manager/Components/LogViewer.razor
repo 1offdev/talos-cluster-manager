@@ -12,7 +12,7 @@
     @if (authorized)
     {
         <div class="actions">
-            <button type="button" aria-expanded="@showSettings.ToString().ToLowerInvariant()" aria-controls="log-settings" @onclick="ToggleSettings"><Icon Name="cog6-tooth" /><span>Log settings</span></button>
+            <button data-ask-label="Log settings" data-ask-help="Opens settings for the amount of log history to keep and the level of detail recorded." type="button" aria-expanded="@showSettings.ToString().ToLowerInvariant()" aria-controls="log-settings" @onclick="ToggleSettings"><Icon Name="cog6-tooth" /><span>Log settings</span></button>
             <a class="button" href="/logs/support" data-enhance-nav="false" download><Icon Name="arrow-down-tray" /><span>Support bundle</span></a>
         </div>
     }
@@ -58,8 +58,8 @@ else
                 <label><input data-ask-label="Temporary debug logging" data-ask-help="Adds operation steps for up to 15 minutes after saving. Restarting ends debug logging early." data-ask-value="toggle" type="checkbox" @bind="debug" /> Enable debug logging for 15 minutes from save</label>
                 <p>Debug includes additional operation steps. It ends automatically on timeout or restart. Sensitive values stay excluded.</p>
                 <div class="actions">
-                    <button type="button" @onclick="ToggleSettings">Cancel</button>
-                    <button type="button" class="primary" disabled="@(saving || Shrinking && !confirmed)" @onclick="Save">Save settings</button>
+                    <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" @onclick="ToggleSettings">Cancel</button>
+                    <button data-ask-label="Save settings" data-ask-help="Applies the changes in this settings form." type="button" class="primary" disabled="@(saving || Shrinking && !confirmed)" @onclick="Save">Save settings</button>
                 </div>
             </div>
         }
@@ -92,7 +92,7 @@ else
                 </div>
                 @if (query != "" || area != "" || severity != "")
                 {
-                    <button type="button" class="text-link" @onclick="Clear">Clear filters</button>
+                    <button data-ask-label="Clear filters" data-ask-help="Resets the filters in this view so all matching records can be shown again. The records stay intact." type="button" class="text-link" @onclick="Clear">Clear filters</button>
                 }
             </div>
             <div class="actions">
@@ -122,7 +122,7 @@ else
                                 <td class="severity" data-level="@entry.Level">@entry.Level</td>
                                 <td>@entry.Area</td>
                                 <td>@entry.Message</td>
-                                <td><button class="text-link" title="Filter by this reference" @onclick="() => Filter(entry.Reference)"><code>@entry.Reference</code></button></td>
+                                <td><button data-ask-label="Filter by reference" data-ask-help="Shows entries sharing this reference to trace a single operation or error." class="text-link" title="Filter by this reference" @onclick="() => Filter(entry.Reference)"><code>@entry.Reference</code></button></td>
                             </tr>
                         }
                     </tbody>
@@ -130,7 +130,7 @@ else
             </div>
             @if (filtered.Length > limit)
             {
-                <div><button @onclick="() => limit += 100">Show older entries (@(filtered.Length - limit) remaining)</button></div>
+                <div><button data-ask-label="Show older entries" data-ask-help="Displays up to 100 more matching log entries from the retained history." @onclick="() => limit += 100">Show older entries (@(filtered.Length - limit) remaining)</button></div>
             }
         }
         <p>The viewer and support bundle cover up to @OperationLog.Capacity recent events since startup. The bundle includes all levels recorded, regardless of filters, plus manager and tool versions. Review it before sharing.</p>

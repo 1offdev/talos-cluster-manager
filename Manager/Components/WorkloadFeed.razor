@@ -31,7 +31,7 @@
                     <input type="search" @bind="search" @bind:event="oninput" @bind:after="Reset" />
                 </label>
             </div>
-            <button type="button" aria-pressed="@issues" @onclick="() => { issues = !issues; Reset(); }">@(issues ? "Show all pods" : "Show unready pods only")</button>
+            <button data-ask-label="Pod readiness filter" data-ask-help="Switches between all pods and those that are not ready. This only filters the list." type="button" aria-pressed="@issues" @onclick="() => { issues = !issues; Reset(); }">@(issues ? "Show all pods" : "Show unready pods only")</button>
             <div class="scroll">
                 <table>
                     <thead><tr><th>Namespace / pod</th><th>Owner</th><th>Node</th><th>State</th><th>Ready</th><th>Restarts</th></tr></thead>
@@ -55,7 +55,7 @@
             <p>Showing @Math.Min(show, pods.Length) of @pods.Length matching pods. Includes completed jobs. @(Snapshot.Pods.Length >= 1000 ? "Results limited to the first 1,000 pods." : "")</p>
             @if (pods.Length > show)
             {
-                <button type="button" @onclick="() => show += 50">Show 50 more</button>
+                <button data-ask-label="Show 50 more" data-ask-help="Displays the next batch of workload entries in this view." type="button" @onclick="() => show += 50">Show 50 more</button>
             }
         </div>
     }
@@ -71,7 +71,7 @@
     {
         <div class="stack">
             <p>Newest 50 matching events from the last poll. Messages are withheld to protect credentials. @(Snapshot.Events.Length >= 1000 ? "Results limited to the first 1,000 events." : "")</p>
-            <button type="button" aria-pressed="@warnings" @onclick="() => warnings = !warnings">@(warnings ? "Show all events" : "Show warnings only")</button>
+            <button data-ask-label="Event warning filter" data-ask-help="Switches between all Kubernetes events and warnings so you can focus on problems." type="button" aria-pressed="@warnings" @onclick="() => warnings = !warnings">@(warnings ? "Show all events" : "Show warnings only")</button>
             @if (events.Length == 0)
             {
                 <p>No matching events.</p>

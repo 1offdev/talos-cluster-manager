@@ -21,7 +21,7 @@
                 </select>
             </label>
         }
-        <div><button type="button" disabled="@(!Paused && vm == "")" @onclick="Inspect">@(busy ? "Working…" : "Inspect live configuration")</button></div>
+        <div><button data-ask-label="Inspect live configuration" data-ask-help="Reads current settings from the selected node so you can compare them with the proposed changes." type="button" disabled="@(!Paused && vm == "")" @onclick="Inspect">@(busy ? "Working…" : "Inspect live configuration")</button></div>
         @if (view is { } report)
         {
             <p class="@(report.Drift ? "warning" : "success")" role="status">
@@ -46,7 +46,7 @@
                             @version.Source · @version.Snapshot.Digest[..16] · @Labels(version.Snapshot)
                             @if (!Paused && !report.Drift && MachineEdit.Differences(report.Current, version.Snapshot).Length > 0)
                             {
-                                <div><button type="button" @onclick="() => Review(version)">Review label rollback</button></div>
+                                <div><button data-ask-label="Review label rollback" data-ask-help="Shows the previous and current node labels before applying a reversal. Labels can affect workload scheduling." type="button" @onclick="() => Review(version)">Review label rollback</button></div>
                             }
                         </li>
                     }
@@ -84,7 +84,7 @@
                     </table>
                 </div>
                 <p class="warning">These changes can affect scheduling. Keep other configuration writers idle. The manager checks both Talos configurations and runs a no-reboot dry run before applying.</p>
-                <div><button type="button" @onclick="Clear">Cancel rollback</button></div>
+                <div><button data-ask-label="Cancel rollback" data-ask-help="Closes the label rollback review without changing the node." type="button" @onclick="Clear">Cancel rollback</button></div>
             }
             else
             {
@@ -107,7 +107,7 @@
                 <ConfirmationLabel For="machine-confirm" Value="@Confirmation" CopyLabel="machine confirmation" />
                 <input id="machine-confirm" autocomplete="off" @bind="confirm" @bind:event="oninput" />
             </div>
-            <div><button type="button" disabled="@(confirm != Confirmation || !Paused && rollback == null && value.Length == 0)" @onclick="Apply">
+            <div><button data-ask-label="Node labels" data-ask-help="Confirms the reviewed label operation. Scheduling rules can use these labels to choose nodes for new pods." type="button" disabled="@(confirm != Confirmation || !Paused && rollback == null && value.Length == 0)" @onclick="Apply">
                 @(Paused ? "Acknowledge current version" : rollback != null ? "Queue label rollback" : "Queue label change")
             </button></div>
         }

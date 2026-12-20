@@ -132,7 +132,7 @@
                         </div>
                     }
                     <div class="row" hidden="@Cleanup" id="setup-template-options">
-                        <button type="button" id="setup-template">Save layout as default</button>
+                        <button data-ask-label="Save layout as default" data-ask-help="Reuses this folder and resource pool layout as the starting point for future setups." type="button" id="setup-template">Save layout as default</button>
                         <span>Only names and the pool option are saved.</span>
                     </div>
                     <div class="stack" hidden="@Cleanup" data-apply>
@@ -150,9 +150,9 @@
                 <section class="stack" data-panel hidden>
                     <h2 tabindex="-1">Review vCenter changes</h2>
                     <div role="tablist" class="setup-tabs" aria-label="Review format" hidden>
-                        <button type="button" role="tab" id="tab-summary" aria-controls="panel-summary" aria-selected="true">Summary</button>
-                        <button type="button" role="tab" id="tab-govc" aria-controls="panel-script" tabindex="-1" aria-selected="false">govc</button>
-                        <button type="button" role="tab" id="tab-powercli" aria-controls="panel-script" tabindex="-1" aria-selected="false">PowerCLI</button>
+                        <button data-ask-label="Summary" data-ask-help="Shows the proposed vCenter changes together before execution." type="button" role="tab" id="tab-summary" aria-controls="panel-summary" aria-selected="true">Summary</button>
+                        <button data-ask-label="govc" data-ask-help="Shows the govc version of the reviewed vCenter setup for administrators who use the command line." type="button" role="tab" id="tab-govc" aria-controls="panel-script" tabindex="-1" aria-selected="false">govc</button>
+                        <button data-ask-label="PowerCLI" data-ask-help="Shows the PowerShell version of the reviewed vCenter setup for administrators who use PowerCLI." type="button" role="tab" id="tab-powercli" aria-controls="panel-script" tabindex="-1" aria-selected="false">PowerCLI</button>
                     </div>
                     <p id="setup-scripts-error" class="warning" hidden></p>
                     <div id="panel-script" class="stack" role="tabpanel" tabindex="0" hidden>
@@ -173,7 +173,7 @@
                             <div class="command-bar">
                                 <strong id="setup-script-name"></strong>
                                 <a class="button" id="download-script" download><Icon Name="arrow-down-tray" />Download</a>
-                                <button type="button" aria-label="Copy script"><Icon Name="document-duplicate" />Copy</button>
+                                <button data-ask-label="Copy" data-ask-help="Copies the displayed text to the clipboard without executing it." type="button" aria-label="Copy script"><Icon Name="document-duplicate" />Copy</button>
                             </div>
                             <span role="status"></span>
                             <pre tabindex="0" aria-labelledby="setup-script-name"><code id="setup-script"></code></pre>
@@ -181,7 +181,7 @@
                         <div class="command-block" id="setup-check">
                             <div class="command-bar">
                                 <strong>Dry run</strong>
-                                <button type="button" aria-label="Copy dry run command"><Icon Name="document-duplicate" />Copy</button>
+                                <button data-ask-label="Copy" data-ask-help="Copies the displayed text to the clipboard without executing it." type="button" aria-label="Copy dry run command"><Icon Name="document-duplicate" />Copy</button>
                             </div>
                             <p>From the download directory, run this read-only check. Follow the script’s instructions to apply changes separately.</p>
                             <pre><code></code></pre>
@@ -212,7 +212,7 @@
                             <div>
                                 <div class="actions confirmation-name">
                                     <label for="setup-confirm">Enter <strong id="setup-principal"></strong> to confirm</label>
-                                    <button type="button" class="copy" id="copy-principal" aria-label="Copy service account"><Icon Name="document-duplicate" /></button>
+                                    <button data-ask-label="Copy service account" data-ask-help="Copies the service account name for verification in vCenter." type="button" class="copy" id="copy-principal" aria-label="Copy service account"><Icon Name="document-duplicate" /></button>
                                     <span id="copy-result" role="status"></span>
                                 </div>
                                 <input id="setup-confirm" name="confirmation" required autocomplete="off" spellcheck="false" />
@@ -225,8 +225,8 @@
             <div id="setup-status" role="status" tabindex="-1"></div>
             <div class="actions">
                 <a class="button" data-enhance-nav="false" href="/?view=Connection">Cancel</a>
-                <button type="button" id="setup-back" hidden>Back</button>
-                <button type="submit" class="primary" disabled>Read inventory</button>
+                <button data-ask-label="Back" data-ask-help="Returns to the previous step so you can review your choices." type="button" id="setup-back" hidden>Back</button>
+                <button data-ask-label="Read inventory" data-ask-help="Reads the available vCenter resources for planning permissions and placement." type="submit" class="primary" disabled>Read inventory</button>
             </div>
         </form>
         <section class="well stack" hidden id="setup-complete">

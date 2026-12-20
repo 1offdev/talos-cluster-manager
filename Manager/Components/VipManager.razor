@@ -47,7 +47,7 @@
                             <td>
                                 @if (entry.Available)
                                 {
-                                    <button type="button" disabled="@busy" aria-label="Remove @entry.Address from pool" @onclick="() => confirm = entry.Address">Remove</button>
+                                    <button type="button" disabled="@busy" aria-label="Remove @entry.Address from pool" data-ask-label="Review VIP removal" data-ask-help="Opens a confirmation for removing this address from TCM. External network reservations are independent." @onclick="() => confirm = entry.Address">Remove</button>
                                 }
                                 else
                                 {
@@ -60,7 +60,7 @@
                             <tr class="vip-confirm"><td colspan="4"><div class="well stack" role="group" aria-label="Confirm VIP removal">
                                 <p>Remove <strong>@entry.Address</strong> from the approved pool? This changes only the manager’s list. Your network reservation stays in place.</p>
                                 <div class="actions">
-                                    <button type="button" disabled="@busy" @onclick="() => confirm = null">Cancel</button>
+                                    <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" disabled="@busy" @onclick="() => confirm = null">Cancel</button>
                                     <button type="button" class="danger" disabled="@busy" data-ask-label="Remove VIP" data-ask-help="Remove an unused address from the manager pool. Release any external reservation separately." @onclick="() => Remove(entry.Address)">Remove VIP</button>
                                 </div>
                             </div></td></tr>

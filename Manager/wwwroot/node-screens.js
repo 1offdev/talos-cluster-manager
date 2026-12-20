@@ -17,6 +17,8 @@ class TalosScreens extends HTMLElement {
                     const expand = button.ariaPressed !== "true";
                     button.ariaPressed = String(expand);
                     button.textContent = expand ? "Show all" : "Expand";
+                    button.dataset.askLabel = button.textContent;
+                    button.dataset.askHelp = expand ? "Restores the dashboard grid for all nodes on this page." : "Enlarges this node’s dashboard while other clients keep running.";
                     button.ariaLabel = button.textContent + " " + button.dataset.name;
                     this.fit?.();
                     button.scrollIntoView({block:"nearest"});
@@ -39,8 +41,13 @@ class TalosScreens extends HTMLElement {
         for (const pane of this.panes) {
             for (const control of pane.controls) {
                 control.disabled = !pane.ready || pane.busy;
-                if (control.dataset.action === "end")
-                    control.textContent = pane.screen === "summary" ? "Follow tail" : "End";
+                if (control.dataset.action === "end") {
+                    const summary = pane.screen === "summary";
+                    control.textContent = control.dataset.askLabel = summary ? "Follow tail" : "End";
+                    control.dataset.askHelp = summary
+                        ? "Jumps to the latest console messages and resumes automatic scrolling as new messages arrive."
+                        : "Moves to the end of this node’s current list. Home returns to the beginning.";
+                }
                 if (control.hasAttribute("aria-pressed"))
                     control.ariaPressed = String(pane.screen === control.dataset.action);
             }
@@ -99,7 +106,8 @@ class TalosScreens extends HTMLElement {
         }
         this.refreshControls();
         this.status.textContent = reason;
-        this.toggle.textContent = "Start dashboards";
+        this.toggle.textContent = this.toggle.dataset.askLabel = "Start dashboards";
+        this.toggle.dataset.askHelp = "Opens a read-only Talos dashboard for each selected node. Select a single node first to limit the number of clients.";
     }
 
     async start() {
@@ -111,7 +119,8 @@ class TalosScreens extends HTMLElement {
         }
         const session = this.session = new AbortController();
         this.setAttribute("running", "");
-        this.toggle.textContent = "Stop dashboards";
+        this.toggle.textContent = this.toggle.dataset.askLabel = "Stop dashboards";
+        this.toggle.dataset.askHelp = "Closes the active dashboard clients on this page and releases their resources. The nodes and their workloads keep running.";
         this.status.textContent = "Opening dashboards…";
         const form = this.querySelector("form");
         let last = Date.now();

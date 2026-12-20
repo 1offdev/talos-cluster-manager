@@ -98,7 +98,7 @@
                 </div>
                 <div class="actions">
                     <a href="/groups" data-enhance-nav="false">Cancel</a>
-                    <button type="submit" class="primary">@(group == null ? "Create group" : "Save changes")</button>
+                    <button data-ask-label="Save group" data-ask-help="Saves group membership and access settings. Review which users inherit the group’s cluster permissions." type="submit" class="primary">@(group == null ? "Create group" : "Save changes")</button>
                 </div>
             </form>
         }

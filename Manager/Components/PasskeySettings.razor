@@ -40,7 +40,7 @@ else
                             <input id="remove-@id" name="password" type="password" maxlength="1024" autocomplete="current-password" required />
                         </div>
                         <div>
-                            <button type="submit" class="danger" disabled>Remove passkey</button>
+                            <button data-ask-label="Remove passkey" data-ask-help="Removes this sign-in method from TCM. Make sure another method works first." type="submit" class="danger" disabled>Remove passkey</button>
                         </div>
                         <p role="status">Checking browser support…</p>
                     </form>
@@ -60,7 +60,7 @@ else
                 <label for="passkey-password">Current @PasswordKind password</label>
                 <input id="passkey-password" name="password" type="password" maxlength="1024" autocomplete="current-password" required />
             </div>
-            <div><button type="submit" id="passkey-register" disabled>Add passkey</button></div>
+            <div><button data-ask-label="Add passkey" data-ask-help="Starts registration with your browser or password manager for future sign-ins." type="submit" id="passkey-register" disabled>Add passkey</button></div>
             <p role="status">Checking passkey support…</p>
         </form>
     }

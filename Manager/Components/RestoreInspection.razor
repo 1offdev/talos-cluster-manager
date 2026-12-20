@@ -6,10 +6,10 @@
     <div class="stack">
         <p>Read-only check of VM IDs, names, ownership markers, disk identities and placement. Looks for additional VMs with the same deployment prefix. Visibility depends on vCenter permissions and the configured inventory scope.</p>
         <div class="row">
-            <button type="button" disabled="@busy" @onclick="Inspect">@(busy ? "Checking inventory…" : "Compare VM inventory")</button>
+            <button data-ask-label="Compare VM inventory" data-ask-help="Compares recorded machines with current vCenter inventory to identify changes since backup." type="button" disabled="@busy" @onclick="Inspect">@(busy ? "Checking inventory…" : "Compare VM inventory")</button>
             @if (busy)
             {
-                <button type="button" @onclick="Cancel">Cancel inspection</button>
+                <button data-ask-label="Cancel inspection" data-ask-help="Stops the current inspection without applying a recovery." type="button" @onclick="Cancel">Cancel inspection</button>
             }
         </div>
         @if (error != null)

@@ -32,8 +32,8 @@
         </div>
         <p>Zero idle runners saves capacity between jobs. Each runner requests 0.5 CPU and 1 GiB of memory, with limits of 2 CPU and 4 GiB. Scaling creates pods on available nodes.</p>
         <div class="actions">
-            <button type="button" @onclick="Cancelled">Cancel</button>
-            <button type="button" @onclick="Review">Review runner scale set</button>
+            <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" @onclick="Cancelled">Cancel</button>
+            <button data-ask-label="Review runner scale set" data-ask-help="Reviews the target GitHub account and runner settings before registration." type="button" @onclick="Review">Review runner scale set</button>
         </div>
     }
     else
@@ -49,8 +49,8 @@
                 <input id="runner-confirm" @bind="confirmation" @bind:event="oninput" autocomplete="off" disabled="@busy" />
             </div>
             <div class="actions">
-                <button type="button" @onclick="Back" disabled="@busy">Back</button>
-                <button type="button" class="primary" disabled="@(busy || confirmation != Job.Name)" @onclick="Install">Register runners</button>
+                <button data-ask-label="Back" data-ask-help="Returns to the previous step so you can review your choices." type="button" @onclick="Back" disabled="@busy">Back</button>
+                <button data-ask-label="Register runners" data-ask-help="Configures the selected runner scale set so GitHub Actions jobs can run on this cluster." type="button" class="primary" disabled="@(busy || confirmation != Job.Name)" @onclick="Install">Register runners</button>
             </div>
         </div>
     }

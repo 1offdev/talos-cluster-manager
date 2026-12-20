@@ -7,7 +7,7 @@
             <h2>Cluster security</h2>
             <p>Read-only checks refresh every minute while open. Review items may include intentional exceptions.</p>
         </div>
-        <button type="button" disabled="@busy" @onclick="Refresh">Refresh checks</button>
+        <button data-ask-label="Refresh checks" data-ask-help="Repeats the cluster security checks to see whether the findings have changed." type="button" disabled="@busy" @onclick="Refresh">Refresh checks</button>
     </div>
     @if (busy)
     {
@@ -37,7 +37,7 @@
     }
     <div class="row">
         <h2>Security integrations</h2>
-        <button type="button" @onclick="OpenIntegrations">Manage integrations</button>
+        <button data-ask-label="Manage integrations" data-ask-help="Opens the cluster’s integration controls to review installed components and available options." type="button" @onclick="OpenIntegrations">Manage integrations</button>
     </div>
     @if (history == null)
     {

@@ -7,6 +7,7 @@
         <div role="status">
             <div class="ops-name">
                 <StepTitle>@Job.Plan.Name</StepTitle>
+                @if (Job.Status != "Destroyed") { <ManagementMode Imported="Job.Plan.Imported" /> }
                 <span data-ask-value="display" data-ask-label="Deployment status" class="badge" data-status="@Job.Status">@Job.Status</span>
             </div>
             <p data-ask-group data-ask-label="Node plan" data-ask-topic="" data-ask-help="@Job.Plan.LayoutHelp()"><strong>Node plan</strong> · @Job.Plan.LayoutSummary()</p>
@@ -38,7 +39,7 @@
             </div>
             @if (current != "Activity")
             {
-                <button type="button" class="text-link" @onclick='() => current = "Activity"'>View activity</button>
+                <button data-ask-label="View activity" data-ask-help="Opens the deployment history so you can inspect progress, failures and recovery actions." type="button" class="text-link" @onclick='() => current = "Activity"'>View activity</button>
             }
         </div>
     }
@@ -100,7 +101,7 @@
         }
         else if (Job.Status is "Teardown queued" or "Destroying" && Job.Allows(ClusterAction.Cancel))
         {
-            <div><button type="button" disabled="@busy" @onclick="() => Change(false)">Stop teardown</button></div>
+            <div><button data-ask-label="Stop teardown" data-ask-help="Requests a stop before further removal steps. Already deleted resources cannot be recovered by stopping." type="button" disabled="@busy" @onclick="() => Change(false)">Stop teardown</button></div>
             <p>Stopping prevents further deletions. An in-flight task may finish.</p>
         }
         else if (Job.Status == "Stopping teardown")
@@ -120,8 +121,8 @@
             <div class="well stack">
                 <p>Stop this deployment? In-flight tasks may finish in vCenter. Created VMs will remain in place.</p>
                 <div class="actions">
-                    <button type="button" disabled="@busy" @onclick="() => confirm = false">Keep running</button>
-                    <button type="button" disabled="@busy" @onclick="() => Change(false)">Confirm cancellation</button>
+                    <button data-ask-label="Keep running" data-ask-help="Dismisses the cancellation prompt and lets the deployment continue." type="button" disabled="@busy" @onclick="() => confirm = false">Keep running</button>
+                    <button data-ask-label="Confirm cancellation" data-ask-help="Requests that deployment stop. VMs already created remain in vCenter for review." type="button" disabled="@busy" @onclick="() => Change(false)">Confirm cancellation</button>
                 </div>
             </div>
         }
@@ -194,7 +195,7 @@
             {
                 <div class="row">
                     <p>Latest activity · @latest</p>
-                    <button type="button" class="text-link" @onclick='() => current = "Activity"'>View activity</button>
+                    <button data-ask-label="View activity" data-ask-help="Opens the deployment history so you can inspect progress, failures and recovery actions." type="button" class="text-link" @onclick='() => current = "Activity"'>View activity</button>
                 </div>
             }
             <details>

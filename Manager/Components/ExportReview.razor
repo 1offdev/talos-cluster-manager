@@ -28,7 +28,7 @@
         @if (Verify)
         {
             <p>Check the current bootstrap revision, controller ownership and workload readiness. Successful verification records the result and starts health monitoring. This does not modify Kubernetes.</p>
-            <button type="button" disabled="@(app == "")" @onclick="Check">Verify ownership</button>
+            <button data-ask-label="Verify ownership" data-ask-help="Checks who manages the selected integration before preparing a GitOps handoff." type="button" disabled="@(app == "")" @onclick="Check">Verify ownership</button>
         }
         else
         {
@@ -85,7 +85,7 @@
                     }
                     <p class="warning">Review the existing resources and compare values before merging. Do not uninstall the existing release. Stop manual Helm changes after adoption.</p>
                 }
-                <button type="button" @onclick="Preview">Review manifest</button>
+                <button data-ask-label="Review manifest" data-ask-help="Previews the Kubernetes configuration you would store in Git. Review the target and settings before publishing." type="button" @onclick="Preview">Review manifest</button>
             }
         }
     }
@@ -94,17 +94,17 @@
         <strong>@review.Path</strong>
         <p>@AddOn.Get(controller).Label · @AddOn.Get(app).Label @AddOn.Get(app).Version · @review.Body.Length.ToString("N0") characters</p>
         <div class="actions">
-            <button type="button" @onclick="ResetReview">Back</button>
-            <button type="button" @onclick="Download">Download YAML</button>
+            <button data-ask-label="Back" data-ask-help="Returns to the previous step so you can review your choices." type="button" @onclick="ResetReview">Back</button>
+            <button data-ask-label="Download YAML" data-ask-help="Saves the reviewed manifest for inspection or a manual commit to your repository." type="button" @onclick="Download">Download YAML</button>
             <CopyValue Value="@review.Body" Label="full manifest" />
         </div>
         <pre class="scroll git-export" tabindex="0" aria-label="Manifest preview"><code>@PageText</code></pre>
         @if (Pages > 1)
         {
             <div class="actions">
-                <button type="button" disabled="@(page == 0)" @onclick="() => page--">Previous</button>
+                <button data-ask-label="Previous" data-ask-help="Shows the preceding page of results." type="button" disabled="@(page == 0)" @onclick="() => page--">Previous</button>
                 Page @(page + 1) of @Pages
-                <button type="button" disabled="@(page + 1 == Pages)" @onclick="() => page++">Next</button>
+                <button data-ask-label="Next" data-ask-help="Shows the following page of results." type="button" disabled="@(page + 1 == Pages)" @onclick="() => page++">Next</button>
             </div>
         }
         <p>Sync <code>@directory</code> with <strong>Sync infrastructure across namespaces</strong> enabled. In a directory with an existing kustomization file, add the filename to its resources list. Verify GitOps ownership after reconciliation.</p>
@@ -124,9 +124,9 @@
             }
             <ConfirmationLabel For="pr-confirm" Value="@Job.Name" Purpose="create a draft pull request" />
             <input id="pr-confirm" autocomplete="off" @bind="confirm" @bind:event="oninput" />
-            <button type="button" class="primary" disabled="@(Blocked || confirm != Job.Name || Previous?.State is "Running" or "Queued")" @onclick="Submit">Create draft pull request</button>
+            <button data-ask-label="Create draft pull request" data-ask-help="Publishes the proposed files to a branch and opens a draft pull request for review. Check the target repository first." type="button" class="primary" disabled="@(Blocked || confirm != Job.Name || Previous?.State is "Running" or "Queued")" @onclick="Submit">Create draft pull request</button>
         }
-        else { <button type="button" @onclick="() => publish = true">Deploy through GitOps</button> }
+        else { <button data-ask-label="Deploy through GitOps" data-ask-help="Opens the publishing options for the reviewed manifest. Check which repository and branch the controller watches." type="button" @onclick="() => publish = true">Deploy through GitOps</button> }
     }
     @if (busy) { <div class="work-status" role="status"><i class="work-spinner" aria-hidden="true"></i>Working…</div> }
     @if (message != null) { <p role="status">@message</p> }

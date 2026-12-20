@@ -39,7 +39,7 @@
                 <div class="row">
                     <strong>@changes of @comparison.Length attributes differ</strong>
                     <label><input data-ask-label="Differences only" type="checkbox" @bind="differences" /> Differences only</label>
-                    <button type="button" disabled="@pending" @onclick="Refresh">@(pending ? "Checking…" : "Refresh comparison")</button>
+                    <button data-ask-label="Refresh comparison" data-ask-help="Reads the latest available information to compare the selected clusters again." type="button" disabled="@pending" @onclick="Refresh">@(pending ? "Checking…" : "Refresh comparison")</button>
                 </div>
                 <p>Current saved capacity and last health samples. Health refreshes every 30 seconds. Timestamps are UTC.</p>
                 @if (error != null) { <p class="warning">@error</p> }

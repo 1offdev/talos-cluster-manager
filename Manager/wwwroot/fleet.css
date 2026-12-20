@@ -153,3 +153,31 @@
     .check-finding { grid-template-columns: 1fr; gap: .25rem; }
     .check-finding > div:first-child { flex-direction: row; gap: .5rem; }
 }
+
+.management-mode { display: inline-flex; vertical-align: middle; }
+.fleet-table .management-mode { display: flex; margin-block-start: .25rem; }
+button.mode-badge {
+    min-height: 1.625rem;
+    padding: .125rem .5rem;
+    font-size: .8125rem;
+    font-weight: 550;
+    white-space: nowrap;
+    color: var(--link);
+    border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+    background: color-mix(in srgb, currentColor 6%, var(--surface));
+    cursor: help;
+}
+button.mode-badge[data-imported="yes"] { color: var(--text); background: var(--quiet); }
+button.mode-badge:hover { border-color: currentColor; }
+.mode-description {
+    width: min(24rem, 90vw);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--control-border);
+    border-radius: var(--round);
+    padding: 1rem;
+    white-space: normal;
+    text-align: start;
+    font-size: .9375rem; font-weight: 400; line-height: 1.5;
+}
+.mode-description strong { display: block; margin-bottom: .25rem; }

@@ -56,7 +56,7 @@
             <span data-ask-topic="tls" data-ask-label="TLS verification" class="trust-note"><Icon Name="lock-closed" /> TLS verification required</span>
             @if (Saved is not null)
             {
-                <button type="button" @onclick="OnCancel">Cancel</button>
+                <button data-ask-label="Cancel" data-ask-help="Dismisses this step without confirming the pending action." type="button" @onclick="OnCancel">Cancel</button>
             }
             <button data-ask-label="Test or save connection" data-ask-help="First test TLS, credentials and inventory access. After a successful test, choose Save and continue to store this connection." type="submit" class="primary">
                 @(busy ? (tested ? "Saving…" : "Testing…") : (tested ? "Save and continue" : "Test connection"))

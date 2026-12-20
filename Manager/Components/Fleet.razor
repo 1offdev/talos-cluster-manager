@@ -14,7 +14,7 @@
     var entry = machines.FirstOrDefault(m => (m.Job.Id, m.Node.Id) == selected);
     <section class="machine-detail stack" aria-label="Machine details">
         <div class="row">
-            <button type="button" @ref="back" @onclick="CloseMachine">Back to machines</button>
+            <button data-ask-label="Back to machines" data-ask-help="Returns to the machine list." type="button" @ref="back" @onclick="CloseMachine">Back to machines</button>
             @if (entry.Job != null)
             {
                 <span>@entry.Job.Plan.Name · @entry.Node.Name</span>
@@ -79,7 +79,7 @@
         <span role="status">@(Machines ? rows.Length : clusters.Length) of @(Machines ? machines.Length : Jobs.Length) @(Machines ? machines.Length == 1 ? "machine" : "machines" : Jobs.Length == 1 ? "cluster" : "clusters")</span>
         @if (filter != "" || search != "")
         {
-            <button type="button" class="text-link" @onclick='() => search = filter = ""'>Clear filters</button>
+            <button data-ask-label="Clear filters" data-ask-help="Resets the filters in this view so all matching records can be shown again. The records stay intact." type="button" class="text-link" @onclick='() => search = filter = ""'>Clear filters</button>
         }
     </div>
     <div class="fleet-table" role="region" tabindex="0" aria-label="@(Machines ? "Machine inventory" : "Cluster inventory")">
@@ -136,6 +136,7 @@
                         var expected = job.Nodes.Count(n => !n.Removed);
                         <tr @key="job.Id" data-ask-context="@SelectionContext.For(job.Plan)">
                             <td data-ask-group data-ask-label="Cluster" data-ask-topic="" data-ask-help="@job.Plan.LayoutHelp()" data-label="Cluster"><button data-ask-primary type="button" class="text-link" data-ask-value="display" @onclick="() => Selected.InvokeAsync(job.Id)">@job.Plan.Name</button>
+                            @if (job.Status != "Destroyed") { <ManagementMode Imported="job.Plan.Imported" /> }
                             <small>@job.Plan.LayoutSummary()</small>
                             @if (job.Plan.Profile != null) { <small>Environment · @job.Plan.Profile</small> }
                             @if (job.Plan.Labels != null) { <small>@job.Plan.Labels</small> }</td>

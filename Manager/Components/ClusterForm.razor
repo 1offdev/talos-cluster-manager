@@ -45,7 +45,7 @@
                                 </select>
                                 <Icon Name="chevron-down" />
                             </div>
-                            <button type="button" class="text-link" aria-expanded="@showPool" @onclick="() => showPool = !showPool">@(showPool ? "Close VIP pool" : "Manage VIP pool")</button>
+                            <button data-ask-label="Manage VIP pool" data-ask-help="Shows or hides the reserved address list without leaving cluster setup." type="button" class="text-link" aria-expanded="@showPool" @onclick="() => showPool = !showPool">@(showPool ? "Close VIP pool" : "Manage VIP pool")</button>
                         </div>
                     </div>
                     @if (showPool)
@@ -69,7 +69,7 @@
                                         }
                                     </select>
                                 </label>
-                                <div><button type="button" disabled="@(source == 0)" @onclick="() => LoadTemplate(null)"><Icon Name="document-duplicate" /> Clone configuration</button></div>
+                                <div><button data-ask-label="Clone configuration" data-ask-help="Uses another deployment’s settings as a starting point for a new cluster. Check placement and reserve a different VIP." type="button" disabled="@(source == 0)" @onclick="() => LoadTemplate(null)"><Icon Name="document-duplicate" /> Clone configuration</button></div>
                             }
                             <label>Import YAML (32 KiB maximum)
                                 <InputFile accept=".yaml,.yml" OnChange="e => LoadTemplate(e.File)" />
@@ -106,7 +106,7 @@
                         <h2>Placement</h2>
                         @if (review is null)
                         {
-                            <button type="button" @onclick="Refresh"><Icon Name="arrow-path" /> Refresh inventory</button>
+                            <button data-ask-label="Refresh inventory" data-ask-help="Reloads the available vCenter resources. Use it after changes to permissions or placement." type="button" @onclick="Refresh"><Icon Name="arrow-path" /> Refresh inventory</button>
                         }
                     </div>
                     @if (review is null)
@@ -311,7 +311,7 @@
                         @foreach (var g in groups)
                         {
                             <section class="well stack" @key="g">
-                                <div class="row"><h3>@g.Name</h3><button type="button" @onclick="() => groups.Remove(g)">Remove group</button></div>
+                                <div class="row"><h3>@g.Name</h3><button data-ask-label="Remove group" data-ask-help="Removes this worker group from the proposed cluster layout. Review the resulting node count before deployment." type="button" @onclick="() => groups.Remove(g)">Remove group</button></div>
                                 @if (g.Name == "runner")
                                 {
                                     <p>ARC scales runner pods within these VMs. Install ARC separately. Isolate untrusted builds in a dedicated cluster.</p>
@@ -358,9 +358,9 @@
                             <div class="actions">
                                 @if (ActiveProfile != null)
                                 {
-                                    <button type="button" disabled="@(!PlacementReady)" @onclick="() => SaveProfile(true)">Update @profile</button>
+                                    <button data-ask-label="Update profile" data-ask-help="Replaces the saved placement choices for this profile. Running machines stay where they are." type="button" disabled="@(!PlacementReady)" @onclick="() => SaveProfile(true)">Update @profile</button>
                                 }
-                                <button type="button" disabled="@(!PlacementReady || string.IsNullOrWhiteSpace(profileName))" @onclick="() => SaveProfile(false)"><Icon Name="plus" /> Save new profile</button>
+                                <button data-ask-label="Save new profile" data-ask-help="Saves the selected placement for reuse when creating clusters." type="button" disabled="@(!PlacementReady || string.IsNullOrWhiteSpace(profileName))" @onclick="() => SaveProfile(false)"><Icon Name="plus" /> Save new profile</button>
                             </div>
                         </div>
                     </details>
@@ -434,7 +434,7 @@
             }
             @if (review is not null)
             {
-                <button type="button" @onclick="Edit">Edit settings</button>
+                <button data-ask-label="Edit settings" data-ask-help="Returns to configuration so you can change the proposed cluster before deployment." type="button" @onclick="Edit">Edit settings</button>
             }
             <button data-ask-topic="create" data-ask-label="@(review is null ? "Run preflight" : "Deploy")"
                     data-ask-help="@(review is null ? "Checks the proposed configuration before you commit. Resolve missing placement choices and review capacity first." : "Starts a background deployment that creates VMs. Check the review and acknowledge any warnings first.")" class="primary" type="submit" disabled="@(!Resolved || (review?.CiliumVersion != null && !acceptCilium) || (review?.Groups?.Any(g => g.Folder != null) == true && !acceptOverrides) || (review?.NewPool != null && !acceptPool) || (review?.Folder?.Occupied == true && !acceptOccupied))">

@@ -84,7 +84,7 @@
                 <div class="actions">
                     @if (current != null)
                     {
-                        <button class="danger" name="action" value="disable" formnovalidate>Disable discovery</button>
+                        <button data-ask-label="Disable discovery" data-ask-help="Turns off directory searches. Existing linked identities are managed separately." class="danger" name="action" value="disable" formnovalidate>Disable discovery</button>
                     }
                     <a href="/users" data-enhance-nav="false">Users</a>
                     <button data-ask-label="Test and save directory" data-ask-help="Tests a username search. Check identity mapping separately before linking users." class="primary" name="action" value="save">Test and save</button>

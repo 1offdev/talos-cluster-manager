@@ -40,6 +40,40 @@ internal static class IntegrationHealthChecks
             throw new Exception("Failed Flux reads affected independent controllers or missed an alert.");
         await CheckFleet(db, job, monitor);
         commands.Unavailable = false;
+        var imported = new Job { Name = "import-test", Vip = "192.0.2.35", Status = "Complete",
+            Plan = job.Plan with { Imported = true, Name = "import-test" } };
+        db.Add(imported);
+        await db.SaveChangesAsync();
+        imported.Kubeconfig = vault.Seal("kubeconfig-" + imported.Id, "test");
+        await db.SaveChangesAsync();
+        var reader = new Fixture(imported.Plan) { NoArgo = true };
+        var observations = new ObservationMonitor(factory, reader, vault, scratch, new ClusterMonitor(factory, scratch, reader, vault));
+        async Task<GitOpsFleetResult> Observe()
+        {
+            if (await observations.ScanIntegrations(imported.Id, abort) != null)
+                throw new Exception("Discovery changed installation alerts.");
+            return await ConsoleService.ReadGitOpsFleet(db, observations, abort);
+        }
+        var observed = await Observe();
+        if (observed.Rows.Any(row => row.JobId == imported.Id) ||
+            observed.Observed(imported.Id, "flux") is not { Health.State: "Healthy", Sync.State: "Healthy" } ||
+            observed.Observed(imported.Id, "argo") is not { Health.State: "Not detected", NeedsAttention: false, Sync: null })
+            throw new Exception("Monitor-only GitOps confused observed status with installation history.");
+        var partial = IntegrationProbe.Parse("flux", imported.Plan, Workloads(["deployment/source-controller"], 1), discovery: true);
+        if (partial.State != "Partial match" || !partial.NeedsAttention)
+            throw new Exception("A partial Flux installation was mistaken for absence or readiness.");
+        reader.NoArgo = false;
+        reader.Unavailable = true;
+        observed = await Observe();
+        if (observed.Observed(imported.Id, "flux") is not { Sync.State: "Unavailable", NeedsAttention: true } ||
+            observed.Observed(imported.Id, "argo") is not { Health.State: "Healthy", Sync.State: "Healthy" } ||
+            reader.Writes.Count != 0 || JsonSerializer.Serialize(observed).Contains(Sensitive))
+            throw new Exception("Imported controller observations failed isolation or privacy checks.");
+        observations.ForgetInactiveIntegrations([]);
+        if (observations.ImportedGitOps(imported.Id).Length != 0) throw new Exception("Retained inactive observations.");
+        db.Remove(imported);
+        await db.SaveChangesAsync();
+        Console.WriteLine("PASS monitor-only controller discovery, absent controller, independent sync failures and no installation records");
         monitor.ForgetInactiveIntegrations([]);
         if (monitor.LatestIntegration(job.Id, sample) != null) throw new Exception("Inactive cluster still sampled.");
         using var client = new HttpClient(new RejectRequests());
@@ -120,6 +154,7 @@ internal static class IntegrationHealthChecks
             fleet.Rows[^1].JobId != jobs[1].Id || fleet.Rows.Any(row => row.Sync != null))
             throw new Exception("Fleet failed to bound installation-only entries in descending order.");
         await transaction.RollbackAsync();
+        foreach (var fixture in jobs) db.Entry(fixture).State = EntityState.Detached;
         Console.WriteLine("PASS GitOps fleet ordering, limit, cached health, lifecycle and privacy");
     }
 
@@ -211,12 +246,12 @@ internal static class IntegrationHealthChecks
         }
     });
 
-    private static string Workloads(string[] targets, int ready) => JsonSerializer.Serialize(new
+    internal static string Workloads(string[] targets, int ready) => JsonSerializer.Serialize(new
     {
         kind = "List",
         items = targets.Select(target => new
         {
-            kind = target.StartsWith("daemonset/") ? "DaemonSet" : "Deployment",
+            kind = target.StartsWith("daemonset/") ? "DaemonSet" : target.StartsWith("statefulset/") ? "StatefulSet" : "Deployment",
             metadata = new { name = target.Split('/')[1], generation = 1 },
             spec = new { replicas = 1 },
             status = new
@@ -239,7 +274,7 @@ internal static class IntegrationHealthChecks
 
     internal sealed class Fixture(Plan plan) : ITools
     {
-        internal bool Unavailable, InvalidPool, DenyAdmission, ExistingRoute, MoreGateways, WrongAddress;
+        internal bool NoArgo, Unavailable, InvalidPool, DenyAdmission, ExistingRoute, MoreGateways, WrongAddress;
         internal Dictionary<string, JsonNode> Writes = [];
 
         public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
@@ -262,6 +297,7 @@ internal static class IntegrationHealthChecks
                     {
                         spec = new { addresses = new[] { plan.GatewayVip + "/32" }, autoAssign = InvalidPool }
                     }));
+                    if (NoArgo && args.Contains("argocd")) return Ok("""{"items":[]}""");
                     if (args[1].StartsWith("storageclass/")) return Ok(Writes["StorageClass"].ToJsonString());
                     if (args[1].StartsWith("gatewayclass.")) return Ok(Gateway());
                     if (args[1].StartsWith("gitrepositories.")) return Unavailable ? Fail() : Ok(Flux(plan));

@@ -129,7 +129,7 @@ See [cluster maintenance](MAINTENANCE.md) for scheduling, Kubernetes patches, cl
 
 ## Rolling Talos upgrades
 
-**Check Talos versions** compares live node versions with the saved deployment and identifies the next approved patch. **Up to date** refers to the newest verified patch bundled here. The separate Kubernetes link opens **Maintenance** with the patch operation selected for review.
+**Check Talos versions** compares live node versions with the saved deployment and identifies the next patch offered by this TCM build. **No further patch in TCM** means the configured upgrade path ends here. Newer upstream versions may exist. The separate Kubernetes link opens **Maintenance** with the patch operation selected for review.
 
 Each node pulls a VMware installer container image from Image Factory during its upgrade. An OVA upload applies only to VM creation. For a restricted network, expand **Installer download and restricted networks** for the exact installer reference and a copyable command to create a local OCI cache. Configure a trusted registry mirror separately before relying on that cache.
 

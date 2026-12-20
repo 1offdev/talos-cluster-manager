@@ -1,6 +1,7 @@
 """Exercise approved or upstream candidate CLI contracts in a disposable repository copy."""
 import argparse
 import contextlib
+import copy
 import hashlib
 import io
 import json
@@ -45,8 +46,9 @@ def digest(text):
     return text
 
 
-def release(project):
-    data = json.loads(fetch(f"https://api.github.com/repos/{project}/releases/latest"))
+def release(project, target=None):
+    ref = "tags/v" + version("v" + target) if target else "latest"
+    data = json.loads(fetch(f"https://api.github.com/repos/{project}/releases/{ref}"))
     if data["draft"] or data["prerelease"]:
         raise ValueError("Only stable releases can be tested")
     return version(data["tag_name"]), {a["name"]: a["digest"] for a in data["assets"]}
@@ -67,47 +69,54 @@ def archived_tool(name, pins, url, member, archive):
             return hashlib.file_digest(executable, "sha256").hexdigest()
 
 
-def latest(approved):
-    govc, gov = release("vmware/govmomi")
-    talos, ctl = release("siderolabs/talos")
-    kube = version(fetch("https://dl.k8s.io/release/stable.txt").decode().strip())
-    helm, _ = release("helm/helm")
-    litestream, assets = release("benbjohnson/litestream")
-    platforms = {}
-    for target, pins in approved["Platforms"].items():
-        system, arch = target.split("-")
-        file = f"govc_{system.title()}_{'x86_64' if arch == 'amd64' else arch}.tar.gz"
-        archive = digest(gov[file].removeprefix("sha256:"))
-        binary = archived_tool("Govc", pins,
-                               f"https://github.com/vmware/govmomi/releases/download/v{govc}/{file}",
-                               "govc", archive)
-        helm_url = f"https://get.helm.sh/helm-v{helm}-{target}.tar.gz"
-        helm_archive = digest(fetch(helm_url + ".sha256").decode().strip())
-        helm_binary = archived_tool("Helm", pins, helm_url, target + "/helm", helm_archive)
-        cpu = "x86_64" if arch == "amd64" else arch
-        file = f"litestream-{litestream}-{system}-{cpu}.tar.gz"
-        ls_archive = digest(assets[file].removeprefix("sha256:"))
-        ls_binary = archived_tool("Litestream", pins,
-                                  f"https://github.com/benbjohnson/litestream/releases/download/v{litestream}/{file}",
-                                  "litestream", ls_archive)
-        url = f"https://dl.k8s.io/release/v{kube}/bin/{system}/{arch}/kubectl.sha256"
-        platforms[target] = dict(GovcArchive=archive, Govc=binary,
-                                 Helm=helm_binary, HelmArchive=helm_archive,
-                                 Litestream=ls_binary, LitestreamArchive=ls_archive,
-                                 Talosctl=digest(ctl["talosctl-" + target].removeprefix("sha256:")),
-                                 Kubectl=digest(fetch(url).decode().strip()))
-    # Optional terminal clients follow the reviewed controller compatibility pins.
-    for target, pins in approved["Platforms"].items():
-        for key in ("ArgoCd", "Flux", "FluxArchive"):
-            platforms[target][key] = pins[key]
-    candidate = dict(Flux=approved["Flux"], ArgoCd=approved["ArgoCd"], Govc=govc, Talosctl=talos, Kubectl=kube, Litestream=litestream, Helm=helm, Platforms=platforms)
-    for name in ("Govc", "Talosctl", "Kubectl", "Helm", "Litestream"):
-        if candidate[name] == approved[name]:
-            for target in platforms:
-                if any(value != approved["Platforms"][target][key] for key, value in platforms[target].items()
-                       if key in (name, name + "Archive")):
-                    raise ValueError(f"Unexpected digest change for approved {name} on {target}")
+required = ("Govc", "Talosctl", "Kubectl", "Helm", "Litestream")
+
+
+def resolve(approved, selected, requested=None):
+    """Resolve only official stable assets. Rebuild exact proposals independently on each runner."""
+    candidate = copy.deepcopy(approved)
+    projects = {"Govc": "vmware/govmomi", "Talosctl": "siderolabs/talos", "Helm": "helm/helm",
+                "Litestream": "benbjohnson/litestream"}
+    for name in selected:
+        target = version("v" + requested[name]) if requested else None
+        if name == "Kubectl":
+            tag = target or version(fetch("https://dl.k8s.io/release/stable.txt").decode().strip())
+        else:
+            tag, assets = release(projects[name], target)
+        if tuple(map(int, tag.split("."))) < tuple(map(int, approved[name].split("."))):
+            raise ValueError(f"Refusing downgrade of {name}")
+        candidate[name] = tag
+        for platform, pins in candidate["Platforms"].items():
+            system, arch = platform.split("-")
+            cpu = "x86_64" if arch == "amd64" else arch
+            if name == "Kubectl":
+                url = f"https://dl.k8s.io/release/v{tag}/bin/{system}/{arch}/kubectl.sha256"
+                pins[name] = digest(fetch(url).decode().strip())
+            elif name == "Talosctl":
+                pins[name] = digest(assets["talosctl-" + platform].removeprefix("sha256:"))
+            else:
+                if name == "Helm":
+                    url = f"https://get.helm.sh/helm-v{tag}-{platform}.tar.gz"
+                    archive = digest(fetch(url + ".sha256").decode().strip())
+                    member = platform + "/helm"
+                else:
+                    file = (f"govc_{system.title()}_{cpu}.tar.gz" if name == "Govc"
+                            else f"litestream-{tag}-{system}-{cpu}.tar.gz")
+                    url = f"https://github.com/{projects[name]}/releases/download/v{tag}/{file}"
+                    archive = digest(assets[file].removeprefix("sha256:"))
+                    member = name.lower()
+                pins[name] = archived_tool(name, approved["Platforms"][platform], url, member, archive)
+                pins[name + "Archive"] = archive
+            old = approved["Platforms"][platform]
+            if tag == approved[name] and any(old[key] != pins[key] for key in (name, name + "Archive") if key in old):
+                raise ValueError(f"Unexpected digest change for {name} on {platform}")
+    if requested is not None and candidate != requested:
+        raise ValueError("Candidate does not match official metadata and unchanged pins")
     return candidate
+
+
+def encoded(pins):
+    return json.dumps(pins, indent=2) + "\n"
 
 
 def verify_commands(tool_dir, env, work):
@@ -160,9 +169,25 @@ def verify_replication(binary, env, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--latest", action="store_true", help="Test stable candidates without changing approved pins")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--latest", action="store_true", help="Test stable candidates without changing installed tools")
+    mode.add_argument("--resolve", type=Path, help="Write a new proposal file without running it")
+    mode.add_argument("--candidate", type=Path, help="Recheck an exact proposal against official digests, then test it")
+    parser.add_argument("--tool", choices=(*required, "all"), default="all", help="Limit discovery to one required CLI")
+    parser.add_argument("--catalog", action="store_true", help="Render and check every pinned catalog integration")
     parser.add_argument("--s3", action="store_true", help="Also run the browser and loopback S3 recovery exercise")
     args = parser.parse_args()
+    selected = required if args.tool == "all" else (args.tool,)
+    if args.resolve:
+        if args.s3 or args.catalog:
+            parser.error("Resolution only writes the proposal. Use --candidate to run tests.")
+        proposal = resolve(json.loads((repo / "Manager/tools.lock.json").read_text()), selected)
+        with args.resolve.open("x", encoding="utf-8") as output:
+            output.write(encoded(proposal))
+        return
+    testing = args.latest or args.candidate is not None
+    if not testing and args.tool != "all":
+        parser.error("Choose --resolve, --latest or --candidate with --tool")
     with tempfile.TemporaryDirectory(prefix="manager-cli-") as tmp:
         work = Path(tmp)
         for name in ("Manager", "Checks", "VmwareChecks", "notices"):
@@ -172,14 +197,20 @@ def main():
         lock = work/"Manager/tools.lock.json"
         pins = json.loads(lock.read_text())
         approved = pins
-        if args.latest:
-            pins = latest(pins)
-            lock.write_text(json.dumps(pins, indent=2) + "\n")
+        if testing:
+            requested = json.loads(args.candidate.read_text()) if args.candidate else None
+            if args.candidate and not isinstance(requested, dict):
+                raise ValueError("Invalid tool proposal")
+            pins = resolve(approved, selected, requested)
+            lock.write_text(encoded(pins))
+        fingerprint = hashlib.sha256(lock.read_bytes()).hexdigest()
+        print("Tool manifest SHA-256", fingerprint, flush=True)
         if summary := os.getenv("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as report:
-                report.write("### " + ("Candidate" if args.latest else "Approved") + " toolset\n\n")
-                report.write("| CLI | Approved | Selected |\n|---|---|---|\n")
-                for tool in ("Govc", "Talosctl", "Kubectl", "Helm", "Litestream"):
+                report.write("### " + ("Candidate" if testing else "Pinned") + " toolset\n\n")
+                report.write(f"Manifest SHA-256 `{fingerprint}`\n\n")
+                report.write("| CLI | Pinned | Selected |\n|---|---|---|\n")
+                for tool in required:
                     report.write(f"| {tool} | {approved[tool]} | {pins[tool]} |\n")
         print("Testing", {k: v for k, v in pins.items() if k != "Platforms"}, flush=True)
         env = dict(os.environ, TALOS_MANAGER_TOOLS=str(work/"tools"), TALOS_MANAGER_BUNDLED="0",
@@ -194,9 +225,12 @@ def main():
         verify_commands(tool_dir, env, work)
         verify_replication(tool_dir / "litestream", env, work)
         run(sys.executable, "Checks/kubectl_probe.py")
-        if args.s3 or not args.latest:
+        if args.catalog:
+            checks, = (work / ".artifacts").glob("*/bin/Checks/release/Checks.dll")
+            run("dotnet", str(checks), "--check-catalog")
+        if args.s3 or not testing:
             run("dotnet", "publish", "Manager", "-c", "Release", "--no-restore", "-o", str(work / "publish"))
-        if not args.latest:
+        if not testing:
             run(sys.executable, "Checks/licenses.py", str(work / "publish"))
         if args.s3:
             checks, = (work / ".artifacts").glob("*/bin/Checks/release/Checks.dll")

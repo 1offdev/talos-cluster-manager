@@ -24,7 +24,7 @@ internal static class IntegrationCandidateChecks
         Console.WriteLine($"PASS {app.Label} {app.Version} download, SHA-256 and controller manifests without cluster access");
     }
 
-    internal static async Task Run(string root)
+    internal static async Task Run(string root, bool pinned = false)
     {
         var token = Environment.GetEnvironmentVariable("COMPATIBILITY_GITHUB_TOKEN");
         Environment.SetEnvironmentVariable("COMPATIBILITY_GITHUB_TOKEN", null);
@@ -37,7 +37,8 @@ internal static class IntegrationCandidateChecks
         if (!string.IsNullOrEmpty(token)) metadata.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var assets = new HttpClient(IntegrationAssets.CreateHandler());
         assets.DefaultRequestHeaders.UserAgent.ParseAdd("Talos-Manager-Compatibility");
-        var results = new List<string> { "### Integration compatibility", "", "| Integration | Approved | Tested | Result |", "|---|---|---|---|" };
+        var results = new List<string> { pinned ? "### Pinned integration checks" : "### Upstream integration checks",
+            "Artifact and rendered workload checks only. No live cluster installation.", "", "| Integration | Catalog | Tested | Result |", "|---|---|---|---|" };
         var failures = 0;
         foreach (var source in ReleaseSource.Integrations)
         {
@@ -49,11 +50,17 @@ internal static class IntegrationCandidateChecks
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
                 var ct = timeout.Token;
-                using var releases = JsonDocument.Parse(await metadata.GetByteArrayAsync(source.Path, ct));
-                version = source.Select(releases.RootElement)?.Version ?? throw new SafeError("No stable match.");
-                if (Version.Parse(version) < Version.Parse(app.Version)) throw new SafeError("Feed is behind the approved version.");
-                stage = "artifact verification";
-                var candidate = Candidate(source, app, releases.RootElement, version);
+                var candidate = app;
+                version = app.Version;
+                if (!pinned)
+                {
+                    version = "Unknown";
+                    using var releases = JsonDocument.Parse(await metadata.GetByteArrayAsync(source.Path, ct));
+                    version = source.Select(releases.RootElement)?.Version ?? throw new SafeError("No stable match.");
+                    if (Version.Parse(version) < Version.Parse(app.Version)) throw new SafeError("Feed is behind the catalog version.");
+                    stage = "artifact verification";
+                    candidate = Candidate(source, app, releases.RootElement, version);
+                }
                 var dir = Directory.CreateDirectory(Path.Combine(root, app.Id)).FullName;
                 var job = new Job
                 {

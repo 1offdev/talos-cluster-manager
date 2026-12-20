@@ -6,6 +6,11 @@ static class ToolChecks
 {
     public static async Task Run()
     {
+        // https://kubernetes.io/releases/version-skew-policy/#kubectl
+        var client = Version.Parse(Toolchain.Current.Pin("kubectl").Version);
+        foreach (var server in Release.Kubernetes.Select(Version.Parse))
+            if (server.Major != client.Major || Math.Abs(server.Minor - client.Minor) > 1)
+                throw new Exception($"kubectl {client} exceeds the supported minor version skew for Kubernetes {server}.");
         await VerifyLookup();
         await VerifyCommands();
         using var listener = new TcpListener(IPAddress.Loopback, 0);

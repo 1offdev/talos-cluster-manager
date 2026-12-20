@@ -108,7 +108,7 @@
                 <h2>etcd backup health</h2>
                 <span>Checked @Stamp(checkedAt)</span>
             </div>
-            <p>Every @(saved.EtcdHours == 1 ? "hour" : $"{saved.EtcdHours} hours") · refreshes every 15 seconds. New uploads check the complete file and the embedded etcd checksum. Verify availability again before recovery.</p>
+            <p>Every @(saved.EtcdHours == 1 ? "hour" : $"{saved.EtcdHours} hours") · refreshes every 15 seconds. New uploads check the complete file and the embedded etcd checksum. A checksum confirms file integrity. Test recovery separately and back up application volumes.</p>
             <div class="scroll" tabindex="0" role="region" aria-label="Scheduled cluster backups">
                 <table>
                     <thead><tr><th>Cluster</th><th>Schedule</th><th>Last verified copy</th><th>Last attempt</th></tr></thead>

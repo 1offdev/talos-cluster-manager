@@ -143,7 +143,7 @@
                             <td data-ask-label="Deployment" data-ask-topic="health" data-label="Deployment"><span data-ask-value="display" class="badge" data-status="@job.Status">@job.Status</span>
                                 @if (job.Status is "Running" or "Queued") { <small>@job.Step</small> }
                             </td>
-                            <td data-ask-label="VIP" data-ask-topic="vip" data-ask-help="@($"Recorded API address — {SelectionContext.Address(job.Plan.Vip)}.")" data-label="VIP">@job.Plan.Vip</td>
+                            <td data-ask-label="VIP" data-ask-topic="vip" data-ask-context="" data-ask-help="@SelectionContext.ApiAddress(job)" data-label="VIP">@job.Plan.Vip</td>
                             <td data-ask-label="VM folder" data-ask-topic="folder" data-label="VM folder" data-ask-value="display">@(job.Plan.Folder?.Name ?? job.Plan.Placement.Folder)</td>
                             <td data-ask-label="Nodes ready" data-ask-topic="field:Kubernetes readiness" data-label="Nodes ready">
                                 @if (sample is { Stale: false, Reported: not null } && expected > 0)

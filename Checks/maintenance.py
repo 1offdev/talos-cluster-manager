@@ -50,7 +50,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
             "Drain": "DaemonSet pods stay.",
             "Uncordon": "Pending pods can start immediately.",
             "Reboot": "The previous scheduling state is restored",
-            "Upgrade Kubernetes to 1.37.1": "approved Kubernetes patch from 1.37.0 to 1.37.1",
+            "Upgrade Kubernetes to 1.37.1": "Kubernetes patch offered by TCM from 1.37.0 to 1.37.1",
             "Rotate client credentials": "Old certificates remain valid until expiry.",
             "Add worker": "Increase capacity in one worker group",
             "Expand control plane to three": "etcd quorum",

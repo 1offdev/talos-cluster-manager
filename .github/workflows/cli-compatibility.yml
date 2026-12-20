@@ -2,6 +2,12 @@ name: Manager compatibility
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      tool:
+        description: Required CLI to test against the pinned toolset
+        type: choice
+        default: all
+        options: [all, Govc, Talosctl, Kubectl, Helm, Litestream]
   schedule:
     - cron: "17 6 * * 1"
 permissions:
@@ -10,7 +16,30 @@ jobs:
   sources:
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/check-sources.yml
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      proposal: ${{ steps.pins.outputs.proposal }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 Checks/cli_resolution_tests.py
+      - name: Freeze stable versions and digests for every runner
+        id: pins
+        if: github.event_name != 'pull_request'
+        env:
+          COMPATIBILITY_GITHUB_TOKEN: ${{ github.token }}
+          TOOL: ${{ inputs.tool || 'all' }}
+        run: |
+          python3 Checks/cli_compatibility.py --tool "$TOOL" --resolve "$RUNNER_TEMP/proposal.json"
+          echo "proposal=$(jq -c . "$RUNNER_TEMP/proposal.json")" >> "$GITHUB_OUTPUT"
   contracts:
+    needs: resolve
+    env:
+      TOOL: ${{ inputs.tool || 'all' }}
+      PROPOSAL: ${{ needs.resolve.outputs.proposal }}
     strategy:
       fail-fast: false
       matrix:
@@ -24,13 +53,16 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Test approved tools
+      - name: Test pinned tools
         run: python3 Checks/cli_compatibility.py
+      - name: Read the shared proposal
+        if: github.event_name != 'pull_request'
+        run: printf '%s\n' "$PROPOSAL" > "$RUNNER_TEMP/proposal.json"
       - name: Test stable candidates without promotion
         if: github.event_name != 'pull_request' && matrix.runner != 'ubuntu-24.04'
         env:
           COMPATIBILITY_GITHUB_TOKEN: ${{ github.token }}
-        run: python3 Checks/cli_compatibility.py --latest
+        run: python3 Checks/cli_compatibility.py --tool "$TOOL" --candidate "$RUNNER_TEMP/proposal.json"
       - name: Prepare isolated S3 and browser fixtures
         if: github.event_name != 'pull_request' && matrix.runner == 'ubuntu-24.04'
         run: |
@@ -42,7 +74,25 @@ jobs:
           COMPATIBILITY_GITHUB_TOKEN: ${{ github.token }}
         run: |
           export PATH="$RUNNER_TEMP/compat/bin:$PATH"
-          python Checks/cli_compatibility.py --latest --s3
+          python Checks/cli_compatibility.py --tool "$TOOL" --candidate "$RUNNER_TEMP/proposal.json" --s3 --catalog
+  proposal:
+    if: github.event_name != 'pull_request'
+    needs: [resolve, contracts]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Prepare tested pins for maintainer review
+        env:
+          PROPOSAL: ${{ needs.resolve.outputs.proposal }}
+        run: |
+          printf '%s\n' "$PROPOSAL" | python3 -m json.tool --indent 2 > tools.lock.json
+          sha256sum tools.lock.json >> "$GITHUB_STEP_SUMMARY"
+          echo "CLI checks passed. Review licenses, notices and the diff before proposing a release. No tools were updated." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-cli-proposal
+          path: tools.lock.json
+          if-no-files-found: error
+          retention-days: 14
   integrations:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
@@ -60,7 +110,7 @@ jobs:
         env:
           COMPATIBILITY_GITHUB_TOKEN: ${{ github.token }}
         run: dotnet .artifacts/linux-x64/bin/Checks/release/Checks.dll --check-integrations
-      - name: Render Flux and Argo CD exports with approved releases
+      - name: Render Flux and Argo CD exports with pinned releases
         run: dotnet .artifacts/linux-x64/bin/Checks/release/Checks.dll --check-exports
   image:
     runs-on: ubuntu-24.04

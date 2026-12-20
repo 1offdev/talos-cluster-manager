@@ -11,6 +11,10 @@ internal static class SelectionContext
             && parsed.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && parsed.ToString() == ip
             ? ip : "not recorded";
 
+    internal static string ApiAddress(Job job) => job.Status == "Destroyed"
+        ? $"Former Kubernetes API address — {Address(job.Vip)}. This historical record does not show current use."
+        : $"Recorded Kubernetes API address — {Address(job.Vip)}.";
+
     internal static string Network(string? ip, string? mac)
     {
         var address = Address(ip);

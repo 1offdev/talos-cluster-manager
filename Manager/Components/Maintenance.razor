@@ -299,7 +299,7 @@
             "Evictions can block the restart. Single replicas may go offline. If the result is uncertain, inspect the VM console before resuming.",
             "Verify workloads and node readiness. The previous scheduling state is restored, so a previously cordoned node stays cordoned."),
         MaintenanceAction.UpgradeKubernetes => (
-            $"Apply the approved Kubernetes patch from {Job.Plan.KubernetesVersion} to {Target}. Talos updates control-plane components, kube-proxy, kubelets and manifests.",
+            $"Apply the Kubernetes patch offered by TCM from {Job.Plan.KubernetesVersion} to {Target}. Talos updates control-plane components, kube-proxy, kubelets and manifests.",
             "Check registry access and backups first. Components restart and workloads may be interrupted.",
             "Verify system pods and workloads. If paused, inspect component versions and wait for changes to settle before resuming."),
         MaintenanceAction.ExpandControlPlane => (

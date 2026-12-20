@@ -129,6 +129,10 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
         wait("Unchecked")
         wait("Installed tools")
         wait("Integration catalog")
+        wait("Pinned version")
+        wait("Catalog version")
+        wait("Zero means no record here")
+        assert "Approved" not in element("//*[@class='stack releases']").text
         wait("1 cluster")
         assert len(browser.find_elements("css selector", ".releases .badge[data-status=Ready]")) >= 5
         argo_path = "//tr[th/a[normalize-space()='Argo CD']]"
@@ -153,7 +157,7 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
                 "https://github.com/argoproj/argo-helm/releases/tag/argo-cd-" + version)
             print("PASS direct Argo CD release link", version)
             print(browser.find_element("tag name", "table").text)
-            assert "Matches approved" in element("//*[@class='stack releases']").text
+            assert "Matches pin" in element("//*[@class='stack releases']").text
             for name in ["kubectl", "helm", "litestream", "govc", "talosctl"]:
                 row = element(f"//tr[th/a[normalize-space()='{name}']]")
                 assert row.find_elements("tag name", "td")[2].text != "—", row.text

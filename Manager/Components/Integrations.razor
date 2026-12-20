@@ -50,7 +50,7 @@
         }
         @if (ShowInstall && method == "direct")
         {
-            <p>A controller watches Kubernetes resources and applies changes automatically. Installation grants cluster-wide permissions. Check for an existing controller or conflicting resources first. The manager does not remove or upgrade integrations automatically.</p>
+            <p>A controller watches Kubernetes resources and applies changes automatically. Installation grants cluster-wide permissions. Check for an existing controller or conflicting resources first. TCM records its own installations and leaves upgrades and removal to you.</p>
         }
         @if (error != null) { <p class="warning" role="alert">@error</p> }
         @if (ShowInstall && method == "direct")
@@ -100,7 +100,7 @@
                 else if (choice != "")
                 {
                     var selected = AddOn.Get(choice);
-                    <p>Target namespace <strong>@selected.Namespace</strong> on <strong>@Job.Name</strong>.</p>
+                    <p>Install @selected.Label @selected.Version in <strong>@selected.Namespace</strong> on <strong>@Job.Name</strong>. Verify the prerequisites below before starting.</p>
                     <p class="warning">@selected.Impact</p>
                     <details>
                         <summary>How to check for conflicts</summary>

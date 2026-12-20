@@ -38,8 +38,9 @@ jobs:
         with:
           global-json-file: global.json
       - run: python3 Checks/privacy.py
-      - name: Verify approved tools and published license notices
-        run: python3 Checks/cli_compatibility.py
+      - run: python3 Checks/cli_resolution_tests.py
+      - name: Verify pinned tools, integration manifests and published license notices
+        run: python3 Checks/cli_compatibility.py --catalog
       - run: docker compose config --quiet
 
   build:

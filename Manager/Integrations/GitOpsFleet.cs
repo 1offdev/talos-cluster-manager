@@ -2,7 +2,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Manager;
 
-public record GitOpsFleetResult(GitOpsFleetRow[] Rows, bool Truncated);
+public record GitOpsObservation(string Controller, IntegrationHealth Health, IntegrationHealth? Sync)
+{
+    public bool NeedsAttention => Problem(Health) || (Sync != null && Problem(Sync));
+    private static bool Problem(IntegrationHealth sample) =>
+        sample.Stale || (sample.State != "Not detected" && sample.NeedsAttention);
+}
+
+public record GitOpsFleetResult(GitOpsFleetRow[] Rows, bool Truncated,
+    Dictionary<int, GitOpsObservation[]> Observations)
+{
+    public GitOpsObservation? Observed(int job, string controller) =>
+        Observations.GetValueOrDefault(job)?.FirstOrDefault(o => o.Controller == controller);
+}
 public record GitOpsFleetRow(int JobId, string Cluster, string ClusterStatus, string Controller,
     IntegrationState? Installation, IntegrationState? Sync);
 
@@ -50,6 +62,8 @@ public partial class ConsoleService
                 Entry(pair.Controller + "-sync", pair.SyncVersion, pair.SyncStatus, pair.SyncChanged));
         }
 
-        return new(pairs.Take(limit).Select(Row).ToArray(), pairs.Length > limit);
+        var active = await db.Jobs.Where(j => j.Status == "Complete").Select(j => j.Id).ToArrayAsync(ct);
+        var observations = active.ToDictionary(id => id, monitor.ImportedGitOps);
+        return new(pairs.Take(limit).Select(Row).ToArray(), pairs.Length > limit, observations);
     }
 }

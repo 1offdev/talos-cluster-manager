@@ -23,13 +23,13 @@
             <div>
                 @if (Target != null)
                 {
-                    <strong data-ask-value="display" data-ask-label="Next approved Talos patch" data-ask-topic="upgrade">Next approved patch · @Target</strong>
-                    <p>@(Target == TalosEngine.Version ? "Latest approved Talos release" : $"Then upgrade separately to {TalosEngine.Version}")</p>
+                    <strong data-ask-value="display" data-ask-label="Next Talos patch in TCM" data-ask-topic="upgrade">Next patch in TCM · @Target</strong>
+                    <p>@(Target == TalosEngine.Version ? "Latest Talos version in this TCM build" : $"Then upgrade separately to {TalosEngine.Version}")</p>
                 }
                 else
                 {
-                    <strong data-ask-value="display" data-ask-label="Approved Talos version" data-ask-topic="upgrade">Latest approved · @TalosEngine.Version</strong>
-                    <p>No newer verified patch in this manager release.</p>
+                    <strong data-ask-value="display" data-ask-label="TCM target version" data-ask-topic="upgrade">TCM target · @TalosEngine.Version</strong>
+                    <p>This TCM build offers no further patch for the recorded version.</p>
                 }
             </div>
             <div>
@@ -78,12 +78,12 @@
         {
             <p>Previous installation · @candidate.Source.From. Check versions to review rollback. The manager uses boot IDs to detect whether a VM has restarted since the upgrade.</p>
         }
-        <div><button data-ask-label="Check Talos versions" data-ask-help="Compare running node versions with the saved version and the next patch approved by this manager release." type="button" disabled="@busy" @onclick="Check">@(checking ? "Checking nodes…" : "Check Talos versions")</button></div>
+        <div><button data-ask-label="Check Talos versions" data-ask-help="Compare running node versions with the saved version and the next patch offered by this TCM build." type="button" disabled="@busy" @onclick="Check">@(checking ? "Checking nodes…" : "Check Talos versions")</button></div>
         @if (review != null)
         {
             @if (!RollingBack && Match && Job.Status == "Complete")
             {
-                <strong role="status">@(Target == null ? $"Up to date · All nodes are running {Job.Plan.TalosVersion}" : $"Update available · Talos {Job.Plan.TalosVersion} → {Target}")</strong>
+                <strong role="status">@(Target == null ? $"No further patch in TCM · All nodes are running {Job.Plan.TalosVersion}" : $"Update available · Talos {Job.Plan.TalosVersion} → {Target}")</strong>
             }
             <details>
                 <summary>Running versions · @review.Versions.Count @(review.Versions.Count == 1 ? "node" : "nodes") · checked @checkedAt.ToString("HH:mm:ss") UTC</summary>

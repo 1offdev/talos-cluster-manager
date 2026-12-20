@@ -19,8 +19,8 @@ internal sealed record FleetReview(Job Job, HealthHour? Latest, int Good, int Is
     internal string Policy => Job.Plan.Imported ? "Read-only import" :
         Job.Status != "Complete" ? Job.Status :
         Job.Plan.TalosVersion != TalosEngine.Version && TalosTarget == null ||
-        Job.Plan.KubernetesVersion != TalosEngine.Kubernetes && KubernetesTarget == null ? "No approved path" :
-        HasUpdate ? "Patch available" : "At approved versions";
+        Job.Plan.KubernetesVersion != TalosEngine.Kubernetes && KubernetesTarget == null ? "No patch path in this build" :
+        HasUpdate ? "Patch available" : "At TCM target versions";
 
     internal static FleetReview For(Job job, IEnumerable<HealthHour> hours)
     {

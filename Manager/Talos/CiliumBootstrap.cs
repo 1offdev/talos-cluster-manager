@@ -59,7 +59,7 @@ internal sealed class CiliumBootstrap(ITools tools, string dir, ArtifactStore? a
         if (result.Code != 0 || !result.Output.Contains("tls-relay-client-ca-files:") ||
             !result.Output.Contains("name: hubble-relay") || result.Output.Contains("SYS_MODULE") ||
             result.Output.Contains("name: mount-bpf") || result.Output.Contains("name: mount-cgroup"))
-            throw new SafeError("Cilium chart validation failed. Check the approved Helm version and Talos prerequisites.");
+            throw new SafeError("Cilium chart validation failed. Check the pinned Helm version and Talos prerequisites.");
     }
 
     // Full Talos health waits for Ready nodes, which require a working CNI.

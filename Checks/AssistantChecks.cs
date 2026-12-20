@@ -129,6 +129,8 @@ internal static class AssistantChecks
             ["How can we upgrade Talos?"] = "upgrade",
             ["How do I upgrade Kubernetes?"] = "kubernetes",
             ["How to find out who performed a change"] = "audit",
+            ["What does VIP stand for?"] = "vip",
+            ["What is a virtual IP address?"] = "vip",
             ["How do we reserve a vip?"] = "vip",
             ["How do we remove the entire cluster?"] = "teardown",
             ["what is MetalLB for?"] = "addon:metallb",

@@ -46,22 +46,22 @@ internal static class Knowledge
             ["How much datastore space do I need?", "Why is a datastore disabled?", "Should I use shared vSAN storage?", "Where do the VM disks go?"]),
 
         new("drs", "Why is host separation unavailable?",
-            "VMware DRS can keep control planes or workers in a group on different ESXi hosts. Each set needs one eligible host per VM, a DRS-enabled vSphere cluster and Host.Inventory.EditCluster permission. A restricted account may lack this cluster-wide privilege. Mandatory rules can prevent power-on after a host fails.",
+            "VMware Distributed Resource Scheduler (DRS) can keep control planes or workers in a group on different ESXi hosts. Each set needs one eligible host per VM, a DRS-enabled vSphere cluster and Host.Inventory.EditCluster permission. A restricted account may lack this cluster-wide privilege. Mandatory rules can prevent power-on after a host fails.",
             "Create cluster → Advanced settings → Node topology", "drs host separation anti affinity physical hosts disabled permissions placement spread server vmware",
             ["How do I keep VMs on different hosts?", "Why can't I enable host separation?", "What does DRS do?", "How many ESXi servers do I need for anti affinity?"]),
 
-        new("vip", "How do I reserve a Kubernetes VIP?",
-            "Ask your network administrator for a stable IPv4 address outside the DHCP pool on the control-plane network. Add approved addresses to VIP pool, then select an available one during creation. TCM checks known usage only. A failed ping cannot establish availability. Paused and cancelled jobs keep their reservation.",
+        new("vip", "What is a Kubernetes VIP?",
+            "A VIP (virtual IP address) gives clients one stable address for the Kubernetes API. If the cluster has multiple control planes, another can take over that address when one fails. Reserve an IPv4 address outside the DHCP pool on the control-plane network, then add it to the VIP pool. TCM checks known usage only. A failed ping cannot establish availability. Paused and cancelled jobs keep their reservation.",
             "Infrastructure → VIP pool", "vip virtual ip address api reserved available conflict reservation kubernetes static stable reservation IPs",
-            ["How do I add a VIP?", "Why is my reserved address unavailable?", "Can I ping an IP to see if it is free?", "How many stable IPs do I need for the API?"]),
+            ["How do I reserve a Kubernetes VIP?", "How do I add a VIP?", "Why is my reserved address unavailable?", "Can I ping an IP to see if it is free?", "How many stable IPs do I need for the API?"]),
 
         new("dhcp", "Do node IP addresses need to be static?",
-            "This deployment workflow uses DHCP for VM addresses. Provide enough leases on the selected network and keep the reserved API VIP outside the pool. If discovery stalls, check VM power, network assignment, DHCP and the VMware guest agent. Talos operations use actual node IPs.",
+            "DHCP (Dynamic Host Configuration Protocol) automatically assigns each VM its own IP address. Provide enough leases on the selected network and keep the reserved API VIP outside the pool. If discovery stalls, check VM power, network assignment, DHCP and the VMware guest agent. Talos operations use actual node IPs.",
             "Deployment details → Virtual machines", "dhcp node ip leases addresses static discovery network guest",
             ["Do workers need fixed IPs?", "Why is guest IP discovery stuck?", "Can nodes use DHCP?", "Where do node addresses come from?"]),
 
         new("gateway", "Is the Gateway address different from the Kubernetes VIP?",
-            "Yes. The Kubernetes VIP serves the API. A Gateway address serves application traffic and an external load balancer may have another address. Reserve distinct addresses only for the roles you need. TCM records those reservations. Configure the Gateway controller, routing, load balancer and health checks separately.",
+            "Yes. The Kubernetes VIP (virtual IP address) serves the API. A Gateway address serves application traffic and an external load balancer may have another address. Reserve distinct addresses only for the roles you need. TCM records those reservations. Configure the Gateway controller, routing, load balancer and health checks separately.",
             "Create cluster → Advanced settings → Software and networking", "gateway ingress traffic application f5 bigip load balancer vip addresses external address routes",
             ["Can I reuse the API address for ingress?", "How many IP addresses should I request?", "What is the optional Gateway VIP for?", "Does TCM configure an F5 virtual server?"]),
 
@@ -116,7 +116,7 @@ internal static class Knowledge
             ["What does drain mean?", "How can I move workloads off a node?", "Why is eviction blocked?", "What happens after a node drains?"]),
 
         new("upgrade", "How do I upgrade Talos?",
-            "Select Check Talos versions to compare running nodes with the recorded release and approved patch path. If eligible, review the rolling upgrade, confirm backups and check workload availability before starting. Follow Activity during reboots. Kubernetes has a separate upgrade under Maintenance.",
+            "Select Check Talos versions to compare running nodes with the recorded release and patch path offered by TCM. If eligible, review the rolling upgrade, confirm backups and check workload availability before starting. Follow Activity during reboots. Kubernetes has a separate upgrade under Maintenance.",
             "Deployment details → Talos OS", "upgrade talos patch os rolling latest check version",
             ["How do I update Talos?", "Why is there no Talos upgrade button?", "Can I roll out a new OS release?", "Which Talos version is running?"]),
 
@@ -281,17 +281,17 @@ internal static class Knowledge
             ["Is my cluster secure?", "Where do I see security findings?", "How do I review RBAC risks?", "Does a security scan change the cluster?"]),
 
         new("cilium", "Should I choose Cilium or Flannel?",
-            "Flannel is the default. Cilium with Hubble Relay is an optional lab configuration for new clusters. Check compatibility and required network ports before choosing it. TCM installs the selected network during bootstrap. Avoid installing a second pod network through GitOps.",
+            "A Container Network Interface (CNI) plugin connects pods to the cluster network. Flannel is the default. Cilium with Hubble Relay is an optional lab configuration for new clusters. Check compatibility and required network ports before choosing it. TCM installs the selected network during bootstrap. Avoid installing a second pod network through GitOps.",
             "Create cluster → Advanced settings → Pod network", "cilium hubble flannel cni networking pod",
             ["What pod network is installed?", "Can I use Cilium?", "How do I enable Hubble?", "Should I change the default CNI?"]),
 
         new("updates", "What does Software updates check?",
-            "Compare the manager and installed tool versions with upstream releases. Enable daily TCM image notifications for administrators to see the latest quick-install image. Apply updates through your deployment system. The integration catalog lists available components and does not establish what runs in a cluster. Check Integrations for actual deployments. A newer upstream release still needs compatibility review before TCM can use it.",
+            "Compare the manager and installed tool versions with upstream releases. Enable daily TCM image notifications for administrators to see the latest quick-install image. Apply updates through your deployment system. Upgrade TCM to change the required CLI versions. The catalog shows what TCM can install. Zero recorded installs means this manager has no installation record. Check the cluster for other installations and local prerequisites.",
             "Administration → Software updates", "software updates upstream approved installed versions tools cli catalog installed catalog upstream check tools",
             ["Which tools are installed?", "Why isn't the latest version approved?", "How do I check for software updates?", "Are all catalog entries installed?"]),
 
         new("sources", "How can I check software downloads?",
-            "Check sources tests reachability for approved files. Fetch and cache verifies a complete download against the pinned digest. If a source is unreachable, check connectivity and TLS from the manager host, then use a configured mirror or upload the matching file.",
+            "Check sources tests reachability for pinned files. Fetch and cache verifies a complete download against the pinned digest. If a source is unreachable, check connectivity and TLS from the manager host, then use a configured mirror or upload the matching file.",
             "Administration → Software sources", "sources download mirror check digest sha256 artifact offline artifacts offline download mirror",
             ["Where do I configure a mirror?", "Why did source verification fail?", "How can I test download access?", "Can I supply an offline artifact?"]),
 

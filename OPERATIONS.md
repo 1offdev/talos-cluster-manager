@@ -198,14 +198,15 @@ The first command downloads missing binaries. The second checks the existing fil
 
 ### Testing upstream changes
 
-Open **GitHub → Actions → Manager compatibility → Run workflow** to check upstream versions on demand. The [workflow](.github/workflows/cli-compatibility.yml) also runs Mondays at 06:17 UTC. Pull requests test the approved tools and Compose startup. Scheduled and manual runs add the following checks.
+Open **GitHub → Actions → Manager compatibility → Run workflow** to check upstream versions on demand. The [workflow](.github/workflows/cli-compatibility.yml) also runs Mondays at 06:17 UTC. Choose one required CLI to isolate a change, or **all** to try the complete set. Pull requests test pinned tools and Compose startup. Scheduled and manual runs add the following checks.
 
+- One job resolves the stable versions and SHA-256 digests into a single proposal. Each runner independently checks those exact releases against official metadata and rejects downgrades, changes to existing pins or any digest mismatch.
 - Linux AMD64, Linux ARM64 and macOS exercise the five required CLIs with temporary candidate pins. Litestream must restore a snapshot and a later write with SQLite integrity intact. Linux includes the vSphere simulator. Linux AMD64 also runs browser-based backup and cold recovery against an isolated HTTPS S3 service.
-- A separate job checks the nine integration feeds used by Software updates. It verifies downloads and renders the installer configuration using approved Helm or reads the supplied manifests directly. It checks the resources used by health probes and flags unexpected NodePort or LoadBalancer services for Argo CD and monitoring. No manifests are applied.
+- The Linux AMD64 candidate job also checks every pinned catalog installer with the proposed tools. A separate job checks upstream integration releases. It verifies downloads and renders the installer configuration using pinned Helm or reads the supplied manifests directly. It checks the resources used by health probes and flags unexpected NodePort or LoadBalancer services for Argo CD and monitoring. No manifests are applied.
 
-Read the job summaries for versions and results. A missing digest, changed download location or unavailable feed can block testing. Review those failures before concluding that an update is incompatible. The optional Flux and Argo CD terminal clients retain their reviewed pins.
+After all CLI runners pass, download **tested-cli-proposal** from the run. Compare its `tools.lock.json` SHA-256 with the job summaries and review the diff against `Manager/tools.lock.json`. The artifact covers the CLI checks only. The separate upstream integration and source jobs report their own results. A missing digest, changed download location or unavailable feed can block testing. Review those failures before concluding that an update is incompatible. The optional Flux and Argo CD terminal clients retain their reviewed pins.
 
-For local checks, use a disposable environment without production credentials, the pinned SDK, Python 3.11+, curl and OpenSSL. The commands below test approved tools, candidate tools and integration releases respectively.
+For local checks, use a disposable environment without production credentials, the pinned SDK, Python 3.11+, curl and OpenSSL. The commands below test pinned tools, candidate tools and integration releases respectively.
 
 ```sh
 python3 Checks/cli_compatibility.py
@@ -220,19 +221,27 @@ python -m pip install 'selenium==4.55.0' 'moto[server]==5.2.7'
 python Checks/cli_compatibility.py --latest --s3
 ```
 
-**Approval is a release decision.** Passing checks leave all pins unchanged. Review release notes and digests, verify the change on a non-production cluster, and update the relevant pins and documentation in a reviewed manager release. CLI updates and cluster OS or Kubernetes upgrades are separate decisions.
+To replay one proposed change in a clean checkout, run the following in Bash. The first command writes a new file outside the checkout. The second checks it against the same base pins, then runs the tools in a disposable copy.
+
+```bash
+proposal="$(mktemp -d)/tools.lock.json" &&
+python3 Checks/cli_compatibility.py --tool Litestream --resolve "$proposal" &&
+python3 Checks/cli_compatibility.py --tool Litestream --candidate "$proposal" --catalog
+```
+
+**Changing the shipped tools requires a release.** Passing checks leave all pins unchanged. A maintainer must review the proposed lock file, dependency licenses and notices before updating the lock and the corresponding review hashes in `Checks/licenses.json`. The publication workflow checks the pinned toolset, license evidence and catalog workloads before building images. Review release notes and digests, verify the change on a non-production cluster, and update the relevant pins and documentation in a reviewed manager release. CLI updates and cluster OS or Kubernetes upgrades are separate decisions.
 
 ## Release comparison
 
 Open **Administration → Software updates** to review three distinct inventories.
 
 - **Manager** shows the running build. Packaged releases compare against the latest release including previews. Source builds display their Git revision when available and have no comparable release tag.
-- **Installed tools** shows the required CLIs and any cached optional clients for this build. Required tools undergo startup version and digest checks. The page checks file metadata against that verification and hashes cached GitOps clients without downloading or executing them. An unverified file has no trusted installed version. The approved column shows the version pinned by this build.
-- **Integration catalog** lists supported products and charts. Expand a count to see the cluster names and versions recorded at installation. Only successful installations on clusters that have not been destroyed count. Changes made outside the manager can differ from those records. The comparison uses the approved catalog version.
+- **Installed tools** shows the required CLIs and any cached optional clients for this build. Required tools undergo startup version and digest checks. The page checks file metadata against that verification and hashes cached GitOps clients without downloading or executing them. An unverified file has no trusted installed version. The pinned version is the exact release TCM expects. Upgrade TCM to receive a different toolset.
+- **Integration catalog** shows installer versions offered by this TCM build. A catalog entry does not certify compatibility with your cluster. Expand a count to see the cluster names and versions recorded at installation. Only successful installations on clusters that have not been destroyed count. Changes made outside the manager can differ from those records. The comparison uses the catalog version, which can differ from an installed version.
 
 Choose **Check GitHub releases** for a read-only comparison. No account, cluster or installed version data is sent. The manager fetches fixed public endpoints and caches release metadata in memory for 15 minutes. It checks stable CLI releases, searches up to 100 recent releases per integration repository and reads the F5 chart directory. Missing matches, timeouts and rate limits can leave versions unavailable. Product links open the matched release when possible.
 
-**Newer version available** is advisory. Compatibility testing and explicit approval are separate steps. Checking releases never updates software or changes approved versions.
+**Newer upstream** means the publisher has released a newer version. Checking releases never changes installed software. A successful manifest check confirms that the installer can prepare the expected resources with test inputs. Live admission policies, storage, permissions and controller readiness require checks on the target cluster.
 
 The CLI candidate check includes govc, talosctl, kubectl, Helm and Litestream. It verifies archive and executable digests and exercises command interfaces on an isolated runner. Helm and Litestream checks include the flags used for installation, replication, retention and recovery. Run the separate [backup exercise](BACKUPS.md) before promoting a Litestream change. All five versions now participate in the tool directory name. Existing verified native binaries are copied from the older directory when possible. Preserve the prior directory for rollback.
 

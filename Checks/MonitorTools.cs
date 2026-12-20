@@ -28,6 +28,11 @@ sealed class MonitorTools : ITools, IDashboardStream
     public Task<Result> Run(string tool, string[] args, CancellationToken ct, Dictionary<string, string>? env = null,
         string? cwd = null, int seconds = 120, string? input = null)
     {
+        if (tool == "kubectl" && args is ["get", .., "--ignore-not-found", "--request-timeout=5s", "-o", "json"] &&
+            args.Any(value => value is "flux-system" or "argocd"))
+            return Task.FromResult(new Result(0, args[1] == "deployment/helm-controller"
+                ? IntegrationHealthChecks.Workloads(IntegrationProbe.Targets("flux", "machine-test"), 1)
+                : """{"items":[]}""", ""));
         if (tool == "kubectl" && args is [.., "get", var path] && path.StartsWith("--raw=/") &&
             path.Contains("limit=250") && File.ReadAllText(Path.Combine(cwd!, "kubeconfig")) == "test")
             return Task.FromResult(new Result(0, SecurityPostureChecks.Fixture(path[6..]), ""));

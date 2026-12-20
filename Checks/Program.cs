@@ -19,7 +19,7 @@ try
         var fixture = new Fixture { PlacementChoices = args.Contains("--placement"), Failure = args.Contains("--ova") ? "browser-ova" : args.Contains("--import-denial") ? "browser-denial" : "browser", UpgradeDelay = 900 };
         if (args.Contains("--scaled-recovery")) fixture.ScaledRecovery = fixture.Membership = true;
         if (args.Contains("--ova")) fixture.ImageCache = Path.Combine(root, "images");
-        if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture);
+        if (args.Contains("--maintenance")) await MaintenanceChecks.Seed(root, fixture, args.Contains("--imported"));
         await ManagerHost.Run(["--urls", args.Contains("--access") ? "http://127.0.0.1:5087" : args.Contains("--maintenance") ? "http://127.0.0.1:5095" : args.Contains("--machine") ? "http://127.0.0.1:5096" : args.Contains("--accounts") ? "http://127.0.0.1:5097" : args.Contains("--dual-stack") ? "http://localhost:5098" : args.Contains("--oidc") ? "http://127.0.0.1:5098" : args.Contains("--screens") ? "http://127.0.0.1:5086" : "http://127.0.0.1:5099"], services =>
         {
             if (args.Contains("--oidc") || args.Contains("--accounts")) new SsoChecks().Configure(services);
@@ -63,6 +63,7 @@ try
         return;
     }
     if (args is ["--check-falcon-release"]) { await IntegrationCandidateChecks.CheckRelease(root, "falcon"); return; }
+    if (args is ["--check-catalog"]) { await IntegrationCandidateChecks.Run(root, pinned: true); return; }
     if (args is ["--check-integrations"]) { await IntegrationCandidateChecks.Run(root); return; }
     await ArtifactBucketChecks.Run(root);
     await ImageChecks.Run(root);

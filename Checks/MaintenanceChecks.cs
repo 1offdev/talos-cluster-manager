@@ -7,14 +7,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 internal static class MaintenanceChecks
 {
-    internal static async Task Seed(string root, Fixture fixture)
+    internal static async Task Seed(string root, Fixture fixture, bool imported = false)
     {
         await MachineChecks.Seed(root, true);
         var vault = new Vault(DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(root, "keys")),
             options => options.SetApplicationName("TalosManager")));
         await using var db = new Store(new DbContextOptionsBuilder<Store>().UseSqlite($"Data Source={root}/manager.db").Options);
         var job = await db.Jobs.SingleAsync();
-        job.Plan = job.Plan with { TalosVersion = "v1.14.7", KubernetesVersion = "1.37.0" };
+        job.Plan = job.Plan with { Imported = imported, TalosVersion = "v1.14.7", KubernetesVersion = "1.37.0" };
         job.Secrets = vault.Seal("job-1", "sensitive-value");
         await db.SaveChangesAsync();
         await FleetHealth.Initialize(db);

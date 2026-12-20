@@ -23,7 +23,7 @@ internal record Release(string Version, string Digest, long Size, string? Previo
         Get(plan.TalosVersion);
         if (!Kubernetes.Contains(plan.KubernetesVersion)) throw new SafeError("Choose a supported Kubernetes version.");
         if (plan.CiliumVersion is not (null or CiliumBootstrap.Version))
-            throw new SafeError("Choose the approved Cilium version or use Flannel.");
+            throw new SafeError("Choose the catalog Cilium version or use Flannel.");
         if (plan.Labels == null) return;
         var pairs = plan.Labels.Split(',', StringSplitOptions.TrimEntries);
         if (plan.Labels.Length > 256 || pairs.Any(p => !Regex.IsMatch(p, @"\A[\w.-]{1,63}=[\w.-]{1,63}\z")) ||

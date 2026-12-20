@@ -20,7 +20,7 @@
 @if (WarningOnly) { return; }
 <details>
     <summary>Manager tools · @(tools.Ready ? "Verified" : "Check required")</summary>
-    <p>@(tools.Bundled ? "Included in the image" : "Private installation") · @tools.Platform. Startup checks each required version and SHA-256 digest.</p>
+    <p>@(tools.Bundled ? "Included in the image" : "Private installation") · @tools.Platform. Startup checks each required version and SHA-256 digest. Update these tools through a new TCM build.</p>
     @foreach (var pin in tools.Pins)
     {
         var verified = tools.Verified(pin.Name);

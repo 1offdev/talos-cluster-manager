@@ -41,7 +41,7 @@ internal static class IntegrationAssets
                 await response.Content.LoadIntoBufferAsync(16 * 1024 * 1024, timeout.Token);
                 var bytes = await response.Content.ReadAsByteArrayAsync(timeout.Token);
                 if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != app.Sha256)
-                    throw new ReleaseDownloadError("Release digest mismatch. Verify the approved version and network proxy.");
+                    throw new ReleaseDownloadError("Release digest mismatch. Check the release source and network proxy before retrying.");
                 return bytes;
             }
         }

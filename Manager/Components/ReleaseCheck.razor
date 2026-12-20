@@ -5,7 +5,7 @@
 
 <div class="stack releases">
     <div class="row">
-        <p>Check public releases without sending cluster or account data. This won’t install or update anything.</p>
+        <p>Compare versions with GitHub. This check sends no cluster or account data and makes no changes.</p>
         <button class="primary" disabled="@busy" @onclick="Check" data-ask-label="Check GitHub releases" data-ask-help="Compares public releases with this manager, installed tools and the integration catalog. It does not install updates.">@(busy ? "Checking…" : "Check GitHub releases")</button>
     </div>
     <div role="status" class="release-status">
@@ -23,10 +23,10 @@
     <section aria-labelledby="manager-version">
         <h2 id="manager-version">Manager</h2>
         <label><input type="checkbox" checked="@Updates.Enabled" disabled="@busy" @onchange="ToggleUpdates" data-ask-label="TCM image notifications" data-ask-help="Checks the public quick-install image daily and shows administrators when a newer image is available. Apply updates through your deployment system." /> Notify administrators about new TCM images</label>
-        <p>Checks the public quick-install image on GitHub daily, including previews. No automatic installation.</p>
+        <p>Checks the published image daily, including previews. A GitHub release can appear before its image is ready.</p>
         @if (Updates.Latest is { } check)
         {
-            <p role="status">Image check · @check.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC · @(check.Tag ?? "Unavailable. Check access to raw.githubusercontent.com.")</p>
+            <p role="status">Published image check · @check.Checked.ToString("yyyy-MM-dd HH:mm:ss") UTC · @(check.Tag ?? "Unavailable. Check access to raw.githubusercontent.com.")</p>
         }
         @if (Updates.Available is string tag)
         {
@@ -52,9 +52,9 @@
 
     <section aria-labelledby="installed-tools">
         <h2 id="installed-tools">Installed tools</h2>
-        <p>@(tools.Bundled ? "Container image" : "Native installation") · @tools.Platform. Verified tools match the approved version and SHA-256 digest. Newer releases require compatibility testing before approval.</p>
+        <p>@(tools.Bundled ? "Container image" : "Native installation") · @tools.Platform. TCM pins each tool to a specific version. Upgrade TCM to change those versions. Replacing files manually can block deployments. <a href="https://github.com/1offdev/talos-cluster-manager/actions/workflows/cli-compatibility.yml" target="_blank" rel="noopener noreferrer">View compatibility checks</a></p>
         <table>
-            <thead><tr><th>CLI</th><th>Installed</th><th>Approved</th><th>Latest stable</th><th>Comparison</th></tr></thead>
+            <thead><tr><th>CLI</th><th>Installed</th><th>Pinned version</th><th>Upstream stable</th><th>Comparison</th></tr></thead>
             <tbody>
                 @foreach (var (pin, verified) in installed)
                 {
@@ -62,19 +62,19 @@
                     <tr @key="pin.Name">
                         <th scope="row">@ReleaseLink(source, pin.Name)</th>
                         <td data-ask-value="display" data-ask-label="Installed tool"
-                            data-ask-help="Verified means the installed tool matches the approved version and SHA-256 digest." data-label="Installed">
+                            data-ask-help="TCM checks the version and SHA-256 of required tools at startup. Optional terminal clients are identified by their SHA-256 checksum." data-label="Installed">
                             @if (verified)
                             {
-                                <span class="installed-version">@pin.Version <span class="badge" data-status="Ready">Verified</span></span>
+                                <span class="installed-version">@pin.Version <span class="badge" data-status="Ready">@(tools.Pins.Contains(pin) ? "Version and file verified" : "File verified")</span></span>
                             }
                             else
                             {
                                 <span class="badge" data-status="Unavailable">Unverified</span>
                             }
                         </td>
-                        <td data-ask-value="display" data-ask-label="Approved tool version"
-                            data-ask-help="The tool version tested with this manager build. A newer upstream release still requires compatibility testing." data-label="Approved">@pin.Version</td>
-                        @Comparison(source, pin.Version)
+                        <td data-ask-value="display" data-ask-label="Pinned tool version"
+                            data-ask-help="This TCM build uses this exact version. New upstream releases are tested separately before maintainers change the pin." data-label="Pinned version">@pin.Version</td>
+                        @Comparison(source, pin.Version, tool: true)
                     </tr>
                 }
             </tbody>
@@ -83,10 +83,11 @@
 
     <section aria-labelledby="catalog-heading">
         <h2 id="catalog-heading">Integration catalog</h2>
-        <p>This compares approved versions with upstream releases. Expand a count to see which versions the manager installed on each cluster. External installations and destroyed clusters are excluded.</p>
+        <p>Catalog version is the version TCM offers to install. Check cluster requirements and existing controllers before installing.</p>
+        <p>Expand a count to see versions installed through this manager. Zero means no record here. External installations and destroyed clusters are excluded.</p>
         @if (inventoryError) { <p role="alert" class="warning">Installation records are unavailable. Reload the page to retry.</p> }
         <table>
-            <thead><tr><th>Product or chart</th><th>Recorded installs</th><th>Approved</th><th>Latest stable</th><th>Comparison</th></tr></thead>
+            <thead><tr><th>Product or chart</th><th>Recorded installs</th><th>Catalog version</th><th>Upstream stable</th><th>Comparison</th></tr></thead>
             <tbody>
                 @foreach (var source in ReleaseSource.Integrations)
                 {
@@ -107,8 +108,8 @@
                                 </details>
                             }
                         </td>
-                        <td data-ask-value="display" data-ask-label="Approved integration version"
-                            data-ask-help="The catalog version offered for installation. Check recorded installs separately for deployed versions." data-label="Approved">@source.Current</td>
+                        <td data-ask-value="display" data-ask-label="Catalog version"
+                            data-ask-help="The version this build can install. Manifest checks cannot predict local storage, permissions or controller conflicts." data-label="Catalog version">@source.Current</td>
                         @Comparison(source, source.Current)
                     </tr>
                 }
@@ -130,16 +131,17 @@
         href="@(Catalog.Latest?.Releases.GetValueOrDefault(source.Id)?.Page ?? source.Page)"
         target="_blank" rel="noopener noreferrer">@(name ?? source.Label)</a>;
 
-    private RenderFragment Comparison(ReleaseSource source, string? current) => @<text>
+    private RenderFragment Comparison(ReleaseSource source, string? current, bool tool = false) => @<text>
         @{
             var version = Catalog.Latest?.Releases.GetValueOrDefault(source.Id)?.Version;
             var status = Catalog.Latest == null ? "Unchecked" : ReleaseSource.Compare(current, version);
         }
         <td data-ask-value="display" data-ask-label="Latest upstream release"
-            data-ask-help="The most recent release found by the check. Manager results include previews. Finding a newer version does not install it." data-label="@(source.Id == "manager" ? "Latest including previews" : "Latest stable")">@(version ?? "—")</td>
+            data-ask-help="The most recent release found by the check. Manager results include previews. Finding a newer version does not install it." data-label="@(source.Id == "manager" ? "Latest including previews" : "Upstream stable")">@(version ?? "—")</td>
         <td data-ask-value="display" data-ask-label="Release comparison" data-ask-topic="updates" data-label="Comparison">
-            @if (status == "Newer release") { <span class="badge" data-status="Assigned">Newer version available</span> }
-            else if (status == "Same version" && source.Id != "manager") { <span>Matches approved</span> }
+            @if (status == "Newer release") { <span class="badge" data-status="Assigned">@(source.Id == "manager" ? "Newer GitHub release" : "Newer upstream")</span> }
+            else if (status == "Same version" && source.Id != "manager") { <span>@(tool ? "Matches pin" : "Matches catalog")</span> }
+            else if (status == "Unavailable") { <span>Check unavailable</span> }
             else { @status }
         </td>
     </text>;

@@ -11,7 +11,7 @@ internal static class FieldGuide
     public static readonly HelpTopic ClusterName = Field("Cluster name", "Create cluster",
         "Used in VM names and Talos configuration. Choose a unique, short DNS-style name. Changing it later requires creating a new cluster.");
     public static readonly HelpTopic ReservedKubernetesVIP = Field("Reserved Kubernetes VIP", "Create cluster",
-        "Clients reach the Kubernetes API at this stable IPv4 address on port 6443. One control plane advertises it at a time. Reserve it outside DHCP on the same subnet as the nodes. Each node also needs its own DHCP lease.");
+        "A VIP (virtual IP address) gives clients a stable address for the Kubernetes API on port 6443. One control plane advertises it at a time. Reserve it outside DHCP on the same subnet as the nodes. Each node also needs its own DHCP lease.");
     public static readonly HelpTopic ClusterVMFolder = Field("Cluster VM folder", "Create cluster",
         "This child folder groups the cluster VMs in vCenter. It is created on deployment and retained on teardown. It does not allocate CPU or memory.");
     public static readonly HelpTopic NewChildResourcePool = Field("New child resource pool (optional)", "Create cluster",
@@ -45,9 +45,9 @@ internal static class FieldGuide
     public static readonly HelpTopic Password = Field("Password", "vCenter settings",
         "The manager encrypts saved credentials for background work and retries. Rotating this password in vCenter requires updating it here too.");
     public static readonly HelpTopic TrustedCACertificate = Field("Trusted CA certificate (optional)", "vCenter settings",
-        "Paste the issuing CA certificate chain in PEM format for private PKI. This controls trust for vCenter only. Hostname and validity checks still apply. Never paste a private key.");
+        "Paste the certificate authority (CA) chain in PEM format for private PKI. This controls trust for vCenter only. Hostname and validity checks still apply. Never paste a private key.");
     public static readonly HelpTopic NetworkApprovedVIPs = Field("Network-approved VIPs", "VIP pool",
-        "Reserve the Kubernetes API address on the control-plane network outside DHCP. Optional Gateway and F5 reservations track application traffic addresses separately. Adding it here records that reservation in the manager only. It does not configure DHCP, DNS or vCenter.");
+        "Reserve a virtual IP address (VIP) for the Kubernetes API on the control-plane network outside DHCP. Optional Gateway and F5 reservations track application traffic addresses separately. Adding it here records that reservation in the manager only. It does not configure DHCP, DNS or vCenter.");
     public static readonly HelpTopic EtcdResponses = Field("etcd responses", "Deployment details → Health",
         "etcd stores Kubernetes state. A majority of voting members must communicate to accept changes. Check agreement before taking a control plane offline.");
     public static readonly HelpTopic PodsReady = Field("Pods ready", "Deployment details → Health",

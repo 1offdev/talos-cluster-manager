@@ -37,6 +37,29 @@ with webdriver.Chrome(options=options, service=Service("/usr/bin/chromedriver"))
     browser.get(base)
     element("//*[@id='password']").send_keys((root / "test-password").read_text())
     click("//form[@action='/session']/button[@type='submit']")
+    if "--imported" in sys.argv:
+        browser.set_window_size(1370, 1000)
+        click("//button[normalize-space()='GitOps']")
+        wait("7 of 7 monitored resources ready.")
+        wait("No TCM bootstrap resources found.")
+        assert "Not detected" in element("//tr[@data-controller='argo']").text
+        assert "Healthy" in element("//tr[@data-controller='flux']").text
+        assert "Review installation" not in browser.page_source
+        snapshot("import")
+        click("//label[contains(., 'Needs attention')]/input")
+        wait("No controllers match")
+        click("//button[normalize-space()='Clear filters']")
+        click("//tr[@data-controller='flux']//button")
+        wait("Installation and repository changes are disabled")
+        wait("7 of 7 monitored resources ready.")
+        assert not browser.find_elements("xpath", "//button[normalize-space()='Install integration']")
+        click("//button[normalize-space()='All controllers']")
+        Select(element("//*[@id='appearance']")).select_by_value("dark")
+        browser.set_window_size(414, 940)
+        wait("No TCM bootstrap resources found.")
+        browser.execute_script("arguments[0].scrollIntoView({block:'center'})", element("//tr[@data-controller='flux']"))
+        snapshot("import-mobile")
+        raise SystemExit(0)
     wait("Kubernetes readiness")
     with sqlite3.connect((root / "manager.db").as_uri() + "?mode=rw", uri=True) as db:
         assert db.execute("SELECT Id, Name FROM Jobs").fetchall() == [(1, "machine-test")]

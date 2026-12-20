@@ -79,7 +79,7 @@
             <label><input data-ask-label="Issues only" type="checkbox" @bind="issuesOnly" />Issues only (@rows.Count(HasIssue))</label>
         </div>
         <div class="releases" id="source-catalog">
-            <table aria-label="Approved files">
+            <table aria-label="Pinned files">
                 <thead><tr><th>File</th><th>Source check</th><th>Local</th>@if (settings.S3 != null) { <th>S3</th> }</tr></thead>
                 <tbody>
                     @foreach (var row in Visible)
@@ -114,7 +114,7 @@
         <form class="stack source-form" @onsubmit="Save" @onsubmit:preventDefault>
             <fieldset class="stack" disabled="@busy">
                 <legend>Downloads</legend>
-                <label>HTTPS mirror root (optional)<input data-ask-label="HTTPS mirror root" data-ask-help="Store each approved file under its lowercase SHA-256 checksum. Keep credentials out of the URL." type="url" id="source-mirror" @bind="mirror" placeholder="https://mirror.example.com/software" required="@mirrorOnly" /></label>
+                <label>HTTPS mirror root (optional)<input data-ask-label="HTTPS mirror root" data-ask-help="Store each pinned file under its lowercase SHA-256 checksum. Keep credentials out of the URL." type="url" id="source-mirror" @bind="mirror" placeholder="https://mirror.example.com/software" required="@mirrorOnly" /></label>
                 <p>Store each file under its lowercase SHA-256 checksum at this root. Leave blank to use official sources. Keep credentials out of the URL.</p>
                 <label><input data-ask-label="Mirror only" data-ask-help="Restricts catalog downloads to your mirror. Ensure it has every required artifact before enabling." data-ask-value="toggle" type="checkbox" id="mirror-only" @bind="mirrorOnly" />Use only the mirror for catalog downloads</label>
                 <label><input data-ask-label="Weekly source checks" data-ask-help="Checks download availability. Approving or upgrading software is a separate step." data-ask-value="toggle" type="checkbox" id="source-weekly" @bind="weekly" />Check source availability weekly</label>
@@ -163,7 +163,7 @@
     }
     else if (view == View.Migration)
     {
-        <p>Preview the transfer to check available space and the size of approved files. The manager never deletes S3 objects.</p>
+        <p>Preview the transfer to check available space and the size of pinned files. The manager never deletes S3 objects.</p>
         <div class="pair">
             <section class="well stack">
                 <h3>Move local files to S3</h3>
@@ -172,7 +172,7 @@
             </section>
             <section class="well stack">
                 <h3>Copy S3 files to local storage</h3>
-                <div>Download and verify available approved files. After a successful copy, disconnect S3 in source settings if desired.</div>
+                <div>Download and verify available pinned files. After a successful copy, disconnect S3 in source settings if desired.</div>
                 <div><button data-ask-label="Preview local copy" data-ask-help="Checks how much local space is needed to copy cached objects back from S3." id="to-local" disabled="@Locked" @onclick="() => Preview(false)">Preview local copy</button></div>
             </section>
         </div>
@@ -224,12 +224,12 @@
             @if (current.Issue is { Length: > 0 }) { <div class="warning">@current.Issue</div> }
             @if (item.Image != null)
             {
-                <div>Use the approved VMware OVA with the <code>vmtoolsd-guest-agent</code> extension for guest IP discovery.</div>
+                <div>Use the VMware OVA listed here with the <code>vmtoolsd-guest-agent</code> extension for guest IP discovery.</div>
             }
             @SourceValue("Official URL", item.Url)
             @foreach (var digest in item.Digests)
             {
-                @SourceValue("Approved SHA-256", digest)
+                @SourceValue("Expected SHA-256", digest)
                 @if (settings.Mirror != "") { @SourceValue("Mirror URL", $"{settings.Mirror.TrimEnd('/')}/{digest}") }
             }
             <div class="row">
@@ -252,7 +252,7 @@
             <form class="stack well" data-artifact-size="@item.Limit" action="/sources/upload/@item.Id" method="post">
                 <AntiforgeryToken />
                 <h3>Upload manually</h3>
-                <div>Choose the approved file, up to @Size(item.Limit). The manager rejects files with an unmatched checksum.</div>
+                <div>Choose the pinned file, up to @Size(item.Limit). The manager rejects files with an unmatched checksum.</div>
                 <label>File<input id="artifact-file" type="file" required /></label>
                 <div><button data-ask-label="Verify and cache" data-ask-help="Checks the submitted artifact against the expected metadata before making it available for reuse.">Verify and cache</button></div>
                 <output role="status"></output>
@@ -267,7 +267,7 @@
         View.Settings => "Source settings",
         View.Migration => "Migrate cache",
         View.Artifact when rows.FirstOrDefault(r => r.Item.Id == selected)?.Item is { } file => $"{file.Label} {file.Version}",
-        _ => "Approved files"
+        _ => "Pinned files"
     };
 
     private static bool HasIssue(ArtifactRow row) => !string.IsNullOrEmpty(row.Issue) || row.S3 == "Unavailable";

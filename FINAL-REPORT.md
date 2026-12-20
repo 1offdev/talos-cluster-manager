@@ -1,5 +1,19 @@
 # Talos Cluster Manager · 20 December 2026
 
+## Preview 25 · GitOps monitoring, compatibility checks and contextual help
+
+Ask TCM explains a virtual IP address before describing reservations. Chromium verified the VIP column heading and a saved address. Destroyed clusters identify the former address as historical.
+
+### GitOps on monitor-only imports
+
+Imported clusters now report read-only Flux and Argo CD observations separately from installation records. Detection covers standard TCM workloads and bootstrap names. The isolated checks and Chromium exercises covered controller readiness, absent resources, sync read failures, filtering, read-only inspection and the managed installation flow. No live cluster was queried.
+
+### Compatibility checks and version labels
+
+Software updates separates installed tools, pinned versions, catalog offers, installation records and upstream releases. Related help and workflows now describe the scope of each check. The compatibility workflow freezes one proposal for all CLI runners and produces a review artifact after they pass. Release checks now validate the pinned catalog before image builds. No pins changed.
+
+On Linux ARM64 the pinned tools and a proposal with kubectl 1.38.0 and Litestream 0.5.21 passed isolated checks, including simulated vSphere and all 20 catalog manifest checks. The proposal also passed HTTPS S3 recovery with an isolated test service. Chromium covered release comparisons, installation history and deployment flows. These checks did not install workloads on a live cluster. The revised GitHub Actions jobs and other platforms have not run here.
+
 ## Preview 24 · Management mode and control help
 
 Clusters, deployment details and fleet health identify Managed and Monitor only records. Select the badge to review what the current instance can do. These labels describe local capabilities. They do not detect other managers or confer new permissions.

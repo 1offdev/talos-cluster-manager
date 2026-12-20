@@ -28,7 +28,7 @@
                 data-ask-help="Counts clusters with a manager client certificate expired or expiring in the next 30 days. Check both Talos and Kubernetes credentials.">@(history == null ? "—" : all.Count(Due).ToString())</dd>
         </dl>
     </div>
-    <p>Approved targets are Talos @TalosEngine.Version and Kubernetes @TalosEngine.Kubernetes. Each row shows the next reviewed patch. Select a cluster to check upgrade prerequisites. <a href="/updates" data-enhance-nav="false">Manager and integration updates</a></p>
+    <p>This TCM build targets Talos @TalosEngine.Version and Kubernetes @TalosEngine.Kubernetes. Each row shows the next reviewed patch. Select a cluster to check upgrade prerequisites. <a href="/updates" data-enhance-nav="false">Manager and integration updates</a></p>
     <div class="fleet-tools">
         <div class="fleet-search">
             <Icon Name="magnifying-glass" />
@@ -69,7 +69,7 @@
                                 @if (!plan.Imported) { <small>@row.Policy</small> }
                             </td>
                             <td data-ask-value="display" data-ask-label="Patch path"
-                                data-ask-help="Shows the recorded versions and next approved patch for each product. Talos and Kubernetes upgrades run separately." data-label="Patch path"><div>Talos @VersionPath(plan.Imported, plan.TalosVersion, row.TalosTarget)<br />Kubernetes @VersionPath(plan.Imported, plan.KubernetesVersion, row.KubernetesTarget)</div></td>
+                                data-ask-help="Shows the recorded versions and next patch offered by TCM for each product. Talos and Kubernetes upgrades run separately." data-label="Patch path"><div>Talos @VersionPath(plan.Imported, plan.TalosVersion, row.TalosTarget)<br />Kubernetes @VersionPath(plan.Imported, plan.KubernetesVersion, row.KubernetesTarget)</div></td>
                             <td data-label="Observed versions">
                                 @if (job.Status == "Complete" && !plan.Imported)
                                 {

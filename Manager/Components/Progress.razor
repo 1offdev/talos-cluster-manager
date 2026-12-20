@@ -147,7 +147,7 @@
     {
         <div class="ops-overview">
             <dl class="ops-facts">
-                <div data-ask-label="Kubernetes VIP" data-ask-help="@($"Recorded API address — {SelectionContext.Address(Job.Plan.Vip)}.")" data-ask-topic="vip"><dt>@(Job.Status == "Destroyed" ? "Former VIP" : "Kubernetes VIP")</dt><dd>@Job.Plan.Vip</dd></div>
+                <div data-ask-label="Kubernetes VIP" data-ask-context="" data-ask-help="@SelectionContext.ApiAddress(Job)" data-ask-topic="vip"><dt>@(Job.Status == "Destroyed" ? "Former VIP" : "Kubernetes VIP")</dt><dd>@Job.Plan.Vip</dd></div>
                 <div data-ask-label="Talos version" data-ask-topic="upgrade"><dt>Talos</dt><dd data-ask-value="display">@Job.Plan.TalosVersion</dd></div>
                 <div data-ask-label="Kubernetes version" data-ask-topic="kubernetes"><dt>Kubernetes</dt><dd data-ask-value="display">@Job.Plan.KubernetesVersion</dd></div>
                 <div data-ask-group data-ask-label="Planned nodes" data-ask-topic="" data-ask-help="@Job.Plan.LayoutHelp()"><dt>Planned nodes</dt><dd>@(Job.Plan.ControlCount + Job.Plan.TotalWorkers) total · @Job.Plan.ControlCount control plane@(Job.Plan.ControlCount == 1 ? "" : "s")</dd></div>

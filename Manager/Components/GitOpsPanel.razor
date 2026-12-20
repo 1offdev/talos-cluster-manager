@@ -19,7 +19,21 @@
         </div>
         @if (blocked != null)
         {
-            <p class="warning" role="status">@blocked</p>
+            @if (current.Plan.Imported)
+            {
+                <p>Monitor only · Installation and repository changes are disabled. Checks use TCM’s standard workload and bootstrap names in @addon.Namespace.</p>
+                @if (failed) { <p role="alert">Unable to refresh observations.</p> }
+                else if (fleet?.Observed(current.Id, controller) is { } sample)
+                {
+                    <h3>Controller workloads</h3>
+                    @Observation(sample.Health)
+                    <h3>Repository sync</h3>
+                    @if (sample.Sync != null) { @Observation(sample.Sync) }
+                    else { <p>Not checked because controller workloads could not be confirmed.</p> }
+                }
+                else { <p>No observation yet</p> }
+            }
+            else { <p class="warning" role="status">@blocked</p> }
         }
         else
         {
@@ -50,8 +64,15 @@
     {
         <div>
             <h2 tabindex="-1" @ref="heading">Controllers and repository sync</h2>
-            <p>To export add-ons or propose a repository change, open Deployment details → Integrations → Delivery method.</p>
-            <p>Each cluster lists two controller options. Reviewing an option makes no changes. Choose one controller to install, then connect a repository to start automatic sync.</p>
+            @if (clusters.Any(j => !j.Plan.Imported))
+            {
+                <p>To export add-ons or propose a repository change, open Deployment details → Integrations → Delivery method.</p>
+                <p>Managed clusters list two controller options. Reviewing an option makes no changes. Choose one controller to install, then connect a repository to start automatic sync.</p>
+            }
+            @if (clusters.Any(j => j.Plan.Imported))
+            {
+                <p>For monitor-only clusters, TCM checks Kubernetes for standard controller and bootstrap names. Custom names or namespaces can go undetected. Installation history stays with the original manager.</p>
+            }
         </div>
         @if (failed)
         {
@@ -69,8 +90,9 @@
                         from app in Controllers
                         where filter == "" || filter == app.Id
                         let record = records.GetValueOrDefault((job.Id, app.Id))
-                        where !attentionOnly || NeedsAttention(record)
-                        select (Job: job, App: app, Record: record)).ToArray();
+                        let observed = job.Plan.Imported ? fleet.Observed(job.Id, app.Id) : null
+                        where !attentionOnly || NeedsAttention(record) || observed?.NeedsAttention == true
+                        select (Job: job, App: app, Record: record, Observed: observed)).ToArray();
             <div class="gitops-filters">
                 <label>Cluster
                     <span class="select">
@@ -110,9 +132,9 @@
             {
                 <div class="fleet-table" tabindex="0" role="region" aria-label="GitOps controllers">
                     <table>
-                        <thead><tr><th>Cluster</th><th>Controller</th><th>Installation</th><th>Repository sync</th><th>Action</th></tr></thead>
+                        <thead><tr><th>Cluster</th><th>Controller</th><th>Controller status</th><th>Repository sync</th><th>Action</th></tr></thead>
                         <tbody>
-                            @foreach (var (job, app, record) in rows)
+                            @foreach (var (job, app, record, observed) in rows)
                             {
                                 var blocked = Restriction(job);
                                 var unknown = record == null && fleet.Truncated;
@@ -126,24 +148,28 @@
                                         <small>@(blocked ?? job.Plan.Vip)</small>
                                     </td>
                                     <td data-label="Controller">@app.Label<small>@app.Namespace</small></td>
-                                    <td data-label="Installation">
-                                        @if (unknown) { <span>Not in snapshot</span> }
+                                    <td data-label="Controller status">
+                                        @if (observed != null) { @Observation(observed.Health) }
+                                        else if (job.Plan.Imported) { <span>No observation yet</span> }
+                                        else if (unknown) { <span>Not in snapshot</span> }
                                         else if (install == null) { <span>@(record == null && blocked == null ? "Available to install" : "No installation record")</span> }
                                         else
                                         {
                                             <span data-ask-value="display" data-ask-label="Controller installation"
                                                 data-ask-help="Installation status tracks the controller. Check repository reconciliation separately." class="badge" data-status="@install.Status">@install.Status</span>
                                             <small>@install.Version</small>
-                                            @Observation(install)
+                                            @Observation(install.Health, install.Status)
                                         }
                                     </td>
                                     <td data-label="Repository sync">
-                                        @if (unknown) { <span>Not in snapshot</span> }
+                                        @if (observed?.Sync != null) { @Observation(observed.Sync) }
+                                        else if (job.Plan.Imported) { <span>Not checked</span> }
+                                        else if (unknown) { <span>Not in snapshot</span> }
                                         else if (sync == null) { <span>@(install == null ? "—" : "No sync record")</span> }
                                         else
                                         {
                                             @if (sync.Status != "Installed") { <span data-ask-value="display" data-ask-label="Repository connection" data-ask-topic="gitops" class="badge" data-status="@sync.Status">@sync.Status</span> }
-                                            @Observation(sync)
+                                            @Observation(sync.Health, sync.Status)
                                         }
                                     </td>
                                     <td data-label="Action">
@@ -171,7 +197,7 @@
     private ElementReference heading;
 
     private static string? Restriction(Job job) =>
-        job.Plan.Imported ? "Read-only import" :
+        job.Plan.Imported ? "Monitor only" :
         job.Status != "Complete" ? $"Deployment {job.Status.ToLowerInvariant()}" :
         !job.HasKubeconfig && job.Kubeconfig == null ? "Missing kubeconfig" :
         job.Plan.Maintenance != null || job.Plan.Upgrade != null ? "Maintenance pending" : null;
@@ -182,8 +208,8 @@
     private static bool Problem(IntegrationState? state) =>
         state?.Status == "Paused" || state?.Health is { Stale: true } or { NeedsAttention: true };
 
-    private static RenderFragment Observation(IntegrationState entry) => @<div class="gitops-observation">
-        @if (entry.Health is { } health)
+    private static RenderFragment Observation(IntegrationHealth? health, string? statusRecord = null) => @<div class="gitops-observation">
+        @if (health != null)
         {
             var status = health.Stale ? "Stale" : health.State;
             <span class="badge" data-status="@status">@status</span>
@@ -191,7 +217,7 @@
             <small>@(health.Stale ? "Last result" : "Checked") @health.Checked.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</small>
             @if (!health.Stale && health.Action != null) { <small class="warning">@health.Action</small> }
         }
-        else if (entry.Status is "Installed" or "Paused")
+        else if (statusRecord is "Installed" or "Paused")
         {
             <small>No recent observation</small>
         }
@@ -258,7 +284,7 @@
         {
             do
             {
-                if (selected != 0 && Jobs.Any(j => j.Id == selected && j.Status != "Destroyed")) continue;
+                if (selected != 0 && Jobs.Any(j => j.Id == selected && !j.Plan.Imported && j.Status != "Destroyed")) continue;
                 await Read();
                 if (!ct.IsCancellationRequested) StateHasChanged();
             } while (await timer.WaitForNextTickAsync(ct));

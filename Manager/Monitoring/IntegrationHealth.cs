@@ -16,6 +16,10 @@ public sealed partial class ObservationMonitor
 {
     private readonly ConcurrentDictionary<int, Dictionary<string, IntegrationHealth>> integrationResults = new();
 
+    private readonly ConcurrentDictionary<int, GitOpsObservation[]> importedGitOps = new();
+
+    internal GitOpsObservation[] ImportedGitOps(int id) => importedGitOps.GetValueOrDefault(id) ?? [];
+
     internal IntegrationHealth? LatestIntegration(int id, IntegrationState entry)
     {
         if (entry.Status is not ("Installed" or "Paused") || !integrationResults.TryGetValue(id, out var samples) ||
@@ -26,15 +30,49 @@ public sealed partial class ObservationMonitor
 
     internal void ForgetInactiveIntegrations(int[] ids)
     {
-        if (integrationResults.IsEmpty) return;
+        if (integrationResults.IsEmpty && importedGitOps.IsEmpty) return;
         var active = ids.ToHashSet();
+        foreach (var id in importedGitOps.Keys)
+            if (!active.Contains(id)) importedGitOps.TryRemove(id, out _);
         foreach (var id in integrationResults.Keys)
             if (!active.Contains(id)) integrationResults.TryRemove(id, out _);
+    }
+
+    // Imports have no local installer history. Probe only known names without claiming ownership.
+    private async Task<GitOpsObservation[]> ObserveGitOps(Job job, CancellationToken ct)
+    {
+        var dir = DirectoryForProbe();
+        try
+        {
+            var kube = await WriteConfig(job, dir, "kubeconfig", job.Kubeconfig, ct);
+            async Task<IntegrationHealth> Read(string app)
+            {
+                if (!kube) return new(DateTime.UtcNow, "Unavailable", "Check the imported kubeconfig.");
+                return await TryRead(() => IntegrationProbe.Read(tools, dir, job.Plan, AddOn.Get(app), ct, discovery: true), ct)
+                    ?? new(DateTime.UtcNow, "Unavailable", "Check Kubernetes access, resource types and read permissions.");
+            }
+
+            async Task<GitOpsObservation> Inspect(string controller)
+            {
+                var health = await Read(controller);
+                var sync = health.State is "Not detected" or "Unavailable" ? null : await Read(controller + "-sync");
+                return new(controller, health, sync);
+            }
+
+            return await Task.WhenAll(Inspect("flux"), Inspect("argo"));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     internal async Task<bool?> ScanIntegrations(int id, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
+        var job = await Load(db, id, ct);
+        if (job.Plan.Imported)
+        {
+            importedGitOps[id] = await ObserveGitOps(job, ct);
+            return null;
+        }
         var entries = await db.Database.SqlQuery<IntegrationState>($"""
             SELECT App,Version,Status,Message,Changed FROM Integrations WHERE JobId={id} AND Status IN ('Installed','Paused')
             """).ToArrayAsync(ct);
@@ -43,8 +81,6 @@ public sealed partial class ObservationMonitor
             integrationResults.TryRemove(id, out _);
             return false;
         }
-        var job = await Load(db, id, ct);
-        if (job.Plan.Imported) return null;
         var dir = DirectoryForProbe();
         try
         {
@@ -110,23 +146,27 @@ internal static class IntegrationProbe
     };
 
     internal static async Task<IntegrationHealth> Read(ITools tools, string dir, Plan plan, AddOn app, CancellationToken ct,
-        IntegrationOptions? reviewed = null)
+        IntegrationOptions? reviewed = null, bool discovery = false)
     {
         var targets = Targets(app.Id, plan.Name);
         string[] scope = app.Namespace.Length == 0 ? [] : ["-n", app.Namespace];
         var result = await tools.Run("kubectl", ["get", ..targets, ..scope, "--ignore-not-found",
             "--request-timeout=5s", "-o", "json"], ct, new() { ["KUBECONFIG"] = Path.Combine(dir, "kubeconfig"), ["HOME"] = dir }, dir, 8);
         if (result.Code != 0 || result.Output.Length > 8_000_000) throw new SafeError("Integration query failed.");
-        return Parse(app.Id, plan, result.Output, reviewed);
+        return Parse(app.Id, plan, result.Output, reviewed, discovery);
     }
 
-    internal static IntegrationHealth Parse(string app, Plan plan, string json, IntegrationOptions? reviewed = null)
+    internal static IntegrationHealth Parse(string app, Plan plan, string json, IntegrationOptions? reviewed = null, bool discovery = false)
     {
         var now = DateTime.UtcNow;
-        if (string.IsNullOrWhiteSpace(json)) return new(now, "Missing", "Expected resources were not found.");
+        IntegrationHealth empty = discovery
+            ? new(now, "Not detected", app.EndsWith("-sync") ? "No TCM bootstrap resources found." : "No matching workloads in the default namespace.")
+            : new(now, "Missing", "Expected resources were not found.");
+        if (string.IsNullOrWhiteSpace(json)) return empty;
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         JsonElement[] items = root.TryGetProperty("items", out var list) ? list.EnumerateArray().ToArray() : [root];
+        if (items.Length == 0) return empty;
         var targets = Targets(app, plan.Name);
         var ordered = new List<JsonElement>();
         foreach (var target in targets)
@@ -143,7 +183,7 @@ internal static class IntegrationProbe
             };
             var resource = items.SingleOrDefault(i => Text(i, "metadata", "name") == name &&
                 string.Equals(Text(i, "kind"), kind, StringComparison.OrdinalIgnoreCase));
-            if (resource.ValueKind == JsonValueKind.Undefined) return new(now, "Missing", $"Check {target}.");
+            if (resource.ValueKind == JsonValueKind.Undefined) return new(now, discovery ? "Partial match" : "Missing", $"Check {target}.");
             if (Text(resource, "metadata", "deletionTimestamp") != null) return new(now, "Removing", $"Inspect {target}.");
             ordered.Add(resource);
         }
